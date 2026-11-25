@@ -16,6 +16,7 @@ export const CONFERENCE_SUBMISSION_TYPES = [
   'PDW',
   'Symposium / Panel',
   'Presentation',
+  'By invitation',
   'Other',
 ] as const;
 export type ConferenceSubmissionType =

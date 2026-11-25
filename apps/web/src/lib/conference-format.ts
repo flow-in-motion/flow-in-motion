@@ -62,7 +62,7 @@ export function eventWording(eventType: ConferenceEventType | null | undefined):
   return EVENT_WORDING[eventType ?? "Conference"] ?? EVENT_WORDING.Conference;
 }
 
-export const CONFERENCE_TYPE_FILTERS = ["All", "Abstract", "Full paper", "Poster"] as const;
+export const CONFERENCE_TYPE_FILTERS = ["All", "Abstract", "Full paper", "Poster", "By invitation"] as const;
 export const CONFERENCE_DEADLINE_FILTERS = ["All", "This week", "This month", "Later", "Past"] as const;
 
 export type ConferenceTypeFilter = (typeof CONFERENCE_TYPE_FILTERS)[number];

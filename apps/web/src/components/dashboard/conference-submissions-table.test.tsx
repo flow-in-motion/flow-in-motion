@@ -393,6 +393,44 @@ describe("ConferenceSubmissionsTable", () => {
     expect(screen.queryByRole("link", { name: "Big Conference" })).not.toBeInTheDocument();
   });
 
+  it("filters dashboard deadlines by the By invitation submission type", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
+    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
+    Element.prototype.releasePointerCapture ??= vi.fn();
+    const base = {
+      tenantId: fixtures.tenantId,
+      ownerUserId: fixtures.userId,
+      acronym: null,
+      location: null,
+      startDate: null,
+      endDate: null,
+      submissionDue: "2027-01-10",
+      daysRemaining: 20,
+      intents: [] as ConferenceFixture["intents"],
+      projects: [],
+      papers: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    store.set([
+      { ...base, id: "conf-1", name: "Invited conference", submissionType: "By invitation" },
+      { ...base, id: "conf-2", name: "Poster conference", submissionType: "Poster" },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ConferenceSubmissionsTable dashboardView />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Poster conference" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name: "By invitation" }));
+
+    expect(screen.getByRole("link", { name: "Invited conference" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Poster conference" })).not.toBeInTheDocument();
+  });
+
   it("does not show pagination controls in dashboard view", () => {
     hookMocks.pagination.totalItems = 21;
     hookMocks.pagination.totalPages = 2;

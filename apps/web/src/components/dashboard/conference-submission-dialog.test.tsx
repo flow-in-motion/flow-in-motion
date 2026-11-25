@@ -171,6 +171,42 @@ describe("ConferenceSubmissionDialog", () => {
     });
   });
 
+  it("offers and saves By invitation on the conference form", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ConferenceSubmissionDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId="tenant-1"
+        onSave={onSave}
+      />,
+    );
+
+    const submissionType = screen.getByRole("combobox", { name: "Submission type" });
+    fireEvent.keyDown(submissionType, { key: "Enter" });
+    const options = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Not specified",
+      "Abstract",
+      "Full paper",
+      "Poster",
+      "By invitation",
+    ]);
+
+    fireEvent.click(screen.getByRole("option", { name: "By invitation" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: /^Conference name/ }),
+      { target: { value: "Research Conference 2027" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add Event" }));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ submissionType: "By invitation" }),
+      ),
+    );
+  });
+
   it("requires only the conference name and submits blank details as null", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(
@@ -495,6 +531,21 @@ describe("ConferenceSubmissionDialog", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ projectIds: ["project-1"], moduleIds: ["module-paper"] }),
     ));
+  });
+
+  it("shows a saved By invitation type when editing a conference", () => {
+    render(
+      <ConferenceSubmissionDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId="tenant-1"
+        conference={{ ...linkedConference, submissionType: "By invitation" }}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Submission type" }))
+      .toHaveTextContent("By invitation");
   });
 
   it("adds a paper to a conference that already has one", async () => {

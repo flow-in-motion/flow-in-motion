@@ -242,6 +242,32 @@ describe("ConferenceDetailPage", () => {
     );
   });
 
+  it("lets the owner add a submission with type By invitation", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add submission" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("radio", { name: "Something else" }));
+    fireEvent.change(dialog.getByRole("textbox", { name: /Title/ }), {
+      target: { value: "Invited conference talk" },
+    });
+    chooseFromSelect("Type", "By invitation");
+    fireEvent.click(dialog.getByRole("button", { name: "Add Submission" }));
+
+    await waitFor(() =>
+      expect(fixtures.addSubmission).toHaveBeenCalledWith({
+        conferenceId: "conference-1",
+        input: {
+          title: "Invited conference talk",
+          submissionType: "By invitation",
+          status: null,
+          submissionDue: null,
+          notes: null,
+        },
+      }),
+    );
+  });
+
   it("lets the owner add a paper by searching for it", async () => {
     fixtures.linkOptions = [
       {

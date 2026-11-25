@@ -504,6 +504,7 @@ export function ConferenceSubmissionDialog({
                   <SelectItem value="Abstract">Abstract</SelectItem>
                   <SelectItem value="Full paper">Full paper</SelectItem>
                   <SelectItem value="Poster">Poster</SelectItem>
+                  <SelectItem value="By invitation">By invitation</SelectItem>
                 </SelectContent>
               </Select>
             </FormField>
