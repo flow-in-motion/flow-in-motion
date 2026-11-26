@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 
 import {
+  CONFERENCE_INTENTS,
   useConferences,
   useCreateConference,
   useCurrentWorkspace,
@@ -62,6 +63,7 @@ import {
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { PaginationControls } from "@/components/shared/pagination-controls";
+import { SortableHeader } from "@/components/shared/sortable-header";
 import { ConferenceNotesPreview } from "@/components/dashboard/conference-notes-preview";
 import { EventCountdown } from "@/components/conferences/event-countdown";
 
@@ -72,8 +74,17 @@ const CONFERENCE_COLUMNS = [
   { id: "type", label: "Type" },
   { id: "intent", label: "Intent" },
   { id: "linkedProjects", label: "Linked Projects or Papers" },
-  { id: "actions", label: "Actions" },
 ] as const;
+
+type SortColumn = (typeof CONFERENCE_COLUMNS)[number]["id"];
+type SortDirection = "asc" | "desc";
+const DEFAULT_SORT_COLUMN: SortColumn = "submissionDue";
+const ACTIONS_COLUMN = { id: "actions", label: "Actions" } as const;
+const textOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+function isSortColumn(value: string): value is SortColumn {
+  return CONFERENCE_COLUMNS.some((column) => column.id === value);
+}
 
 type UpcomingSubmission = NonNullable<ApiConference["upcomingSubmissions"]>[number];
 
@@ -89,9 +100,13 @@ interface DeadlineRow {
   daysRemaining: number | null;
   pending: boolean;
   submissionType: string | null;
+  intents: ApiConference["intents"];
 }
 
 function deadlineRows(conference: ApiConference): DeadlineRow[] {
+  const intents = CONFERENCE_INTENTS.filter((intent) =>
+    conference.intents.includes(intent),
+  );
   const submissions = conference.upcomingSubmissions ?? [];
   const submissionRows = submissions.map((submission) => ({
     key: `submission:${submission.id}`,
@@ -101,6 +116,7 @@ function deadlineRows(conference: ApiConference): DeadlineRow[] {
     daysRemaining: submission.daysRemaining,
     pending: true,
     submissionType: submission.submissionType,
+    intents,
   }));
   // An event with no deadline of its own is still listed, unless its
   // submissions already give it deadlines.
@@ -115,6 +131,7 @@ function deadlineRows(conference: ApiConference): DeadlineRow[] {
             daysRemaining: conference.daysRemaining,
             pending: conference.submissionDeadlinePending !== false,
             submissionType: conference.submissionType,
+            intents,
           },
         ]
       : [];
@@ -125,6 +142,73 @@ function submissionHref(submission: UpcomingSubmission) {
   if (submission.moduleId) return `/modules/${submission.moduleId}`;
   if (submission.projectId) return `/projects/${submission.projectId}`;
   return null;
+}
+
+function linkedLabels({ conference, submission }: DeadlineRow): string[] {
+  if (submission) {
+    return submissionHref(submission) ? [submission.displayId ?? submission.name] : [];
+  }
+  return [
+    ...conference.projects.map((project) => project.displayId ?? project.title),
+    ...(conference.papers ?? []).map((paper) => paper.displayId ?? paperDisplayTitle(paper)),
+  ];
+}
+
+function compareValues<T>(
+  left: T | null,
+  right: T | null,
+  direction: SortDirection,
+  compare: (left: T, right: T) => number,
+): number {
+  if (left === null) return right === null ? 0 : 1;
+  if (right === null) return -1;
+  return compare(left, right) * (direction === "asc" ? 1 : -1);
+}
+
+function compareLists<T>(
+  left: readonly T[],
+  right: readonly T[],
+  direction: SortDirection,
+  compare: (left: T, right: T) => number,
+): number {
+  return compareValues(left.length ? left : null, right.length ? right : null, direction, (a, b) => {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      const order = compare(a[i]!, b[i]!);
+      if (order !== 0) return order;
+    }
+    return a.length - b.length;
+  });
+}
+
+function compareColumn(a: DeadlineRow, b: DeadlineRow, column: SortColumn, direction: SortDirection): number {
+  switch (column) {
+    case "conference": {
+      const order = compareValues(a.conference.name, b.conference.name, direction, textOrder.compare);
+      if (order !== 0) return order;
+      // Keep each event and its submissions together, even when event names match.
+      if (a.conference.id !== b.conference.id) return a.conference.id.localeCompare(b.conference.id);
+      if (!a.submission) return b.submission ? -1 : 0;
+      if (!b.submission) return 1;
+      return compareValues(a.submission.name, b.submission.name, direction, textOrder.compare);
+    }
+    case "submissionDue":
+      return compareValues(a.due, b.due, direction, textOrder.compare);
+    case "conferenceDates":
+      return compareValues(
+        a.conference.startDate ?? a.conference.endDate,
+        b.conference.startDate ?? b.conference.endDate,
+        direction,
+        textOrder.compare,
+      );
+    case "type":
+      return compareValues(a.submissionType, b.submissionType, direction, textOrder.compare);
+    case "intent":
+      return compareLists(a.intents, b.intents, direction, (left, right) =>
+        CONFERENCE_INTENTS.indexOf(left) - CONFERENCE_INTENTS.indexOf(right),
+      );
+    case "linkedProjects":
+      return compareLists(linkedLabels(a), linkedLabels(b), direction, textOrder.compare);
+  }
 }
 
 export function ConferenceSubmissionsTable({
@@ -143,7 +227,7 @@ export function ConferenceSubmissionsTable({
   const tenantId = workspace.data?.id ?? "";
   const [page, setPage] = useState(1);
   const conferencesQuery = useConferences(tenantId, page);
-  const conferences = conferencesQuery.data?.data ?? [];
+  const conferences = conferencesQuery.data?.data;
   const paginationMeta = conferencesQuery.data?.meta;
   const meQuery = useMe();
   const createConference = useCreateConference(tenantId);
@@ -177,6 +261,18 @@ export function ConferenceSubmissionsTable({
     `${preferenceKey}:deadline`,
     "All",
   );
+  const [savedSortColumn, setSortColumn] = useSessionListState<string>(
+    meQuery.data?.id,
+    tenantId,
+    `${preferenceKey}:sort-column`,
+    DEFAULT_SORT_COLUMN,
+  );
+  const [savedSortDirection, setSortDirection] = useSessionListState<string>(
+    meQuery.data?.id,
+    tenantId,
+    `${preferenceKey}:sort-direction`,
+    "asc",
+  );
   useEffect(() => {
     setPage(1);
   }, [meQuery.data?.id, tenantId, preferenceKey, search, type, eventFilter, deadline]);
@@ -185,16 +281,27 @@ export function ConferenceSubmissionsTable({
     useState<ApiConference | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const availableColumns = dashboardView
-    ? CONFERENCE_COLUMNS.filter((column) => column.id !== "actions")
-    : CONFERENCE_COLUMNS;
+    ? CONFERENCE_COLUMNS
+    : [...CONFERENCE_COLUMNS, ACTIONS_COLUMN];
   const columns = useColumnVisibility(
     availableColumns.map((column) => column.id),
     "conferences",
   );
+  const validSort =
+    isSortColumn(savedSortColumn) &&
+    columns.isColumnVisible(savedSortColumn) &&
+    (savedSortDirection === "asc" || savedSortDirection === "desc");
+  const sortColumn = validSort ? savedSortColumn : DEFAULT_SORT_COLUMN;
+  const sortDirection = validSort ? savedSortDirection : "asc";
+
+  function handleSort(column: SortColumn) {
+    setSortColumn(column);
+    setSortDirection(column === sortColumn && sortDirection === "asc" ? "desc" : "asc");
+  }
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return conferences
+    return (conferences ?? [])
       .flatMap(deadlineRows)
       .filter((row) => {
         const conference = row.conference;
@@ -217,12 +324,13 @@ export function ConferenceSubmissionsTable({
           )
         );
       })
-      .sort((a, b) => {
-        if (a.due === null && b.due !== null) return 1;
-        if (a.due !== null && b.due === null) return -1;
-        return (a.due ?? "").localeCompare(b.due ?? "");
-      });
-  }, [conferences, deadline, eventFilter, search, showPast, type]);
+      .sort((a, b) =>
+        compareColumn(a, b, sortColumn, sortDirection) ||
+        compareValues(a.due, b.due, "asc", textOrder.compare) ||
+        textOrder.compare(a.conference.name, b.conference.name) ||
+        a.key.localeCompare(b.key),
+      );
+  }, [conferences, deadline, eventFilter, search, showPast, sortColumn, sortDirection, type]);
 
   const hasActiveFilters =
     search !== "" || type !== "All" || eventFilter !== "All" || deadline !== "All";
@@ -369,24 +477,22 @@ export function ConferenceSubmissionsTable({
         <Table>
           <TableHeader>
             <TableRow>
-              {columns.isColumnVisible("conference") ? (
-                <TableHead>Event</TableHead>
-              ) : null}
-              {columns.isColumnVisible("submissionDue") ? (
-                <TableHead>Submission Due</TableHead>
-              ) : null}
-              {columns.isColumnVisible("conferenceDates") ? (
-                <TableHead>Event Dates</TableHead>
-              ) : null}
-              {columns.isColumnVisible("type") ? (
-                <TableHead>Type</TableHead>
-              ) : null}
-              {columns.isColumnVisible("intent") ? (
-                <TableHead>Intent</TableHead>
-              ) : null}
-              {columns.isColumnVisible("linkedProjects") ? (
-                <TableHead>Linked Projects or Papers</TableHead>
-              ) : null}
+              {CONFERENCE_COLUMNS.filter(({ id }) => columns.isColumnVisible(id)).map(({ id, label }) => (
+                <TableHead
+                  key={id}
+                  aria-sort={id === sortColumn
+                    ? sortDirection === "asc" ? "ascending" : "descending"
+                    : "none"}
+                >
+                  <SortableHeader
+                    column={id}
+                    label={label}
+                    sortColumn={sortColumn}
+                    sortDirection={sortDirection}
+                    onSort={handleSort}
+                  />
+                </TableHead>
+              ))}
               {columns.isColumnVisible("actions") ? (
                 <TableHead className="text-right">Actions</TableHead>
               ) : null}
@@ -506,8 +612,8 @@ export function ConferenceSubmissionsTable({
                     {columns.isColumnVisible("intent") ? (
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
-                          {row.intents.length > 0 ? (
-                            row.intents.map((intent) => (
+                          {deadlineRow.intents.length > 0 ? (
+                            deadlineRow.intents.map((intent) => (
                               <Badge key={intent} variant="secondary">
                                 {intent}
                               </Badge>

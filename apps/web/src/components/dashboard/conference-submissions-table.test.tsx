@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 
+import type { ConferenceIntent } from "@/api/hooks";
 import { ConferenceSubmissionsTable } from "@/components/dashboard/conference-submissions-table";
 
 type ConferenceFixture = {
@@ -15,7 +16,7 @@ type ConferenceFixture = {
   startDate: string | null;
   endDate: string | null;
   submissionType: string | null;
-  intents: Array<"Considering" | "Submitting" | "Attending">;
+  intents: ConferenceIntent[];
   daysRemaining: number | null;
   submissionDeadlinePending?: boolean;
   projects: Array<{ id: string; displayId: string; title: string }>;
@@ -67,10 +68,11 @@ const fixtures = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/api/hooks", async () => {
+vi.mock("@/api/hooks", async (importOriginal) => {
+  const { CONFERENCE_INTENTS } = await importOriginal<typeof import("@/api/hooks")>();
   const { useSyncExternalStore } = await import("react");
   return {
-    CONFERENCE_INTENTS: ["Considering", "Submitting", "Attending"],
+    CONFERENCE_INTENTS,
     useCurrentWorkspace: () => ({
       data: { id: fixtures.tenantId },
       isPending: false,
@@ -190,6 +192,55 @@ vi.mock("@/api/hooks", async () => {
     }),
   };
 });
+
+function conferenceFixture(name: string, changes: Partial<ConferenceFixture> = {}): ConferenceFixture {
+  return {
+    id: name,
+    name,
+    tenantId: fixtures.tenantId,
+    ownerUserId: fixtures.userId,
+    acronym: null,
+    location: null,
+    submissionDue: null,
+    startDate: null,
+    endDate: null,
+    submissionType: null,
+    intents: [],
+    daysRemaining: null,
+    projects: [],
+    papers: [],
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    ...changes,
+  };
+}
+
+function renderDashboard() {
+  return render(
+    <MemoryRouter>
+      <ConferenceSubmissionsTable dashboardView />
+    </MemoryRouter>,
+  );
+}
+
+function deadlineTableRows() {
+  return screen.getAllByRole("row").slice(1);
+}
+
+function displayedEvents() {
+  return deadlineTableRows().map((row) =>
+    within(within(row).getAllByRole("cell")[0]!).getByRole("link").textContent,
+  );
+}
+
+function clickSort(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Sort by ${label}` }));
+}
+
+function sortStateKey(field: "column" | "direction") {
+  const scope = [fixtures.userId, fixtures.tenantId, `dashboard-conferences:upcoming:sort-${field}`];
+  return `flow-session-list:v1:${JSON.stringify(scope)}`;
+}
 
 describe("ConferenceSubmissionsTable", () => {
   beforeEach(() => {
@@ -346,6 +397,190 @@ describe("ConferenceSubmissionsTable", () => {
     expect(within(rows[2]!).getByText("PDW: Qualitative methods")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("PDW")).toBeInTheDocument();
     expect(rows[2]).toHaveTextContent("35 days left");
+  });
+
+  it("defaults to the earliest deadline, breaks date ties by event name, and reverses with blanks last", () => {
+    store.set([
+      conferenceFixture("Zulu", { submissionDue: "2026-12-01" }),
+      conferenceFixture("No deadline"),
+      conferenceFixture("Later", { submissionDue: "2027-01-15" }),
+      conferenceFixture("Alpha", { submissionDue: "2026-12-01" }),
+    ]);
+    renderDashboard();
+
+    const header = screen.getByRole("columnheader", { name: "Submission Due" });
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("columnheader", { name: "Event" })).toHaveAttribute("aria-sort", "none");
+    expect(displayedEvents()).toEqual(["Alpha", "Zulu", "Later", "No deadline"]);
+    clickSort("Submission Due");
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(displayedEvents()).toEqual(["Later", "Alpha", "Zulu", "No deadline"]);
+    clickSort("Submission Due");
+    expect(displayedEvents()).toEqual(["Alpha", "Zulu", "Later", "No deadline"]);
+  });
+
+  it("sorts events both ways with the event row first and submission names in order", () => {
+    const submission = {
+      kind: "other",
+      moduleId: null,
+      projectId: null,
+      displayId: null,
+      submissionDue: "2027-01-20",
+      daysRemaining: 20,
+    };
+    store.set([
+      conferenceFixture("Zulu"),
+      conferenceFixture("Alpha", {
+        submissionDue: "2027-01-15",
+        upcomingSubmissions: [
+          { ...submission, id: "sub-z", name: "Zulu submission" },
+          { ...submission, id: "sub-a", name: "Alpha submission" },
+        ],
+      }),
+    ]);
+    renderDashboard();
+    const submissionNames = () => deadlineTableRows().map((row) =>
+      ["Alpha submission", "Zulu submission"].find((name) => within(row).queryByText(name)) ?? null,
+    );
+
+    clickSort("Event");
+    expect(displayedEvents()).toEqual(["Alpha", "Alpha", "Alpha", "Zulu"]);
+    expect(submissionNames()).toEqual([null, "Alpha submission", "Zulu submission", null]);
+    clickSort("Event");
+    expect(displayedEvents()).toEqual(["Zulu", "Alpha", "Alpha", "Alpha"]);
+    expect(submissionNames()).toEqual([null, null, "Zulu submission", "Alpha submission"]);
+  });
+
+  it.each([
+    {
+      column: "Event Dates",
+      earlier: { endDate: "2026-12-01" },
+      later: { startDate: "2027-01-15", endDate: "2027-01-20" },
+    },
+    {
+      column: "Type",
+      earlier: { submissionType: "abstract" },
+      later: { submissionType: "Full paper" },
+    },
+    {
+      column: "Linked Projects or Papers",
+      earlier: {
+        projects: [fixtures.project, { id: "project-9", displayId: "PRJ-0009", title: "Zulu" }],
+      },
+      later: {
+        projects: [fixtures.project, { id: "project-10", displayId: "PRJ-0010", title: "Alpha" }],
+      },
+    },
+  ])("sorts $column both ways with blanks last", ({ column, earlier, later }) => {
+    store.set([
+      conferenceFixture("Blank"),
+      conferenceFixture("Later", later),
+      conferenceFixture("Earlier", earlier),
+    ]);
+    renderDashboard();
+
+    clickSort(column);
+    expect(displayedEvents()).toEqual(["Earlier", "Later", "Blank"]);
+    clickSort(column);
+    expect(displayedEvents()).toEqual(["Later", "Earlier", "Blank"]);
+  });
+
+  it("ignores case when types tie and uses due date in both directions", () => {
+    store.set([
+      conferenceFixture("Early", { submissionType: "abstract", submissionDue: "2026-12-01" }),
+      conferenceFixture("Late", { submissionType: "Abstract", submissionDue: "2027-01-15" }),
+    ]);
+    renderDashboard();
+
+    clickSort("Type");
+    expect(displayedEvents()).toEqual(["Early", "Late"]);
+    clickSort("Type");
+    expect(displayedEvents()).toEqual(["Early", "Late"]);
+  });
+
+  it("displays and sorts intents in conference order with blanks last", () => {
+    store.set([
+      conferenceFixture("No intents"),
+      conferenceFixture("Presented", { intents: ["Presented"] }),
+      conferenceFixture("Attending then presented", { intents: ["Presented", "Attending"] }),
+      conferenceFixture("Submitting then attending", { intents: ["Attending", "Submitting"] }),
+      conferenceFixture("Submitting", { intents: ["Submitting"] }),
+      conferenceFixture("Considering then attending", { intents: ["Attending", "Considering"] }),
+      conferenceFixture("Considering", { intents: ["Considering"] }),
+    ]);
+    renderDashboard();
+    const ascending = [
+      "Considering",
+      "Considering then attending",
+      "Submitting",
+      "Submitting then attending",
+      "Attending then presented",
+      "Presented",
+    ];
+
+    clickSort("Intent");
+    expect(displayedEvents()).toEqual([...ascending, "No intents"]);
+    const row = screen.getByRole("link", { name: "Submitting then attending" }).closest("tr")!;
+    const firstBadge = within(row).getByText("Submitting");
+    expect(firstBadge.nextElementSibling).toHaveTextContent("Attending");
+    clickSort("Intent");
+    expect(displayedEvents()).toEqual([...ascending.reverse(), "No intents"]);
+  });
+
+  it("restores the saved sort after remounting and falls back when the column is hidden", () => {
+    store.set([
+      conferenceFixture("Alpha", { submissionDue: "2027-01-15", submissionType: "Poster" }),
+      conferenceFixture("Zulu", { submissionDue: "2026-12-01", submissionType: "Abstract" }),
+    ]);
+    const view = renderDashboard();
+    clickSort("Type");
+    clickSort("Type");
+    expect(displayedEvents()).toEqual(["Alpha", "Zulu"]);
+    view.unmount();
+
+    const restored = renderDashboard();
+    expect(displayedEvents()).toEqual(["Alpha", "Zulu"]);
+    expect(screen.getByRole("columnheader", { name: "Type" })).toHaveAttribute("aria-sort", "descending");
+    restored.unmount();
+
+    window.localStorage.setItem("flow-table-columns:conferences", JSON.stringify(["type"]));
+    renderDashboard();
+    window.localStorage.removeItem("flow-table-columns:conferences");
+    expect(screen.queryByRole("columnheader", { name: "Type" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Submission Due" })).toHaveAttribute("aria-sort", "ascending");
+    expect(displayedEvents()).toEqual(["Zulu", "Alpha"]);
+  });
+
+  it.each([
+    ["actions", "desc"],
+    ["conference", "sideways"],
+  ])("uses the default sort for invalid saved settings %s / %s", (column, direction) => {
+    window.sessionStorage.setItem(sortStateKey("column"), JSON.stringify({ kind: "value", value: column }));
+    window.sessionStorage.setItem(sortStateKey("direction"), JSON.stringify({ kind: "value", value: direction }));
+    store.set([
+      conferenceFixture("Alpha", { submissionDue: "2027-01-15" }),
+      conferenceFixture("Zulu", { submissionDue: "2026-12-01" }),
+    ]);
+    renderDashboard();
+
+    expect(screen.getByRole("columnheader", { name: "Submission Due" })).toHaveAttribute("aria-sort", "ascending");
+    expect(displayedEvents()).toEqual(["Zulu", "Alpha"]);
+  });
+
+  it("sorts the rows that match the Type filter", () => {
+    store.set([
+      conferenceFixture("Alpha", { submissionType: "Poster" }),
+      conferenceFixture("Zulu", { submissionType: "Poster" }),
+      conferenceFixture("Middle", { submissionType: "Abstract" }),
+    ]);
+    renderDashboard();
+
+    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name: "Poster" }));
+    clickSort("Event");
+    clickSort("Event");
+
+    expect(displayedEvents()).toEqual(["Zulu", "Alpha"]);
   });
 
   it("filters deadlines by event type", () => {
