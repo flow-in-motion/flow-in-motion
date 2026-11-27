@@ -294,10 +294,62 @@ describe("ProjectsPage", () => {
   });
 
   it("does not retain a retired Review filter that would hide all projects", () => {
-    sessionStorage.setItem(sessionListStateKey("user-owner", fixtures.tenantId, "projects:status"), JSON.stringify({ kind: "value", value: "Review" }));
+    const key = sessionListStateKey("user-owner", fixtures.tenantId, "projects:statuses");
+    sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Review"] }));
     renderPage();
     expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
     expect(screen.getByText("All statuses")).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
+  });
+
+  it("combines selected project options and clears both filters", () => {
+    fixtures.projects.push(
+      { ...fixtures.project, id: "completed", title: "Completed study", status: "Complete", role: "Collaborator" },
+      { ...fixtures.project, id: "parked", title: "Parked study", status: "Parked" },
+      { ...fixtures.project, id: "lead", title: "Lead study", role: "Lead" },
+    );
+    renderPage();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Filter by statuses" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Complete" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.getByText("2 statuses")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Completed study" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Lead study" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Filter by roles" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Owner" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Collaborator" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Completed study" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Lead study" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("All statuses")).toBeInTheDocument();
+    expect(screen.getByText("All roles")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Lead study" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Parked study" })).toBeInTheDocument();
+  });
+
+  it("restores selected project statuses after remounting", () => {
+    fixtures.projects.push(
+      { ...fixtures.project, id: "parked", title: "Parked study", status: "Parked" },
+    );
+    const view = renderPage();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Filter by statuses" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Complete" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    view.unmount();
+
+    renderPage();
+    expect(screen.getByText("2 statuses")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
   });
 
   it("keeps My Role close to the project without dropping or reordering columns", () => {
