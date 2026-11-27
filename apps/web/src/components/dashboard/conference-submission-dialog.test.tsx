@@ -135,6 +135,23 @@ describe("ConferenceSubmissionDialog", () => {
     fixtures.searches = [];
   });
 
+  it("shows the multiple-options hint next to the Intent label only", () => {
+    render(
+      <ConferenceSubmissionDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId="tenant-1"
+        onSave={vi.fn()}
+      />,
+    );
+
+    const hints = screen.getAllByText("(You may select multiple options)");
+    expect(hints).toHaveLength(1);
+    const label = hints[0]!.closest("label");
+    expect(label).toHaveTextContent("Intent");
+    expect(label).toHaveAttribute("for", "conference-intent");
+  });
+
   it("includes the conference website when creating a conference", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
 
