@@ -15,6 +15,7 @@ export interface MultiSelectFilterProps {
   selected: ReadonlySet<string>;
   pluralLabel: string;
   triggerClassName: string;
+  getOptionLabel?: (value: string) => string;
   onToggle: (value: string) => void;
   onClear: () => void;
 }
@@ -28,6 +29,7 @@ export function MultiSelectFilter({
   selected,
   pluralLabel,
   triggerClassName,
+  getOptionLabel = (value) => value,
   onToggle,
   onClear,
 }: MultiSelectFilterProps) {
@@ -35,7 +37,7 @@ export function MultiSelectFilter({
     selected.size === 0
       ? `All ${pluralLabel}`
       : selected.size === 1
-        ? [...selected][0]
+        ? getOptionLabel([...selected][0]!)
         : `${selected.size} ${pluralLabel}`;
 
   return (
@@ -74,7 +76,7 @@ export function MultiSelectFilter({
             onSelect={(event) => event.preventDefault()}
             onCheckedChange={() => onToggle(option)}
           >
-            {option}
+            {getOptionLabel(option)}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>

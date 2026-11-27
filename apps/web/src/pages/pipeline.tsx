@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { GripVertical, Pencil, Workflow } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
+import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 
 import {
   useCreateModule,
@@ -37,13 +38,6 @@ import { paperCurrentlyWithLabel } from "@/lib/paper-currently-with";
 import { buildPaperProgressByStage } from "@/lib/paper-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { statusBadgeClass } from "@/lib/tones";
 
@@ -51,14 +45,39 @@ const VIEW_OPTIONS = ["List", "Columns"] as const;
 type ViewOption = (typeof VIEW_OPTIONS)[number];
 
 const STATUS_FILTERS = [
-  "All",
   "Active",
   "Stalled",
   "Complete",
 ] as const;
-type StatusFilter = (typeof STATUS_FILTERS)[number];
+const NO_PROJECT = "None";
+const NO_CURRENT_HOLDER = "Not set";
 
-const ALL_ENTITIES = "All";
+function usePipelineFilter(
+  userId: string | undefined,
+  tenantId: string,
+  key: string,
+  options: readonly string[] | undefined,
+) {
+  const [stored, setStored] = useSessionListState<Set<string>>(
+    userId, tenantId, key, () => new Set(),
+  );
+  const selected = useMemo(
+    () => options ? new Set([...stored].filter((value) => options.includes(value))) : stored,
+    [options, stored],
+  );
+  useEffect(() => {
+    if (selected.size !== stored.size) setStored(selected);
+  }, [selected, setStored, stored]);
+
+  function onToggle(value: string) {
+    const next = new Set(selected);
+    if (next.has(value)) next.delete(value);
+    else next.add(value);
+    setStored(next);
+  }
+
+  return { selected, onToggle, onClear: () => setStored(new Set()) };
+}
 
 const STAGE_TITLE_CLASS = "text-sm font-bold text-foreground";
 const ITEM_ID_CLASS = "font-mono text-[11px] text-muted-foreground";
@@ -278,7 +297,7 @@ export default function PipelinePage() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
 
-  const projectsQuery = useProjects(tenantId);
+  const projectsQuery = useProjects(tenantId, 1, true, { pageSize: "all" });
   const projects = projectsQuery.data?.data ?? [];
   const generalProject = projectsQuery.data?.generalProject ?? null;
   const modulesQuery = useModules(tenantId, undefined, 1, true, {
@@ -307,27 +326,6 @@ export default function PipelinePage() {
     "List",
   );
 
-  const [moduleStatus, setModuleStatus] = useSessionListState<StatusFilter>(
-    me.data?.id,
-    tenantId,
-    "pipeline:status",
-    "All",
-  );
-
-  const [assignee, setAssignee] = useSessionListState<string>(
-    me.data?.id,
-    tenantId,
-    "pipeline:assignee",
-    "All",
-  );
-
-  const [moduleProjectFilter, setModuleProjectFilter] =
-    useSessionListState<string>(
-      me.data?.id,
-      tenantId,
-      "pipeline:project",
-      ALL_ENTITIES,
-    );
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverStageIndex, setDragOverStageIndex] = useState<number | null>(
     null,
@@ -379,30 +377,38 @@ export default function PipelinePage() {
         .map((module) =>
           paperCurrentlyWithLabel(module, me.data?.id, memberNameById),
         )
-        .filter((label) => label !== "Not set"),
+        .filter((label) => label !== NO_CURRENT_HOLDER),
     );
-    const labeled = Array.from(labels)
-      .sort((a, b) => a.localeCompare(b))
-      .map((label) => ({ id: label, label }));
-    return [
-      { id: "All", label: "All current holders" },
-      { id: "Not set", label: "Not set" },
-      ...labeled,
-    ];
+    return [NO_CURRENT_HOLDER, ...Array.from(labels).sort((a, b) => a.localeCompare(b))];
   }, [modules, memberNameById, me.data?.id]);
 
-  const moduleProjectFilterOptions = useMemo(() => {
-    const projectsForMap = projects.map((project) => ({
-      id: project.id,
-      label: project.title,
-    }));
-    projectsForMap.sort((a, b) => a.label.localeCompare(b.label));
-    return [
-      { id: ALL_ENTITIES, label: "All projects" },
-      { id: "None", label: "No project" },
-      ...projectsForMap,
-    ];
-  }, [projects]);
+  const projectLabels = useMemo(() => {
+    const entries = (projectsQuery.data?.data ?? [])
+      .map((project) => [project.id, project.title] as const)
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    return new Map([[NO_PROJECT, "No project"], ...entries]);
+  }, [projectsQuery.data?.data]);
+  const projectOptions = useMemo(() => [...projectLabels.keys()], [projectLabels]);
+
+  // A loading or failed query cannot tell us whether a saved choice is stale.
+  const projectsLoaded = projectsQuery.data && !projectsQuery.isFetching && !projectsQuery.isError;
+  const holdersLoaded =
+    modulesQuery.data && !modulesQuery.isFetching && !modulesQuery.isError &&
+    membersQuery.data && !membersQuery.isFetching && !membersQuery.isError &&
+    me.data;
+  const projectFilter = usePipelineFilter(
+    me.data?.id, tenantId, "pipeline:projects", projectsLoaded ? projectOptions : undefined,
+  );
+  const statusFilter = usePipelineFilter(
+    me.data?.id, tenantId, "pipeline:statuses", STATUS_FILTERS,
+  );
+  const holderFilter = usePipelineFilter(
+    me.data?.id, tenantId, "pipeline:assignees", holdersLoaded ? assigneeOptions : undefined,
+  );
+  const selectedProjects = projectFilter.selected;
+  const selectedStatuses = statusFilter.selected;
+  const selectedHolders = holderFilter.selected;
+  const hasActiveFilters = selectedProjects.size > 0 || selectedStatuses.size > 0 || selectedHolders.size > 0;
 
   const moduleRows: PipelineRow[] = useMemo(
     () =>
@@ -421,7 +427,7 @@ export default function PipelinePage() {
           displayId: module.displayId,
           title: paperDisplayTitle(module),
           status: module.status,
-          assignee: currentlyWith === "Not set" ? null : currentlyWith,
+          assignee: currentlyWith === NO_CURRENT_HOLDER ? null : currentlyWith,
           projectId: module.projectId,
           completion: progressByStage.get(module.pipelineStage ?? "") ?? 0,
           outstanding: counts.total - counts.completed,
@@ -450,26 +456,12 @@ export default function PipelinePage() {
 
   const filteredRows = useMemo(() => {
     return moduleRows.filter((row) => {
-      if (moduleStatus !== "All" && row.status !== moduleStatus) return false;
-      if (assignee === "Not set" && row.assignee !== null) return false;
-      if (
-        assignee !== "All" &&
-        assignee !== "Not set" &&
-        row.assignee !== assignee
-      )
-        return false;
-      if (moduleProjectFilter === "None" && row.projectId !== null)
-        return false;
-      if (
-        moduleProjectFilter !== ALL_ENTITIES &&
-        moduleProjectFilter !== "None" &&
-        row.projectId !== moduleProjectFilter
-      ) {
-        return false;
-      }
+      if (selectedStatuses.size > 0 && !selectedStatuses.has(row.status ?? "")) return false;
+      if (selectedHolders.size > 0 && !selectedHolders.has(row.assignee ?? NO_CURRENT_HOLDER)) return false;
+      if (selectedProjects.size > 0 && !selectedProjects.has(row.projectId ?? NO_PROJECT)) return false;
       return true;
     });
-  }, [moduleRows, moduleStatus, assignee, moduleProjectFilter]);
+  }, [moduleRows, selectedStatuses, selectedHolders, selectedProjects]);
 
   const grouped = useMemo(
     () => groupByStage(filteredRows, stages.length),
@@ -641,48 +633,38 @@ export default function PipelinePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Select
-            value={moduleProjectFilter}
-            onValueChange={setModuleProjectFilter}
-          >
-            <SelectTrigger className="sm:w-48" aria-label="Filter by project">
-              <SelectValue placeholder="Project" />
-            </SelectTrigger>
-            <SelectContent>
-              {moduleProjectFilterOptions.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={moduleStatus}
-            onValueChange={(value) => setModuleStatus(value as StatusFilter)}
-          >
-            <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_FILTERS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All" ? "All statuses" : option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={assignee} onValueChange={setAssignee}>
-            <SelectTrigger className="sm:w-44">
-              <SelectValue placeholder="Currently With" />
-            </SelectTrigger>
-            <SelectContent>
-              {assigneeOptions.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter
+            {...projectFilter}
+            options={projectOptions}
+            getOptionLabel={(value) => projectLabels.get(value) ?? "Unavailable project"}
+            pluralLabel="projects"
+            triggerClassName="sm:w-48"
+          />
+          <MultiSelectFilter
+            {...statusFilter}
+            options={STATUS_FILTERS}
+            pluralLabel="statuses"
+            triggerClassName="sm:w-40"
+          />
+          <MultiSelectFilter
+            {...holderFilter}
+            options={assigneeOptions}
+            pluralLabel="current holders"
+            triggerClassName="sm:w-44"
+          />
+          {hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={() => {
+                projectFilter.onClear();
+                statusFilter.onClear();
+                holderFilter.onClear();
+              }}
+              className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground"
+            >
+              Clear filters
+            </button>
+          ) : null}
           <Button asChild variant="outline">
             <Link to="/settings#paper-pipeline-stages">Manage stages</Link>
           </Button>
