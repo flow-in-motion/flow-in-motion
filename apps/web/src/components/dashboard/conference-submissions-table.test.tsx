@@ -419,6 +419,41 @@ describe("ConferenceSubmissionsTable", () => {
     expect(displayedEvents()).toEqual(["Alpha", "Zulu", "Later", "No deadline"]);
   });
 
+  it("shows the default sort hint beside Submission Due only", () => {
+    renderDashboard();
+
+    const dueHeader = screen.getByRole("columnheader", { name: "Submission Due" });
+    const dueHint = within(dueHeader).getByText("Soonest first");
+    expect(dueHint).not.toHaveAttribute("title");
+    expect(screen.getAllByText(/^(Soonest first|Latest first|A–Z|Z–A|Conference order\*|Reverse order\*)$/)).toEqual([dueHint]);
+  });
+
+  it("moves the hint to Event and shows both alphabetic directions", () => {
+    renderDashboard();
+    const eventHeader = screen.getByRole("columnheader", { name: "Event" });
+
+    clickSort("Event");
+    expect(within(eventHeader).getByText("A–Z")).not.toHaveAttribute("title");
+    expect(screen.queryByText("Soonest first")).not.toBeInTheDocument();
+    clickSort("Event");
+    expect(within(eventHeader).getByText("Z–A")).toBeInTheDocument();
+    expect(screen.queryByText("A–Z")).not.toBeInTheDocument();
+  });
+
+  it("shows an asterisk and the full conference order on both Intent hints", () => {
+    renderDashboard();
+    const intentHeader = screen.getByRole("columnheader", { name: "Intent" });
+    const fullOrder = "Considering → Submitting → Attending → Presented";
+
+    clickSort("Intent");
+    const hint = within(intentHeader).getByText("Conference order*");
+    expect(hint).toHaveAttribute("title", fullOrder);
+    expect(hint).toHaveClass("cursor-help", "underline", "decoration-dotted");
+    clickSort("Intent");
+    expect(within(intentHeader).getByText("Reverse order*")).toHaveAttribute("title", fullOrder);
+    expect(screen.queryByText("Conference order*")).not.toBeInTheDocument();
+  });
+
   it("sorts events both ways with the event row first and submission names in order", () => {
     const submission = {
       kind: "other",

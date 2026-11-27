@@ -78,6 +78,14 @@ const CONFERENCE_COLUMNS = [
 
 type SortColumn = (typeof CONFERENCE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
+const SORT_HINTS: Record<SortColumn, Record<SortDirection, string>> = {
+  conference: { asc: "A–Z", desc: "Z–A" },
+  submissionDue: { asc: "Soonest first", desc: "Latest first" },
+  conferenceDates: { asc: "Soonest first", desc: "Latest first" },
+  type: { asc: "A–Z", desc: "Z–A" },
+  intent: { asc: "Conference order*", desc: "Reverse order*" },
+  linkedProjects: { asc: "A–Z", desc: "Z–A" },
+};
 const DEFAULT_SORT_COLUMN: SortColumn = "submissionDue";
 const ACTIONS_COLUMN = { id: "actions", label: "Actions" } as const;
 const textOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -480,17 +488,31 @@ export function ConferenceSubmissionsTable({
               {CONFERENCE_COLUMNS.filter(({ id }) => columns.isColumnVisible(id)).map(({ id, label }) => (
                 <TableHead
                   key={id}
+                  aria-label={label}
                   aria-sort={id === sortColumn
                     ? sortDirection === "asc" ? "ascending" : "descending"
                     : "none"}
                 >
-                  <SortableHeader
-                    column={id}
-                    label={label}
-                    sortColumn={sortColumn}
-                    sortDirection={sortDirection}
-                    onSort={handleSort}
-                  />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <SortableHeader
+                      column={id}
+                      label={label}
+                      sortColumn={sortColumn}
+                      sortDirection={sortDirection}
+                      onSort={handleSort}
+                    />
+                    {id === sortColumn ? (
+                      <span
+                        className={cn(
+                          "whitespace-nowrap text-[10px] font-normal normal-case text-muted-foreground",
+                          id === "intent" && "cursor-help underline decoration-dotted underline-offset-2",
+                        )}
+                        title={id === "intent" ? CONFERENCE_INTENTS.join(" → ") : undefined}
+                      >
+                        {SORT_HINTS[id][sortDirection]}
+                      </span>
+                    ) : null}
+                  </div>
                 </TableHead>
               ))}
               {columns.isColumnVisible("actions") ? (
