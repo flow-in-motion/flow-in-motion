@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Presentation, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
+import { useConferenceFilters } from "@/hooks/use-conference-filters";
 
 import {
   CONFERENCE_INTENTS,
@@ -19,6 +20,7 @@ import {
   type ConferenceSubmissionInput,
 } from "@/components/dashboard/conference-submission-dialog";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
+import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,13 +32,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -46,9 +41,6 @@ import {
 } from "@/components/ui/table";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import {
-  CONFERENCE_DEADLINE_FILTERS as DEADLINE_FILTERS,
-  CONFERENCE_EVENT_FILTERS as EVENT_FILTERS,
-  CONFERENCE_TYPE_FILTERS as TYPE_FILTERS,
   conferenceTypeBadgeClass as typeBadgeClass,
   conferenceUrgencyClass as urgencyClass,
   conferenceUrgencyLabel as urgencyLabel,
@@ -56,9 +48,6 @@ import {
   formatConferenceDateRange as formatConferenceDates,
   matchesConferenceDeadline as matchesDeadline,
   matchesEventFilter,
-  type ConferenceDeadlineFilter as DeadlineFilter,
-  type ConferenceEventFilter as EventFilter,
-  type ConferenceTypeFilter as TypeFilter,
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
@@ -249,26 +238,10 @@ export function ConferenceSubmissionsTable({
     "",
   );
 
-  const [type, setType] = useSessionListState<TypeFilter>(
-    meQuery.data?.id,
-    tenantId,
-    `${preferenceKey}:type`,
-    "All",
+  const filters = useConferenceFilters(
+    meQuery.data?.id, tenantId, preferenceKey, showPast,
   );
-
-  const [eventFilter, setEventFilter] = useSessionListState<EventFilter>(
-    meQuery.data?.id,
-    tenantId,
-    `${preferenceKey}:event-type`,
-    "All",
-  );
-
-  const [deadline, setDeadline] = useSessionListState<DeadlineFilter>(
-    meQuery.data?.id,
-    tenantId,
-    `${preferenceKey}:deadline`,
-    "All",
-  );
+  const { event: { selected: eventTypes }, type: { selected: types }, deadline: { selected: deadlines } } = filters;
   const [savedSortColumn, setSortColumn] = useSessionListState<string>(
     meQuery.data?.id,
     tenantId,
@@ -283,7 +256,7 @@ export function ConferenceSubmissionsTable({
   );
   useEffect(() => {
     setPage(1);
-  }, [meQuery.data?.id, tenantId, preferenceKey, search, type, eventFilter, deadline]);
+  }, [meQuery.data?.id, tenantId, preferenceKey, search, types, eventTypes, deadlines]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingConference, setEditingConference] =
     useState<ApiConference | null>(null);
@@ -315,9 +288,9 @@ export function ConferenceSubmissionsTable({
         const conference = row.conference;
         if (!showPast && row.daysRemaining !== null && row.daysRemaining < 0)
           return false;
-        if (type !== "All" && row.submissionType !== type) return false;
-        if (!matchesEventFilter(conference.eventType, eventFilter)) return false;
-        if (!matchesDeadline(row.daysRemaining, deadline)) return false;
+        if (types.size > 0 && !types.has(row.submissionType ?? "")) return false;
+        if (!matchesEventFilter(conference.eventType, eventTypes)) return false;
+        if (!matchesDeadline(row.daysRemaining, deadlines)) return false;
         return (
           !query ||
           conference.name.toLowerCase().includes(query) ||
@@ -338,10 +311,10 @@ export function ConferenceSubmissionsTable({
         textOrder.compare(a.conference.name, b.conference.name) ||
         a.key.localeCompare(b.key),
       );
-  }, [conferences, deadline, eventFilter, search, showPast, sortColumn, sortDirection, type]);
+  }, [conferences, deadlines, eventTypes, search, showPast, sortColumn, sortDirection, types]);
 
   const hasActiveFilters =
-    search !== "" || type !== "All" || eventFilter !== "All" || deadline !== "All";
+    search !== "" || types.size > 0 || eventTypes.size > 0 || deadlines.size > 0;
 
   async function create(input: ConferenceSubmissionInput) {
     await createConference.mutateAsync(input);
@@ -408,53 +381,9 @@ export function ConferenceSubmissionsTable({
             placeholder="Search conference, project, or location…"
             className="sm:max-w-xs"
           />
-          <Select
-            value={eventFilter}
-            onValueChange={(value) => setEventFilter(value as EventFilter)}
-          >
-            <SelectTrigger className="sm:w-48" aria-label="Filter by event type">
-              <SelectValue placeholder="Event" />
-            </SelectTrigger>
-            <SelectContent>
-              {EVENT_FILTERS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All" ? "All events" : option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={type}
-            onValueChange={(value) => setType(value as TypeFilter)}
-          >
-            <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="Type" />
-            </SelectTrigger>
-            <SelectContent>
-              {TYPE_FILTERS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All" ? "All types" : option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={deadline}
-            onValueChange={(value) => setDeadline(value as DeadlineFilter)}
-          >
-            <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="Deadline" />
-            </SelectTrigger>
-            <SelectContent>
-              {DEADLINE_FILTERS.filter(
-                (option) => showPast || option !== "Past",
-              ).map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All" ? "All deadlines" : option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter {...filters.event} pluralLabel="events" triggerClassName="sm:w-48" />
+          <MultiSelectFilter {...filters.type} pluralLabel="types" triggerClassName="sm:w-40" />
+          <MultiSelectFilter {...filters.deadline} pluralLabel="deadlines" triggerClassName="sm:w-40" />
           <ColumnVisibilityMenu
             columns={availableColumns}
             visibleColumns={columns.visibleColumns}
@@ -465,9 +394,9 @@ export function ConferenceSubmissionsTable({
               type="button"
               onClick={() => {
                 setSearch("");
-                setType("All");
-                setEventFilter("All");
-                setDeadline("All");
+                filters.type.onClear();
+                filters.event.onClear();
+                filters.deadline.onClear();
               }}
               className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >

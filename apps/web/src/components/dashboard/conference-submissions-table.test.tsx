@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import type { ConferenceIntent } from "@/api/hooks";
 import { ConferenceSubmissionsTable } from "@/components/dashboard/conference-submissions-table";
+import { sessionListStateKey } from "@/hooks/use-session-list-state";
 
 type ConferenceFixture = {
   id: string;
@@ -235,6 +236,14 @@ function displayedEvents() {
 
 function clickSort(label: string) {
   fireEvent.click(screen.getByRole("button", { name: `Sort by ${label}` }));
+}
+
+function chooseDeadlineOptions(filter: string, ...options: string[]) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Filter by ${filter}` }), { key: "Enter" });
+  for (const name of options) {
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+  }
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
 function sortStateKey(field: "column" | "direction") {
@@ -610,8 +619,7 @@ describe("ConferenceSubmissionsTable", () => {
     ]);
     renderDashboard();
 
-    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("option", { name: "Poster" }));
+    chooseDeadlineOptions("types", "Poster");
     clickSort("Event");
     clickSort("Event");
 
@@ -619,9 +627,6 @@ describe("ConferenceSubmissionsTable", () => {
   });
 
   it("filters deadlines by event type", () => {
-    Element.prototype.scrollIntoView ??= vi.fn();
-    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
-    Element.prototype.releasePointerCapture ??= vi.fn();
     const base = {
       tenantId: fixtures.tenantId,
       ownerUserId: fixtures.userId,
@@ -654,19 +659,13 @@ describe("ConferenceSubmissionsTable", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter by event type" }), {
-      key: "Enter",
-    });
-    fireEvent.click(screen.getByRole("option", { name: "Research seminar" }));
+    chooseDeadlineOptions("events", "Research seminar");
 
     expect(screen.getByRole("link", { name: "Department seminar" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Big Conference" })).not.toBeInTheDocument();
   });
 
   it("filters dashboard deadlines by the By invitation submission type", () => {
-    Element.prototype.scrollIntoView ??= vi.fn();
-    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
-    Element.prototype.releasePointerCapture ??= vi.fn();
     const base = {
       tenantId: fixtures.tenantId,
       ownerUserId: fixtures.userId,
@@ -694,11 +693,52 @@ describe("ConferenceSubmissionsTable", () => {
     );
 
     expect(screen.getByRole("link", { name: "Poster conference" })).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("option", { name: "By invitation" }));
+    chooseDeadlineOptions("types", "By invitation");
 
     expect(screen.getByRole("link", { name: "Invited conference" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Poster conference" })).not.toBeInTheDocument();
+  });
+
+  it("combines deadline table choices, restores them after remounting, and clears them", () => {
+    store.set([
+      conferenceFixture("Invited conference", { submissionType: "By invitation", daysRemaining: 4 }),
+      conferenceFixture("Poster seminar", { eventType: "Research seminar", submissionType: "Poster", daysRemaining: 15 }),
+      conferenceFixture("Poster workshop", { eventType: "Workshop", submissionType: "Poster", daysRemaining: 4 }),
+      conferenceFixture("Abstract conference", { submissionType: "Abstract", daysRemaining: 15 }),
+      conferenceFixture("Later conference", { submissionType: "Poster", daysRemaining: 42 }),
+    ]);
+    const view = renderDashboard();
+
+    chooseDeadlineOptions("events", "Conference", "Research seminar");
+    expect(displayedEvents()).not.toContain("Poster workshop");
+    chooseDeadlineOptions("types", "By invitation", "Poster");
+    expect(displayedEvents()).not.toContain("Abstract conference");
+    expect(displayedEvents()).toContain("Later conference");
+    chooseDeadlineOptions("deadlines", "This week", "This month");
+    expect(displayedEvents()).toEqual(["Invited conference", "Poster seminar"]);
+    view.unmount();
+
+    renderDashboard();
+    expect(screen.getByText("2 events")).toBeInTheDocument();
+    expect(screen.getByText("2 types")).toBeInTheDocument();
+    expect(screen.getByText("2 deadlines")).toBeInTheDocument();
+    expect(displayedEvents()).toEqual(["Invited conference", "Poster seminar"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(displayedEvents()).toEqual([
+      "Abstract conference", "Invited conference", "Later conference", "Poster seminar", "Poster workshop",
+    ]);
+  });
+
+  it("drops deadline choices that are not offered on the upcoming table", () => {
+    const key = sessionListStateKey(fixtures.userId, fixtures.tenantId, "dashboard-conferences:upcoming:deadlines");
+    window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Past", "Retired deadline"] }));
+    store.set([conferenceFixture("Upcoming conference", { daysRemaining: 5 })]);
+    renderDashboard();
+
+    expect(screen.getByText("All deadlines")).toBeInTheDocument();
+    expect(displayedEvents()).toEqual(["Upcoming conference"]);
+    expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
   });
 
   it("does not show pagination controls in dashboard view", () => {
