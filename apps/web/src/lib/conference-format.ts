@@ -65,20 +65,16 @@ export function eventWording(eventType: ConferenceEventType | null | undefined):
 export const CONFERENCE_TYPE_FILTERS = ["All", "Abstract", "Full paper", "Poster", "By invitation"] as const;
 export const CONFERENCE_DEADLINE_FILTERS = ["All", "This week", "This month", "Later", "Past"] as const;
 
-export type ConferenceTypeFilter = (typeof CONFERENCE_TYPE_FILTERS)[number];
-
 /** Filter by kind of event: conference, workshop, seminar, special issue, … */
 export const CONFERENCE_EVENT_FILTERS = ["All", ...CONFERENCE_EVENT_TYPES] as const;
-export type ConferenceEventFilter = (typeof CONFERENCE_EVENT_FILTERS)[number];
 
 /** An event with no type saved yet counts as a conference. */
 export function matchesEventFilter(
   eventType: ConferenceEventType | null | undefined,
-  filter: ConferenceEventFilter,
+  filters: ReadonlySet<string>,
 ) {
-  return filter === "All" || (eventType ?? "Conference") === filter;
+  return filters.size === 0 || filters.has(eventType ?? "Conference");
 }
-export type ConferenceDeadlineFilter = (typeof CONFERENCE_DEADLINE_FILTERS)[number];
 
 export function formatConferenceDate(iso: string | null | undefined) {
   if (!iso) return "—";
@@ -147,18 +143,12 @@ export function conferenceEventCountdown(
 
 export function matchesConferenceDeadline(
   daysRemaining: number | null,
-  filter: ConferenceDeadlineFilter,
+  filters: ReadonlySet<string>,
 ) {
-  if (filter === "All") return true;
+  if (filters.size === 0) return true;
   if (daysRemaining === null) return false;
-  switch (filter) {
-    case "This week":
-      return daysRemaining >= 0 && daysRemaining <= 7;
-    case "This month":
-      return daysRemaining > 7 && daysRemaining <= 30;
-    case "Later":
-      return daysRemaining > 30;
-    case "Past":
-      return daysRemaining < 0;
-  }
+  if (daysRemaining < 0) return filters.has("Past");
+  if (daysRemaining <= 7) return filters.has("This week");
+  if (daysRemaining <= 30) return filters.has("This month");
+  return daysRemaining > 30 && filters.has("Later");
 }

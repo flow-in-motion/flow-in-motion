@@ -20,6 +20,7 @@ import {
   type ApiProject,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
+import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import { LoadingState } from "@/components/shared/loading-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { InlineFieldSelect } from "@/components/shared/inline-field-select";
@@ -40,13 +41,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { formatListDate, isOverdue } from "@/lib/list-format";
 import { cn } from "@/lib/utils";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
@@ -55,12 +49,14 @@ import { useSessionListState } from "@/hooks/use-session-list-state";
 import { rolePillClass, statusPillClass } from "@/lib/tones";
 
 const STATUS_OPTIONS = PAPER_STATUSES;
-const STATUS_FILTERS = ["All", ...STATUS_OPTIONS] as const;
 const ROLE_OPTIONS = ["Owner", "Collaborator", "Supervisor", "Lead"] as const;
-const ROLE_FILTERS = ["All roles", ...ROLE_OPTIONS] as const;
 
-type StatusFilter = (typeof STATUS_FILTERS)[number];
-type RoleFilter = (typeof ROLE_FILTERS)[number];
+function toggleFilterValue(selected: Set<string>, value: string) {
+  const next = new Set(selected);
+  if (next.has(value)) next.delete(value);
+  else next.add(value);
+  return next;
+}
 
 const PROJECT_COLUMNS = [
   { id: "project", label: "Project", width: "minmax(240px,360px)" },
@@ -117,22 +113,30 @@ export default function ProjectsPage() {
     "projects:search",
     "",
   );
-  const [storedStatus, setStatus] = useSessionListState<StatusFilter>(
+  const [storedStatuses, setStatuses] = useSessionListState<Set<string>>(
     me.data?.id,
     tenantId,
-    "projects:status",
-    "All",
+    "projects:statuses",
+    () => new Set(),
   );
-  // A saved retired Review filter must not hide every project after upgrade.
-  const status = (STATUS_FILTERS as readonly string[]).includes(storedStatus)
-    ? storedStatus
-    : "All";
-  const [role, setRole] = useSessionListState<RoleFilter>(
+  const [storedRoles, setRoles] = useSessionListState<Set<string>>(
     me.data?.id,
     tenantId,
-    "projects:role",
-    "All roles",
+    "projects:roles",
+    () => new Set(),
   );
+  const statuses = useMemo(
+    () => new Set<string>(STATUS_OPTIONS.filter((option) => storedStatuses.has(option))),
+    [storedStatuses],
+  );
+  const roles = useMemo(
+    () => new Set<string>(ROLE_OPTIONS.filter((option) => storedRoles.has(option))),
+    [storedRoles],
+  );
+  useEffect(() => {
+    if (statuses.size !== storedStatuses.size) setStatuses(statuses);
+    if (roles.size !== storedRoles.size) setRoles(roles);
+  }, [roles, setRoles, setStatuses, statuses, storedRoles, storedStatuses]);
   const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
     me.data?.id,
     tenantId,
@@ -147,7 +151,7 @@ export default function ProjectsPage() {
   );
   useEffect(() => {
     setPage(1);
-  }, [me.data?.id, tenantId, search, status, role, sortColumn, sortDirection]);
+  }, [me.data?.id, tenantId, search, statuses, roles, sortColumn, sortDirection]);
   const columns = useColumnVisibility(
     PROJECT_COLUMNS.map((column) => column.id),
     "projects",
@@ -220,8 +224,8 @@ export default function ProjectsPage() {
     ];
     const query = search.trim().toLowerCase();
     const filtered = rows.filter((project) => {
-      if (status !== "All" && project.status !== status) return false;
-      if (role !== "All roles" && project.role !== role) return false;
+      if (statuses.size > 0 && !statuses.has(project.status ?? "")) return false;
+      if (roles.size > 0 && !roles.has(project.role ?? "")) return false;
       if (
         query &&
         !project.title.toLowerCase().includes(query) &&
@@ -240,8 +244,8 @@ export default function ProjectsPage() {
     projectsQuery.data,
     generalProject,
     search,
-    status,
-    role,
+    statuses,
+    roles,
     sortColumn,
     sortDirection,
     moduleCountByProject,
@@ -249,12 +253,12 @@ export default function ProjectsPage() {
   ]);
 
   const hasActiveFilters =
-    search !== "" || status !== "All" || role !== "All roles";
+    search !== "" || statuses.size > 0 || roles.size > 0;
 
   function clearFilters() {
     setSearch("");
-    setStatus("All");
-    setRole("All roles");
+    setStatuses(new Set());
+    setRoles(new Set());
   }
 
   async function handleCreateProject(input: NewProjectInput) {
@@ -374,38 +378,22 @@ export default function ProjectsPage() {
             placeholder="Search projects…"
             className="sm:max-w-xs"
           />
-          <Select
-            value={status}
-            onValueChange={(value) => setStatus(value as StatusFilter)}
-          >
-            <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_FILTERS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All" ? "All statuses" : option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={role}
-            onValueChange={(value) => setRole(value as RoleFilter)}
-          >
-            <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="Role" />
-            </SelectTrigger>
-            <SelectContent>
-              {ROLE_FILTERS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option === "All roles"
-                    ? option
-                    : option.replace(/^\w/, (c) => c.toUpperCase())}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter
+            options={STATUS_OPTIONS}
+            selected={statuses}
+            pluralLabel="statuses"
+            triggerClassName="sm:w-40"
+            onToggle={(value) => setStatuses(toggleFilterValue(statuses, value))}
+            onClear={() => setStatuses(new Set())}
+          />
+          <MultiSelectFilter
+            options={ROLE_OPTIONS}
+            selected={roles}
+            pluralLabel="roles"
+            triggerClassName="sm:w-40"
+            onToggle={(value) => setRoles(toggleFilterValue(roles, value))}
+            onClear={() => setRoles(new Set())}
+          />
           <ColumnVisibilityMenu
             columns={PROJECT_COLUMNS}
             visibleColumns={columns.visibleColumns}

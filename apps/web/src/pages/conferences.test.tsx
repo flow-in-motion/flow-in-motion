@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ConferencesPage from "@/pages/conferences";
+import { sessionListStateKey } from "@/hooks/use-session-list-state";
 
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
@@ -82,11 +83,19 @@ vi.mock("@/api/hooks", () => ({
 }));
 
 function renderPage() {
-  render(
+  return render(
     <MemoryRouter initialEntries={["/conferences"]}>
       <ConferencesPage />
     </MemoryRouter>,
   );
+}
+
+function chooseConferenceOptions(filter: string, ...options: string[]) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Filter by ${filter}` }), { key: "Enter" });
+  for (const name of options) {
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+  }
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
 describe("ConferencesPage", () => {
@@ -216,9 +225,6 @@ describe("ConferencesPage", () => {
   });
 
   it("shows each entry's event type and filters by it", () => {
-    Element.prototype.scrollIntoView ??= vi.fn();
-    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
-    Element.prototype.releasePointerCapture ??= vi.fn();
     fixtures.conferences = [
       fixtures.conferences[0]!,
       { ...fixtures.conferences[1]!, eventType: "Research seminar" },
@@ -229,10 +235,7 @@ describe("ConferencesPage", () => {
     expect(screen.getAllByText("Conference").length).toBeGreaterThan(0);
     expect(screen.getByText("Research seminar")).toBeInTheDocument();
 
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter by event type" }), {
-      key: "Enter",
-    });
-    fireEvent.click(screen.getByRole("option", { name: "Research seminar" }));
+    chooseConferenceOptions("events", "Research seminar");
 
     expect(
       screen.getByRole("link", { name: "Neural Information Processing Systems" }),
@@ -243,9 +246,6 @@ describe("ConferencesPage", () => {
   });
 
   it("filters conferences by the By invitation submission type", () => {
-    Element.prototype.scrollIntoView ??= vi.fn();
-    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
-    Element.prototype.releasePointerCapture ??= vi.fn();
     fixtures.conferences = [
       { ...fixtures.conferences[0]!, submissionType: "By invitation" },
       { ...fixtures.conferences[1]!, submissionType: "Poster" },
@@ -255,8 +255,7 @@ describe("ConferencesPage", () => {
     expect(
       screen.getByRole("link", { name: "Neural Information Processing Systems" }),
     ).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("option", { name: "By invitation" }));
+    chooseConferenceOptions("types", "By invitation");
 
     expect(
       screen.getByRole("link", { name: "International Conference on Machine Learning" }),
@@ -264,6 +263,50 @@ describe("ConferencesPage", () => {
     expect(
       screen.queryByRole("link", { name: "Neural Information Processing Systems" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("combines conference choices, restores them after remounting, and clears them", () => {
+    const base = fixtures.conferences[0]!;
+    fixtures.conferences = [
+      { ...base, id: "invited", name: "Invited conference", submissionType: "By invitation", daysRemaining: 4 },
+      { ...base, id: "seminar", name: "Poster seminar", eventType: "Research seminar", submissionType: "Poster", daysRemaining: 15 },
+      { ...base, id: "workshop", name: "Poster workshop", eventType: "Workshop", submissionType: "Poster", daysRemaining: 4 },
+      { ...base, id: "abstract", name: "Abstract conference", submissionType: "Abstract", daysRemaining: 15 },
+      { ...base, id: "later", name: "Later conference", submissionType: "Poster", daysRemaining: 42 },
+    ];
+    const view = renderPage();
+
+    chooseConferenceOptions("events", "Conference", "Research seminar");
+    expect(screen.queryByRole("link", { name: "Poster workshop" })).not.toBeInTheDocument();
+    chooseConferenceOptions("types", "By invitation", "Poster");
+    expect(screen.queryByRole("link", { name: "Abstract conference" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Later conference" })).toBeInTheDocument();
+    chooseConferenceOptions("deadlines", "This week", "This month");
+    expect(screen.getByRole("link", { name: "Invited conference" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Poster seminar" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Later conference" })).not.toBeInTheDocument();
+    view.unmount();
+
+    renderPage();
+    expect(screen.getByText("2 events")).toBeInTheDocument();
+    expect(screen.getByText("2 types")).toBeInTheDocument();
+    expect(screen.getByText("2 deadlines")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Later conference" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("link", { name: "Poster workshop" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abstract conference" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Later conference" })).toBeInTheDocument();
+  });
+
+  it("drops a saved conference type that is no longer offered", () => {
+    const key = sessionListStateKey("user-owner", fixtures.tenantId, "conferences:types");
+    window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Retired type"] }));
+    renderPage();
+
+    expect(screen.getByText("All types")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "International Conference on Machine Learning" })).toBeInTheDocument();
+    expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
   });
 
   it("filters the list by search text", () => {

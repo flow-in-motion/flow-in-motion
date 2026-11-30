@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import PipelinePage from "@/pages/pipeline";
+import { sessionListStateKey } from "@/hooks/use-session-list-state";
 
 type StageFixture = {
   id: string;
@@ -81,6 +82,7 @@ const stages = vi.hoisted(() => {
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
   projects: [] as ProjectFixture[],
+  projectQueryArgs: [] as unknown[],
   moduleQueryArgs: [] as unknown[],
   createPaperSubmission: vi.fn(),
 }));
@@ -103,38 +105,41 @@ vi.mock("@/api/hooks", async () => {
         displayName: "Avi Researcher",
       },
     }),
-    useProjects: () => ({
-      data: {
-        generalProject: {
-          id: "project-general",
-          displayId: "PRJ-0001",
-          tenantId: fixtures.tenantId,
-          userId: "user-owner",
-          title: "General",
-          description: null,
-          researchArea: null,
-          status: null,
-          importance: null,
-          scheduledFor: null,
-          dueDate: null,
-          totalBudget: null,
-          targetJournals: null,
-          archivedAt: null,
-          role: "Owner",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
+    useProjects: (...args: unknown[]) => {
+      fixtures.projectQueryArgs = args;
+      return {
+        data: {
+          generalProject: {
+            id: "project-general",
+            displayId: "PRJ-0001",
+            tenantId: fixtures.tenantId,
+            userId: "user-owner",
+            title: "General",
+            description: null,
+            researchArea: null,
+            status: null,
+            importance: null,
+            scheduledFor: null,
+            dueDate: null,
+            totalBudget: null,
+            targetJournals: null,
+            archivedAt: null,
+            role: "Owner",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+          data: fixtures.projects,
+          meta: {
+            page: 1,
+            pageSize: 20,
+            totalItems: fixtures.projects.length,
+            totalPages: 1,
+          },
         },
-        data: fixtures.projects,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalItems: fixtures.projects.length,
-          totalPages: 1,
-        },
-      },
-      isPending: false,
-      isError: false,
-    }),
+        isPending: false,
+        isError: false,
+      };
+    },
     useTasks: () => ({
       data: {
         data: [],
@@ -299,12 +304,29 @@ function baseModules(): ModuleFixture[] {
   ];
 }
 
+function renderPipeline() {
+  return render(
+    <MemoryRouter>
+      <PipelinePage />
+    </MemoryRouter>,
+  );
+}
+
+function choosePipelineOptions(filter: string, ...options: string[]) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Filter by ${filter}` }), { key: "Enter" });
+  for (const name of options) {
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+  }
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+}
+
 describe("PipelinePage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     stages.set(baseStages());
     modules.set(baseModules());
     fixtures.projects = [];
+    fixtures.projectQueryArgs = [];
     fixtures.moduleQueryArgs = [];
     fixtures.createPaperSubmission.mockReset();
     fixtures.createPaperSubmission.mockResolvedValue({ id: "submission-1" });
@@ -329,12 +351,8 @@ describe("PipelinePage", () => {
     return target;
   }
 
-  it("requests all accessible papers for the pipeline", () => {
-    render(
-      <MemoryRouter>
-        <PipelinePage />
-      </MemoryRouter>,
-    );
+  it("requests all accessible papers and projects for the pipeline", () => {
+    renderPipeline();
 
     expect(fixtures.moduleQueryArgs).toEqual([
       "workspace-1",
@@ -342,6 +360,9 @@ describe("PipelinePage", () => {
       1,
       true,
       { pageSize: "all" },
+    ]);
+    expect(fixtures.projectQueryArgs).toEqual([
+      fixtures.tenantId, 1, true, { pageSize: "all" },
     ]);
   });
 
@@ -638,16 +659,68 @@ describe("PipelinePage", () => {
     expect(screen.getByText("Sample Preparation Protocol")).toBeInTheDocument();
     expect(screen.getByText("Reagent Calibration")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("combobox", { name: "Filter by project" }),
-    );
-    fireEvent.click(screen.getByRole("option", { name: "Genome Project" }));
+    choosePipelineOptions("projects", "Genome Project");
 
+    const filter = screen.getByRole("button", { name: "Filter by projects" });
+    expect(filter).toHaveTextContent("Genome Project");
+    expect(filter).not.toHaveTextContent("project-1");
     expect(screen.getByText("Reagent Calibration")).toBeInTheDocument();
     expect(
       screen.queryByText("Sample Preparation Protocol"),
     ).not.toBeInTheDocument();
   });
+
+  it("combines Pipeline choices, restores them after remounting, and clears them", () => {
+    fixtures.projects = [
+      { id: "project-1", title: "Genome Project" },
+      { id: "project-2", title: "Ocean Project" },
+    ];
+    const base = baseModules()[0]!;
+    modules.set([
+      base,
+      { ...base, id: "complete", shortTitle: "Complete paper", projectId: "project-1", status: "Complete", currentlyWithType: "journal" },
+      { ...base, id: "ocean", shortTitle: "Ocean paper", projectId: "project-2", currentlyWithType: "journal" },
+      { ...base, id: "stalled", shortTitle: "Stalled paper", projectId: "project-1", status: "Stalled", currentlyWithType: "journal" },
+      { ...base, id: "reviewer", shortTitle: "Reviewer paper", projectId: "project-1", currentlyWithType: "friendly_reviewer" },
+    ]);
+    const view = renderPipeline();
+
+    choosePipelineOptions("projects", "Genome Project", "No project");
+    expect(screen.queryByText("Ocean paper")).not.toBeInTheDocument();
+    expect(screen.getByText("Stalled paper")).toBeInTheDocument();
+    choosePipelineOptions("statuses", "Active", "Complete");
+    expect(screen.queryByText("Stalled paper")).not.toBeInTheDocument();
+    expect(screen.getByText("Reviewer paper")).toBeInTheDocument();
+    choosePipelineOptions("current holders", "Journal", "Not set");
+    expect(screen.getByText("Complete paper")).toBeInTheDocument();
+    expect(screen.getByText("Sample Preparation Protocol")).toBeInTheDocument();
+    expect(screen.queryByText("Reviewer paper")).not.toBeInTheDocument();
+    view.unmount();
+
+    renderPipeline();
+    expect(screen.getByText("2 projects")).toBeInTheDocument();
+    expect(screen.getByText("2 statuses")).toBeInTheDocument();
+    expect(screen.getByText("2 current holders")).toBeInTheDocument();
+    expect(screen.queryByText("Ocean paper")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stalled paper")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reviewer paper")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Ocean paper")).toBeInTheDocument();
+    expect(screen.getByText("Stalled paper")).toBeInTheDocument();
+    expect(screen.getByText("Reviewer paper")).toBeInTheDocument();
+  });
+
+  it("drops a saved project that is no longer available", () => {
+    const key = sessionListStateKey("user-owner", fixtures.tenantId, "pipeline:projects");
+    window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["deleted-project"] }));
+    renderPipeline();
+
+    expect(screen.getByText("All projects")).toBeInTheDocument();
+    expect(screen.getByText("Sample Preparation Protocol")).toBeInTheDocument();
+    expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
+  });
+
   it("asks for the submission when a paper is dragged into Submitted, Under Review", async () => {
     render(
       <MemoryRouter>

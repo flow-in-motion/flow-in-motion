@@ -4,6 +4,7 @@ import {
   conferenceUrgencyClass,
   conferenceUrgencyLabel,
   matchesConferenceDeadline,
+  matchesEventFilter,
 } from "./conference-format";
 
 describe("conference deadline urgency", () => {
@@ -27,8 +28,26 @@ describe("conference deadline urgency", () => {
   it("preserves deadline filters and future urgency without expired warnings", () => {
     expect(conferenceUrgencyClass(-5)).toBe("text-muted-foreground");
     expect(conferenceUrgencyClass(5)).toContain("text-orange-600");
-    expect(matchesConferenceDeadline(-5, "Past")).toBe(true);
-    expect(matchesConferenceDeadline(5, "This week")).toBe(true);
+    expect(matchesConferenceDeadline(-5, new Set(["Past"]))).toBe(true);
+    expect(matchesConferenceDeadline(5, new Set(["This week"]))).toBe(true);
+  });
+});
+
+describe("conference multi-select filters", () => {
+  it("accepts any selected event type and treats a missing event type as Conference", () => {
+    const selected = new Set(["Conference", "Research seminar"]);
+    expect(matchesEventFilter(null, selected)).toBe(true);
+    expect(matchesEventFilter("Research seminar", selected)).toBe(true);
+    expect(matchesEventFilter("Workshop", selected)).toBe(false);
+    expect(matchesEventFilter("Workshop", new Set())).toBe(true);
+  });
+
+  it("covers both deadline buckets when This week and This month are selected", () => {
+    const selected = new Set(["This week", "This month"]);
+    for (const days of [0, 7, 8, 30]) expect(matchesConferenceDeadline(days, selected)).toBe(true);
+    for (const days of [-1, 31, null]) expect(matchesConferenceDeadline(days, selected)).toBe(false);
+    expect(matchesConferenceDeadline(5, new Set(["This month"]))).toBe(false);
+    expect(matchesConferenceDeadline(null, new Set())).toBe(true);
   });
 });
 
