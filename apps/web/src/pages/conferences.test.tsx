@@ -242,6 +242,30 @@ describe("ConferencesPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("filters conferences by the By invitation submission type", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
+    Element.prototype.hasPointerCapture ??= vi.fn(() => false);
+    Element.prototype.releasePointerCapture ??= vi.fn();
+    fixtures.conferences = [
+      { ...fixtures.conferences[0]!, submissionType: "By invitation" },
+      { ...fixtures.conferences[1]!, submissionType: "Poster" },
+    ];
+    renderPage();
+
+    expect(
+      screen.getByRole("link", { name: "Neural Information Processing Systems" }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByText("All types"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name: "By invitation" }));
+
+    expect(
+      screen.getByRole("link", { name: "International Conference on Machine Learning" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Neural Information Processing Systems" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("filters the list by search text", () => {
     renderPage();
 

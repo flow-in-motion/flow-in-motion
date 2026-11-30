@@ -82,13 +82,14 @@ function nextDate(value: string) {
   return date.toISOString().slice(0, 10);
 }
 
-function FormField({ label, htmlFor, required, children }: {
-  label: string; htmlFor: string; required?: boolean; children: ReactNode;
+function FormField({ label, htmlFor, required, hint, children }: {
+  label: string; htmlFor: string; required?: boolean; hint?: string; children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-sm font-medium">
         {label}{required ? <span className="ml-1 text-destructive">*</span> : null}
+        {hint ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">{hint}</span> : null}
       </label>
       {children}
     </div>
@@ -504,11 +505,12 @@ export function ConferenceSubmissionDialog({
                   <SelectItem value="Abstract">Abstract</SelectItem>
                   <SelectItem value="Full paper">Full paper</SelectItem>
                   <SelectItem value="Poster">Poster</SelectItem>
+                  <SelectItem value="By invitation">By invitation</SelectItem>
                 </SelectContent>
               </Select>
             </FormField>
 
-            <FormField label="Intent" htmlFor="conference-intent">
+            <FormField label="Intent" htmlFor="conference-intent" hint="(You may select multiple options)">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button id="conference-intent" type="button" variant="outline" className="justify-start font-normal" aria-label={`Intent: ${form.intents.length > 0 ? form.intents.join(", ") : "Not specified"}`}>
