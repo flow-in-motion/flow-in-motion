@@ -26,6 +26,7 @@ import {
   type ApiTask,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
+import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import { ErrorState } from "@/components/shared/error-state";
 import { InlineFieldSelect } from "@/components/shared/inline-field-select";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -42,13 +43,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { formatListDate, isOverdue } from "@/lib/list-format";
 import { paperDisplayTitle } from "@/lib/paper-title";
@@ -99,70 +93,6 @@ const PRIORITY_ORDER: Record<string, number> = {
   High: 2,
   Critical: 3,
 };
-
-function TaskMultiSelectFilter({
-  pluralLabel,
-  options,
-  selected,
-  onToggle,
-  onClear,
-}: {
-  pluralLabel: string;
-  options: readonly string[];
-  selected: ReadonlySet<string>;
-  onToggle: (value: string) => void;
-  onClear: () => void;
-}) {
-  const label =
-    selected.size === 0
-      ? `All ${pluralLabel}`
-      : selected.size === 1
-        ? [...selected][0]
-        : `${selected.size} ${pluralLabel}`;
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="justify-between gap-2 sm:w-40"
-          aria-label={`Filter by ${pluralLabel}`}
-        >
-          <span className="truncate">{label}</span>
-          <ChevronDown
-            className="h-4 w-4 shrink-0 opacity-50"
-            aria-hidden="true"
-          />
-        </Button>
-      </DropdownMenuTrigger>
-
-      <DropdownMenuContent align="start" className="min-w-56">
-        <DropdownMenuCheckboxItem
-          checked={selected.size === 0}
-          onSelect={(event) => event.preventDefault()}
-          onCheckedChange={() => onClear()}
-        >
-          All {pluralLabel}
-        </DropdownMenuCheckboxItem>
-
-        <DropdownMenuSeparator />
-
-        {options.map((option) => (
-          <DropdownMenuCheckboxItem
-            key={option}
-            checked={selected.has(option)}
-            onSelect={(event) => event.preventDefault()}
-            onCheckedChange={() => onToggle(option)}
-          >
-            {option}
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 export default function TasksPage() {
   const workspace = useCurrentWorkspace();
@@ -525,21 +455,24 @@ const [selectedPriorities, setSelectedPriorities] =
           placeholder="Search tasks…"
           className="sm:max-w-xs"
         />
-        <TaskMultiSelectFilter
-  pluralLabel="statuses"
-  options={ACTIVE_STATUS_OPTIONS}
-  selected={selectedStatuses}
-  onToggle={toggleStatus}
-  onClear={() => setSelectedStatuses(new Set<string>())}
-/>
-
-<TaskMultiSelectFilter
-  pluralLabel="priorities"
-  options={PRIORITY_OPTIONS}
-  selected={selectedPriorities}
-  onToggle={togglePriority}
-  onClear={() => setSelectedPriorities(new Set<string>())}
-/>
+        <MultiSelectFilter
+          label="Status"
+          pluralLabel="statuses"
+          options={ACTIVE_STATUS_OPTIONS}
+          selected={selectedStatuses}
+          triggerClassName="sm:min-w-40"
+          onToggle={toggleStatus}
+          onClear={() => setSelectedStatuses(new Set<string>())}
+        />
+        <MultiSelectFilter
+          label="Priority"
+          pluralLabel="priorities"
+          options={PRIORITY_OPTIONS}
+          selected={selectedPriorities}
+          triggerClassName="sm:min-w-40"
+          onToggle={togglePriority}
+          onClear={() => setSelectedPriorities(new Set<string>())}
+        />
         <ColumnVisibilityMenu
           columns={TASK_COLUMNS}
           visibleColumns={columns.visibleColumns}

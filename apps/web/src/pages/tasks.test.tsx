@@ -709,11 +709,11 @@ describe("TasksPage", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Filter by statuses" }),
-    ).toHaveTextContent("2 statuses");
+      screen.getByRole("button", { name: /^Filter by statuses/ }),
+    ).toHaveTextContent("Status: To do, Waiting");
     expect(
-      screen.getByRole("button", { name: "Filter by priorities" }),
-    ).toHaveTextContent("2 priorities");
+      screen.getByRole("button", { name: /^Filter by priorities/ }),
+    ).toHaveTextContent("Priority: High, Critical");
   });
   it("preserves server matches when the linked paper is outside the loaded paper page", async () => {
     store.setTasks(
