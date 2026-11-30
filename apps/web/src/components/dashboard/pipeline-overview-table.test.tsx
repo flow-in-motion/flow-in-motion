@@ -271,11 +271,11 @@ describe("PipelineOverviewTable popup", () => {
       screen.queryByRole("link", { name: "Active concept paper" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Filter by stages" }),
-    ).toHaveTextContent("2 stages");
+      screen.getByRole("button", { name: /^Filter by stages/ }),
+    ).toHaveTextContent("Stage: Data Analysis, Drafting & Writing");
     expect(
-      screen.getByRole("button", { name: "Filter by statuses" }),
-    ).toHaveTextContent("2 statuses");
+      screen.getByRole("button", { name: /^Filter by statuses/ }),
+    ).toHaveTextContent("Status: Active, Stalled");
 
     fireEvent.click(screen.getByRole("button", { name: "Enlarge pipeline" }));
     const popup = within(screen.getByRole("dialog"));
@@ -559,8 +559,8 @@ describe("PipelineOverviewTable popup", () => {
       screen.queryByRole("link", { name: "Journal paper" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Filter by current holders" }),
-    ).toHaveTextContent("2 current holders");
+      screen.getByRole("button", { name: /^Filter by current holders/ }),
+    ).toHaveTextContent("Currently with: Sam Coauthor, Alex Researcher");
 
     fireEvent.click(screen.getByRole("button", { name: "Enlarge pipeline" }));
 

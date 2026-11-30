@@ -661,8 +661,8 @@ describe("PipelinePage", () => {
 
     choosePipelineOptions("projects", "Genome Project");
 
-    const filter = screen.getByRole("button", { name: "Filter by projects" });
-    expect(filter).toHaveTextContent("Genome Project");
+    const filter = screen.getByRole("button", { name: /^Filter by projects/ });
+    expect(filter).toHaveTextContent("Project: Genome Project");
     expect(filter).not.toHaveTextContent("project-1");
     expect(screen.getByText("Reagent Calibration")).toBeInTheDocument();
     expect(
@@ -698,9 +698,9 @@ describe("PipelinePage", () => {
     view.unmount();
 
     renderPipeline();
-    expect(screen.getByText("2 projects")).toBeInTheDocument();
-    expect(screen.getByText("2 statuses")).toBeInTheDocument();
-    expect(screen.getByText("2 current holders")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filter by projects/ })).toHaveTextContent("Project: No project, Genome Project");
+    expect(screen.getByRole("button", { name: /^Filter by statuses/ })).toHaveTextContent("Status: Active, Complete");
+    expect(screen.getByRole("button", { name: /^Filter by current holders/ })).toHaveTextContent("Currently with: Not set, Journal");
     expect(screen.queryByText("Ocean paper")).not.toBeInTheDocument();
     expect(screen.queryByText("Stalled paper")).not.toBeInTheDocument();
     expect(screen.queryByText("Reviewer paper")).not.toBeInTheDocument();

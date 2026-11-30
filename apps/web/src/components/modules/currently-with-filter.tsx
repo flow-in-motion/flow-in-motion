@@ -15,6 +15,9 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { filterLabel } from "@/lib/filter-label";
+
+const OTHER_HOLDER_TYPES = ["journal", "friendly_reviewer", "others"] as const;
 
 const CURRENTLY_WITH_FILTER_LABELS: Record<PaperCurrentlyWithType, string> = {
     me: "Me",
@@ -46,24 +49,32 @@ const CURRENTLY_WITH_FILTER_LABELS: Record<PaperCurrentlyWithType, string> = {
     onClear,
   }: CurrentlyWithFilterProps) {
     const selectionCount = selectedTypes.size + selectedContactIds.size;
-    const selectedCollaborator =
-      selectedContactIds.size === 1
-        ? collaborators.find((item) => selectedContactIds.has(item.id))
-        : undefined;
-    const onlySelectedType =
-      selectedTypes.size === 1 && selectedContactIds.size === 0
-        ? ([...selectedTypes][0] as PaperCurrentlyWithType)
-        : undefined;
-    const triggerLabel =
-      selectionCount === 0
-        ? "All current holders"
-        : selectedCollaborator
-          ? (selectedCollaborator.displayName ??
-            selectedCollaborator.affiliation ??
-            "Unnamed collaborator")
-          : onlySelectedType
-            ? CURRENTLY_WITH_FILTER_LABELS[onlySelectedType]
-            : `${selectionCount} current holders`;
+    const chosen: string[] = [];
+    if (selectedTypes.has("me")) {
+      chosen.push(CURRENTLY_WITH_FILTER_LABELS.me);
+    }
+    if (selectedTypes.has("collaborator")) {
+      chosen.push(CURRENTLY_WITH_FILTER_LABELS.collaborator);
+    } else {
+      for (const collaborator of collaborators) {
+        if (selectedContactIds.has(collaborator.id)) {
+          chosen.push(
+            collaborator.displayName ?? collaborator.affiliation ?? "Unnamed collaborator",
+          );
+        }
+      }
+    }
+    for (const type of OTHER_HOLDER_TYPES) {
+      if (selectedTypes.has(type)) {
+        chosen.push(CURRENTLY_WITH_FILTER_LABELS[type]);
+      }
+    }
+    const summary = filterLabel({
+      name: "Currently with",
+      pluralName: "current holders",
+      chosen,
+      selectedCount: selectionCount,
+    });
   
     return (
       <DropdownMenu onOpenChange={onOpenChange}>
@@ -72,10 +83,13 @@ const CURRENTLY_WITH_FILTER_LABELS: Record<PaperCurrentlyWithType, string> = {
             type="button"
             variant="outline"
             size="sm"
-            className="justify-between gap-2 sm:w-52"
-            aria-label="Filter by current holders"
+            className="max-w-72 justify-between gap-2 sm:min-w-52"
+            aria-label={summary.accessibleName}
           >
-            <span className="truncate">{triggerLabel}</span>
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{summary.allText ?? summary.names}</span>
+              {summary.more && <span className="shrink-0">{summary.more}</span>}
+            </span>
             <ChevronDown
               className="h-4 w-4 shrink-0 opacity-50"
               aria-hidden="true"
@@ -150,7 +164,7 @@ const CURRENTLY_WITH_FILTER_LABELS: Record<PaperCurrentlyWithType, string> = {
               )}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          {(["journal", "friendly_reviewer", "others"] as const).map((option) => (
+          {OTHER_HOLDER_TYPES.map((option) => (
             <DropdownMenuCheckboxItem
               key={option}
               checked={selectedTypes.has(option)}

@@ -422,8 +422,9 @@ function clearFilters() {
           <MultiSelectFilter
             options={PRIORITY_OPTIONS}
             selected={priorities}
+            label="Priority"
             pluralLabel="priorities"
-            triggerClassName="sm:w-40"
+            triggerClassName="sm:min-w-40"
             onToggle={togglePriority}
             onClear={() => setPriorities(new Set())}
           />

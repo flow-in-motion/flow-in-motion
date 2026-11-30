@@ -314,7 +314,7 @@ describe("ProjectsPage", () => {
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Complete" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    expect(screen.getByText("2 statuses")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filter by statuses/ })).toHaveTextContent("Status: Active, Complete");
     expect(screen.getByRole("link", { name: "Completed study" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Lead study" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
@@ -347,7 +347,7 @@ describe("ProjectsPage", () => {
     view.unmount();
 
     renderPage();
-    expect(screen.getByText("2 statuses")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filter by statuses/ })).toHaveTextContent("Status: Active, Complete");
     expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
   });

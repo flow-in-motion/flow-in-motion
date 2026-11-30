@@ -288,9 +288,9 @@ describe("ConferencesPage", () => {
     view.unmount();
 
     renderPage();
-    expect(screen.getByText("2 events")).toBeInTheDocument();
-    expect(screen.getByText("2 types")).toBeInTheDocument();
-    expect(screen.getByText("2 deadlines")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filter by events/ })).toHaveTextContent("Event type: Conference, Research seminar");
+    expect(screen.getByRole("button", { name: /^Filter by types/ })).toHaveTextContent("Type: Poster, By invitation");
+    expect(screen.getByRole("button", { name: /^Filter by deadlines/ })).toHaveTextContent("Deadline: This week, This month");
     expect(screen.queryByRole("link", { name: "Later conference" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
