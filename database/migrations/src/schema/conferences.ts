@@ -31,6 +31,7 @@ import {
       notes: text('notes'),
   
       submissionDue: date('submission_due'),
+      preparationDate: date('preparation_date'),
       startDate: date('start_date'),
       endDate: date('end_date'),
   
@@ -60,7 +61,7 @@ import {
       ),
       eventTypeCheck: check(
         'conferences_event_type_check',
-        sql`${table.eventType} IN ('Conference', 'Workshop', 'Research seminar', 'Journal special issue', 'Other')`,
+        sql`${table.eventType} IN ('Conference', 'Workshop', 'Symposium', 'PDW', 'Research seminar', 'Journal special issue', 'Other')`,
       ),
       intentsCheck: check(
         'conferences_intents_check',

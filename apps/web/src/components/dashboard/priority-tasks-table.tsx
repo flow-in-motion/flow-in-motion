@@ -6,7 +6,7 @@ import {
   type ReviewDeadline,
 } from "@/api/reviews";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
-import { ListTodo } from "lucide-react";
+import { ListTodo, Pencil } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
@@ -515,6 +515,16 @@ function clearFilters() {
                           className="text-foreground hover:text-primary hover:underline"
                         >
                           {row.task}
+                        </Link>
+                        <Link
+                          to={row.reviewKind
+                            ? `${reviewRecordPath(row.reviewKind, row.id)}&edit=true`
+                            : `/tasks/${row.id}?edit=true`}
+                          aria-label={`Edit ${row.task}`}
+                          title={`Edit ${row.task}`}
+                          className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Pencil className="h-4 w-4" />
                         </Link>
                       </span>
                     </TableCell>

@@ -581,6 +581,7 @@ export function FundingDialog({
           <FormField label="Description" htmlFor="funding-description">
             <Textarea
               id="funding-description"
+              characterLimit={5000}
               value={form.description}
               onChange={(event) =>
                 setForm((current) => ({

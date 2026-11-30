@@ -32,6 +32,7 @@ type ConferenceFixture = {
   updatedAt: string;
   eventType?: string;
   upcomingSubmissions?: Array<Record<string, unknown>>;
+  preparationDate?: string | null;
 };
 
 const store = vi.hoisted(() => {
@@ -392,7 +393,7 @@ describe("ConferenceSubmissionsTable", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Upcoming Submission Deadlines")).toBeInTheDocument();
+    expect(screen.getByText("Upcoming Conferences & Deadlines")).toBeInTheDocument();
     const [, ...rows] = screen.getAllByRole("row");
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent("Special issue on AI in accounting");
@@ -841,4 +842,15 @@ describe("ConferenceSubmissionsTable", () => {
       ).not.toBeInTheDocument(),
     );
   });
+  it("keeps a future event visible on the dashboard after submissions close, with its preparation reminder", () => {
+    store.set([conferenceFixture("Still attending", {
+      daysRemaining: -60, startDate: "2027-03-01", endDate: "2027-03-03",
+      submissionDue: "2026-10-01", preparationDate: "2027-02-15", intents: ["Considering", "Attending"],
+    })]);
+    render(<MemoryRouter><ConferenceSubmissionsTable dashboardView /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Still attending" })).toBeInTheDocument();
+    expect(screen.getByText(/Preparation:/)).toHaveTextContent("Preparation: Feb 15, 2027");
+    expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
+  });
+
 });

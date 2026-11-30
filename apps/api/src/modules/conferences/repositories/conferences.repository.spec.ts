@@ -1,4 +1,6 @@
 import { drizzle } from 'drizzle-orm/pg-proxy';
+import { getTableColumns } from 'drizzle-orm';
+import { conferences } from '@research-tracker/migrations';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { ConferencesRepository } from './conferences.repository';
 
@@ -17,6 +19,42 @@ describe('ConferencesRepository', () => {
     };
   }
 
+  it('filters dashboard dates before pagination and preserves tenant/user visibility in rows and count', async () => {
+    const { queries, repository } = setup();
+    await repository.findVisiblePageByUser(
+      'tenant',
+      'user',
+      0,
+      20,
+      undefined,
+      '2026-11-30',
+    );
+    expect(queries).toHaveLength(2);
+    for (const query of queries) {
+      expect(query.sql).toContain(
+        'coalesce("conferences"."end_date", "conferences"."start_date") >=',
+      );
+      expect(query.sql).toContain("interval '1 year'");
+      expect(query.sql).toContain('"conferences"."preparation_date"');
+      expect(query.sql).toContain('"conferences"."tenant_id" =');
+      expect(query.sql).toContain('"conferences"."owner_user_id" =');
+      expect(query.params).toContain('tenant');
+      expect(query.params).toContain('user');
+      expect(query.params).toContain('2026-11-30');
+    }
+  });
+  it('returns all calendar dates with the original visibility rules and no notes payload', async () => {
+    const { queries, repository } = setup();
+    await repository.findCalendarByUser('tenant', 'user');
+    expect(queries).toHaveLength(1);
+    const query = queries[0];
+    if (!query) throw new Error('Missing calendar query');
+    expect(query.sql).not.toContain(' limit ');
+    expect(query.sql).not.toContain('"notes"');
+    expect(query.sql).toContain('"conferences"."preparation_date"');
+    expect(query.params).toContain('tenant');
+    expect(query.params).toContain('user');
+  });
   it('lists owned active link options without a text filter for an empty search', async () => {
     const { queries, repository } = setup();
     const tenantId = '00000000-0000-4000-8000-000000000001';
@@ -106,24 +144,21 @@ describe('ConferencesRepository', () => {
       return Promise.resolve({
         rows: sql.startsWith('update "conferences"')
           ? [
-              // id, tenant, owner, acronym, name, location, notes, due,
-              // start, end, type, intents, created, updated
-              [
-                'conference-id',
-                'tenant-id',
-                'owner-id',
-                null,
-                'Conference',
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                [],
-                '2026-01-01 00:00:00+00',
-                '2026-01-01 00:00:00+00',
-              ],
+              Object.keys(getTableColumns(conferences)).map(
+                (key) =>
+                  (
+                    ({
+                      id: 'conference-id',
+                      tenantId: 'tenant-id',
+                      ownerUserId: 'owner-id',
+                      name: 'Conference',
+                      eventType: 'Conference',
+                      intents: [],
+                      createdAt: '2026-01-01 00:00:00+00',
+                      updatedAt: '2026-01-01 00:00:00+00',
+                    }) as Record<string, unknown>
+                  )[key] ?? null,
+              ),
             ]
           : [],
       });

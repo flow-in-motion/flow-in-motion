@@ -320,8 +320,8 @@ export default function ReviewsExaminationsPage() {
     <div className="space-y-6">
       <PageHeading title="Reviews, HDR examinations" icon={ClipboardList} />
       {recordId && (recordKind === "journal" || recordKind === "examination") ? (
-        <ReviewRecordDialog key={`${workspace.data.id}:${me.data.id}:${recordId}`} tenantId={workspace.data.id} kind={recordKind} id={recordId}
-          onClose={() => setParams((previous) => { const next = new URLSearchParams(previous); next.delete("record"); next.delete("kind"); return next; }, { replace: true })} />
+        <ReviewRecordDialog key={`${workspace.data.id}:${me.data.id}:${recordId}:${params.get("edit")}`} tenantId={workspace.data.id} kind={recordKind} id={recordId} edit={params.get("edit") === "true"}
+          onClose={() => setParams((previous) => { const next = new URLSearchParams(previous); next.delete("record"); next.delete("kind"); next.delete("edit"); return next; }, { replace: true })} />
       ) : null}
       <p className="text-sm text-muted-foreground">Private to your account.</p>
       <ReviewTable

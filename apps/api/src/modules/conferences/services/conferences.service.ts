@@ -25,6 +25,12 @@ import { SaveConferencePresentationDto } from '../dto/save-conference-presentati
 export class ConferencesService {
   constructor(private readonly repository: ConferencesRepository) {}
 
+  async calendar(tenantId: string, callerUserId: string) {
+    return {
+      data: await this.repository.findCalendarByUser(tenantId, callerUserId),
+    };
+  }
+
   /**
    * Lists conferences visible through projects the caller can access.
    */
@@ -34,6 +40,7 @@ export class ConferencesService {
     page: number,
     pageSize: number,
     search?: string,
+    dashboardDate?: string,
   ) {
     const offset = paginationOffset(page, pageSize);
 
@@ -43,6 +50,7 @@ export class ConferencesService {
       offset,
       pageSize,
       search,
+      ...(dashboardDate ? [dashboardDate] : []),
     );
 
     const conferenceIds = data.map((conference) => conference.id);
@@ -152,6 +160,7 @@ export class ConferencesService {
         notes: trimOptional(input.notes) ?? null,
         eventType: input.eventType ?? 'Conference',
         submissionDue: input.submissionDue ?? null,
+        preparationDate: input.preparationDate ?? null,
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
         submissionType: trimOptional(input.submissionType),
@@ -246,6 +255,7 @@ export class ConferencesService {
         notes: trimOptional(input.notes),
         eventType: input.eventType,
         submissionDue: input.submissionDue,
+        preparationDate: input.preparationDate,
         startDate: input.startDate,
         endDate: input.endDate,
         submissionType: trimOptional(input.submissionType),

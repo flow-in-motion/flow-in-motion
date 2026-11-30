@@ -194,6 +194,7 @@ export function SubmissionDialog({
           <FormField label="Paper title (as submitted)" htmlFor="submission-paper-title">
             <Textarea
               id="submission-paper-title"
+              characterLimit={1000}
               value={form.paperTitle}
               onChange={(event) =>
                 setForm((current) => ({ ...current, paperTitle: event.target.value }))

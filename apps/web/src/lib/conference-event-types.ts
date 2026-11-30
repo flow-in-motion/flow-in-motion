@@ -6,6 +6,8 @@
 export const CONFERENCE_EVENT_TYPES = [
   "Conference",
   "Workshop",
+  "Symposium",
+  "PDW",
   "Research seminar",
   "Journal special issue",
   "Other",

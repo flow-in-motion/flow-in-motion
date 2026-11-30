@@ -249,6 +249,7 @@ describe("ConferenceSubmissionDialog", () => {
       websiteUrl: null,
       notes: null,
       submissionDue: null,
+      preparationDate: null,
       startDate: null,
       endDate: null,
       submissionType: null,
@@ -660,4 +661,24 @@ describe("ConferenceSubmissionDialog", () => {
       ),
     );
   });
+  it("saves a preparation date independently of submission and event dates", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<ConferenceSubmissionDialog open onOpenChange={vi.fn()} tenantId="tenant-1" conference={linkedConference} onSave={onSave} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Preparation date" }), { target: { value: "15/02/2027" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      preparationDate: "2027-02-15", submissionDue: linkedConference.submissionDue,
+      startDate: linkedConference.startDate, endDate: linkedConference.endDate,
+      projectIds: linkedConference.projects.map(p=>p.id), moduleIds: linkedConference.papers.map(p=>p.id),
+    })));
+  });
+  it("preserves and can clear an existing preparation date", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<ConferenceSubmissionDialog open onOpenChange={vi.fn()} tenantId="tenant-1" conference={{...linkedConference, preparationDate:"2027-02-15"}} onSave={onSave} />);
+    expect(screen.getByRole("textbox", { name: "Preparation date" })).toHaveValue("15/02/2027");
+    fireEvent.change(screen.getByRole("textbox", { name: "Preparation date" }), {target:{value:""}});
+    fireEvent.click(screen.getByRole("button", { name:"Save Changes" }));
+    await waitFor(()=>expect(onSave).toHaveBeenCalledWith(expect.objectContaining({preparationDate:null})));
+  });
+
 });

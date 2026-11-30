@@ -72,15 +72,17 @@ export type ReviewDeadline = Pick<
 export function reviewRecordPath(kind: ReviewKind, id: string) {
   return `/future/reviews-hdr-examinations?kind=${kind}&record=${encodeURIComponent(id)}`;
 }
-export function useReviewDeadlines(tenant: string) {
+export function useReviewDeadlines(tenant: string, scope: "active" | "all" = "active") {
   const owner = useAuth().user?.id ?? "";
   return useQuery({
-    queryKey: ["api", "tenant", tenant, "reviews", owner, "deadlines"],
+    queryKey: scope === "all"
+      ? ["api", "tenant", tenant, "reviews", owner, "deadlines", "all"]
+      : ["api", "tenant", tenant, "reviews", owner, "deadlines"],
     enabled: Boolean(tenant && owner),
     staleTime: 30_000,
     queryFn: () =>
       authenticatedJson<{ data: ReviewDeadline[] }>(
-        `/api/v1/tenant/${encodeURIComponent(tenant)}/reviews/deadlines`,
+        `/api/v1/tenant/${encodeURIComponent(tenant)}/reviews/deadlines${scope === "all" ? "?scope=all" : ""}`,
       ),
   });
 }

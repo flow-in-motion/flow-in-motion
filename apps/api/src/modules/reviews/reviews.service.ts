@@ -43,8 +43,8 @@ const journalFields = [
 export class ReviewsService {
   constructor(private readonly repository: ReviewsRepository) {}
 
-  async deadlines(tenantId: string, userId: string) {
-    return { data: await this.repository.deadlines(tenantId, userId) };
+  async deadlines(tenantId: string, userId: string, scope?: 'active' | 'all') {
+    return { data: await this.repository.deadlines(tenantId, userId, scope) };
   }
 
   async list(

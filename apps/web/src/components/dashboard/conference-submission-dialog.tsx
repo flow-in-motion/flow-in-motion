@@ -42,6 +42,7 @@ interface ConferenceFormState {
   websiteUrl: string,
   notes: string;
   submissionDue: string;
+  preparationDate: string;
   startDate: string;
   endDate: string;
   submissionType: string;
@@ -70,6 +71,7 @@ const INITIAL_FORM: ConferenceFormState = {
   websiteUrl: "",
   notes: "",
   submissionDue: "",
+  preparationDate: "",
   startDate: "",
   endDate: "",
   submissionType: "",
@@ -300,6 +302,7 @@ export function ConferenceSubmissionDialog({
       websiteUrl: conference.websiteUrl ?? "",
       notes: conference.notes ?? "",
       submissionDue: conference.submissionDue ?? "",
+      preparationDate: conference.preparationDate ?? "",
       startDate: conference.startDate ?? "",
       endDate: conference.endDate ?? "",
       submissionType: conference.submissionType ?? "",
@@ -346,6 +349,7 @@ export function ConferenceSubmissionDialog({
         websiteUrl: form.websiteUrl.trim() || null,
         notes: form.notes.trim() || null,
         submissionDue: form.submissionDue || null,
+        preparationDate: form.preparationDate || null,
         // A journal special issue has a deadline but no event dates.
         startDate: (wording.hasEventDates && form.startDate) || null,
         endDate: (wording.hasEventDates && form.endDate) || null,
@@ -491,6 +495,19 @@ export function ConferenceSubmissionDialog({
               </>
             ) : null}
           </div>
+
+          <FormField label="Preparation date" htmlFor="conference-preparation-date">
+            <DatePickerInput
+              id="conference-preparation-date"
+              label="Preparation date"
+              allowTyped
+              value={form.preparationDate}
+              onChange={(value) => setForm((current) => ({ ...current, preparationDate: value }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              A reminder in Calendar and on your dashboard. No separate task is created.
+            </p>
+          </FormField>
 
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <FormField label="Submission type" htmlFor="conference-type">

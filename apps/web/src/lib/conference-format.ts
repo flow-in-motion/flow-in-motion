@@ -32,6 +32,14 @@ const EVENT_WORDING: Record<ConferenceEventType, EventWording> = {
     locationPlaceholder: "City, country, or online",
     hasEventDates: true,
   },
+  Symposium: {
+    noun: "symposium", nameLabel: "Symposium name", namePlaceholder: "Symposium name and year",
+    locationLabel: "Location", locationPlaceholder: "City, country, or online", hasEventDates: true,
+  },
+  PDW: {
+    noun: "PDW", nameLabel: "PDW name", namePlaceholder: "Professional development workshop name",
+    locationLabel: "Location", locationPlaceholder: "City, country, or online", hasEventDates: true,
+  },
   "Research seminar": {
     noun: "research seminar",
     nameLabel: "Seminar name",

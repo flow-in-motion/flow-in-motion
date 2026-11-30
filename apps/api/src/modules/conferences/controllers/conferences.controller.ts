@@ -30,7 +30,7 @@ import { ConferenceLinkOptionsQueryDto } from '../dto/conference-link-options-qu
 import { UpdateConferenceDto } from '../dto/update-conference.dto';
 import { ConferencesService } from '../services/conferences.service';
 import { ConfigService } from '@nestjs/config';
-import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { ListConferencesDto } from '../dto/list-conferences.dto';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -58,7 +58,7 @@ export class ConferencesController {
   async list(
     @Param('tenantId') tenantId: string,
     @Req() req: AuthenticatedRequest,
-    @Query() query: PaginationQueryDto,
+    @Query() query: ListConferencesDto,
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
 
@@ -70,7 +70,19 @@ export class ConferencesController {
       query.page ?? 1,
       pageSize,
       query.search?.trim() || undefined,
+      ...(query.dashboardDate ? [query.dashboardDate] : []),
     );
+  }
+
+  @ApiOperation({ summary: 'Calendar dates for every visible conference' })
+  @UseGuards(JwtAuthGuard, TenantMemberGuard)
+  @Get('calendar')
+  async calendar(
+    @Param('tenantId') tenantId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.conferencesService.calendar(tenantId, user.id);
   }
 
   @ApiOperation({

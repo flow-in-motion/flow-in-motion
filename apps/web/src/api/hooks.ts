@@ -386,6 +386,7 @@ export interface ApiConference {
   websiteUrl?: string | null;
   notes?: string | null;
   submissionDue: string | null;
+  preparationDate?: string | null;
   startDate: string | null;
   endDate: string | null;
   submissionType: string | null;
@@ -418,6 +419,7 @@ export interface ConferenceInput {
   websiteUrl?: string | null;
   notes?: string | null;
   submissionDue?: string | null;
+  preparationDate?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   submissionType?: string | null;
@@ -3293,22 +3295,40 @@ export function useConferences(
   tenantId: string,
   page = 1,
   enabled = true,
-  options?: { search?: string },
+  options?: { search?: string; dashboardDate?: string },
 ) {
   const search = options?.search?.trim() ?? "";
   return useQuery({
     // Search results share the conferences prefix so writes still invalidate them.
-    queryKey: search
-      ? [...apiKeys.conferences(tenantId, page), "search", search]
-      : apiKeys.conferences(tenantId, page),
+    queryKey: [
+      ...apiKeys.conferences(tenantId, page),
+      ...(search ? ["search", search] : []),
+      ...(options?.dashboardDate ? ["dashboardDate", options.dashboardDate] : []),
+    ],
     enabled: Boolean(tenantId) && enabled,
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page) });
       if (search) params.set("search", search);
+      if (options?.dashboardDate) params.set("dashboardDate", options.dashboardDate);
       return authenticatedJson<PaginatedResponse<ApiConference>>(
         `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences?${params}`,
       );
     },
+  });
+}
+
+export type ApiConferenceCalendarItem = Pick<ApiConference,
+  "id" | "name" | "location" | "submissionDue" | "preparationDate" | "startDate" | "endDate"
+>;
+
+export function useConferenceCalendar(tenantId: string) {
+  return useQuery({
+    queryKey: ["api", "tenant", tenantId, "conferences", "calendar"],
+    enabled: Boolean(tenantId),
+    staleTime: 30_000,
+    queryFn: () => authenticatedJson<{ data: ApiConferenceCalendarItem[] }>(
+      `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences/calendar`,
+    ),
   });
 }
 

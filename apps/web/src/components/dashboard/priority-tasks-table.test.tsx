@@ -98,6 +98,17 @@ vi.mock("@/api/hooks", () => ({
 }));
 
 describe("PriorityTasksTable", () => {
+  it("links directly to task, review and examination editors while preserving view links", () => {
+    fixtures.reviews = [
+      { id: "review-edit", kind: "journal", status: "To do", dueOn: "2027-01-01", manuscriptTitle: "Review to edit" },
+      { id: "exam-edit", kind: "examination", status: "Waiting", dueOn: "2027-01-02", studentName: "Examination to edit" },
+    ];
+    render(<MemoryRouter><PriorityTasksTable /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Edit Middle task" })).toHaveAttribute("href", "/tasks/task-critical?edit=true");
+    expect(screen.getByRole("link", { name: "Middle task" })).toHaveAttribute("href", "/tasks/task-critical");
+    expect(screen.getByRole("link", { name: "Edit Review to edit" })).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=journal&record=review-edit&edit=true");
+    expect(screen.getByRole("link", { name: "Edit Examination to edit" })).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=examination&record=exam-edit&edit=true");
+  });
   beforeEach(() => {
     window.localStorage?.clear();
     window.sessionStorage.clear();
@@ -265,7 +276,7 @@ describe("PriorityTasksTable", () => {
 
         const taskNames = screen
           .getAllByRole("link")
-          .filter((link) => link.getAttribute("href")?.startsWith("/tasks/"))
+          .filter((link) => link.getAttribute("href")?.startsWith("/tasks/") && !link.hasAttribute("aria-label"))
           .map((link) => link.textContent);
 
         expect(taskNames).toEqual([
@@ -428,7 +439,7 @@ describe("PriorityTasksTable", () => {
     const taskNames = () =>
       screen
         .getAllByRole("link")
-        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/"))
+        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/") && !link.hasAttribute("aria-label"))
         .map((link) => link.textContent);
 
     expect(taskNames()).toEqual([
@@ -504,7 +515,7 @@ describe("PriorityTasksTable", () => {
     const taskNames = () =>
       screen
         .getAllByRole("link")
-        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/"))
+        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/") && !link.hasAttribute("aria-label"))
         .map((link) => link.textContent)
         .sort();
     const filter = screen.getByRole("button", { name: "Filter by priorities" });
@@ -553,7 +564,7 @@ describe("PriorityTasksTable", () => {
 
     const taskNames = screen
       .getAllByRole("link")
-      .filter((link) => link.getAttribute("href")?.startsWith("/tasks/"))
+      .filter((link) => link.getAttribute("href")?.startsWith("/tasks/") && !link.hasAttribute("aria-label"))
       .map((link) => link.textContent);
 
     expect(taskNames).toEqual([
@@ -581,7 +592,7 @@ describe("PriorityTasksTable", () => {
     const taskNames = () =>
       screen
         .getAllByRole("link")
-        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/"))
+        .filter((link) => link.getAttribute("href")?.startsWith("/tasks/") && !link.hasAttribute("aria-label"))
         .map((link) => link.textContent);
 
     fireEvent.click(screen.getByRole("button", { name: "Sort by Est. hours" }));

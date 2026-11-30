@@ -22,6 +22,12 @@ export const REVIEW_STATUSES = [
   'Waiting',
   'Complete',
 ] as const;
+export class ReviewDeadlinesDto {
+  @ApiPropertyOptional({ enum: ['active', 'all'] })
+  @IsOptional()
+  @IsIn(['active', 'all'])
+  scope?: 'active' | 'all';
+}
 export class ListReviewsDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: ['active', 'completed', 'all'] })
   @IsOptional()

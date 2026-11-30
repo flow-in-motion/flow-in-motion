@@ -80,6 +80,20 @@ describe('ConferencesController', () => {
       expect(result).toBe(response);
     });
 
+    it('forwards the local dashboard window', async () => {
+      await controller.list('tenant-1', req, {
+        page: 1,
+        dashboardDate: '2026-11-30',
+      });
+      expect(conferencesService.list).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        1,
+        20,
+        undefined,
+        '2026-11-30',
+      );
+    });
     it('passes a trimmed search term to the service', async () => {
       conferencesService.list.mockResolvedValue({ data: [], meta: {} });
 

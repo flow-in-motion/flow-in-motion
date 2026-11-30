@@ -150,6 +150,7 @@ function conferenceInput(conference: ApiConference): ConferenceSubmissionInput {
     location: conference.location,
     notes: conference.notes,
     submissionDue: conference.submissionDue,
+    preparationDate: conference.preparationDate ?? null,
     startDate: conference.startDate,
     endDate: conference.endDate,
     submissionType: conference.submissionType,
@@ -307,6 +308,7 @@ export default function ConferenceDetailPage() {
                 "—"
               )}
             </DetailItem>
+            <DetailItem label="Preparation date">{formatDate(conference.preparationDate ?? null)}</DetailItem>
             <DetailItem label="Submission type"><Badge variant="outline">{conference.submissionType ?? "—"}</Badge></DetailItem>
             <DetailItem label="Intent"><span className="flex flex-wrap gap-1">{conference.intents.length > 0 ? conference.intents.map((intent) => <Badge key={intent} variant="secondary">{intent}</Badge>) : "—"}</span></DetailItem>
             {wording.hasEventDates ? (

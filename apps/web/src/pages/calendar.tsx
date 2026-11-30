@@ -9,6 +9,8 @@ import {
   ChevronRight,
   FolderKanban,
   NotebookPen,
+  ClipboardList,
+  GraduationCap,
   Presentation,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -17,7 +19,7 @@ import {
   useCalendarEvents,
   useCreateCalendarEvent,
   useCurrentWorkspace,
-  useConferences,
+  useConferenceCalendar,
   useDeleteCalendarEvent,
   useMe,
   useModules,
@@ -41,9 +43,11 @@ import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 
+import { reviewRecordPath, useReviewDeadlines } from "@/api/reviews";
+
 type CalendarEvent = {
   id: string;
-  kind: "project" | "module" | "task" | "conference" | "event" | "note";
+  kind: "project" | "module" | "task" | "conference" | "event" | "note" | "review" | "examination";
   title: string;
   dueDate: string;
   href: string | null;
@@ -111,6 +115,10 @@ function kindLabel(kind: CalendarEvent["kind"]) {
       return "Event";
     case "note":
       return "Note";
+    case "review":
+      return "Review";
+    case "examination":
+      return "HDR examination";
     default:
       return "Task";
   }
@@ -159,12 +167,14 @@ export default function CalendarPage() {
   const modules = modulesQuery.data?.data ?? [];
   const tasksQuery = useTasks(tenantId);
   const tasks = tasksQuery.data?.data ?? [];
-  const conferencesQuery = useConferences(tenantId);
+  const conferencesQuery = useConferenceCalendar(tenantId);
   const conferences = conferencesQuery.data?.data ?? [];
   const calendarEventsQuery = useCalendarEvents(tenantId);
   const calendarEvents = calendarEventsQuery.data?.data ?? [];
   const notesQuery = useNotes(tenantId);
   const notes = notesQuery.data?.data ?? [];
+  const reviewsQuery = useReviewDeadlines(tenantId, "all");
+  const reviewDeadlines = reviewsQuery.data?.data;
   const me = useMe();
   const createCalendarEvent = useCreateCalendarEvent(tenantId);
   const updateCalendarEvent = useUpdateCalendarEvent(tenantId);
@@ -249,6 +259,13 @@ export default function CalendarPage() {
     }
     if (activeFilter === null || activeFilter === "conference") {
       for (const conference of conferences) {
+        if (conference.preparationDate) {
+          rows.push({
+            id: `${conference.id}-preparation`, kind: "conference",
+            title: `${conference.name} — preparation`, dueDate: conference.preparationDate,
+            href: `/conferences/${conference.id}`, meta: "Preparation reminder",
+          });
+        }
         if (conference.submissionDue) {
           rows.push({
             id: `${conference.id}-submission`,
@@ -313,9 +330,22 @@ export default function CalendarPage() {
         });
       }
     }
+    for (const record of reviewDeadlines ?? []) {
+      const kind = record.kind === "journal" ? "review" : "examination";
+      if (!record.dueOn || (activeFilter !== null && activeFilter !== kind)) continue;
+      rows.push({
+        id: `${kind}:${record.id}`,
+        kind,
+        title: (kind === "review" ? record.manuscriptTitle : record.studentName) || kindLabel(kind),
+        dueDate: record.dueOn,
+        href: reviewRecordPath(record.kind, record.id),
+        meta: record.status ?? null,
+      });
+    }
     return rows.sort((a, b) => a.title.localeCompare(b.title));
   }, [
     activeFilter,
+    reviewDeadlines,
     calendarEvents,
     conferences,
     modules,
@@ -376,7 +406,8 @@ export default function CalendarPage() {
     tasksQuery.isPending ||
     conferencesQuery.isPending ||
     calendarEventsQuery.isPending ||
-    notesQuery.isPending
+    notesQuery.isPending ||
+    reviewsQuery.isPending
   ) {
     return <LoadingState title="Loading calendar" layout="canvas" />;
   }
@@ -387,7 +418,8 @@ export default function CalendarPage() {
     tasksQuery.isError ||
     conferencesQuery.isError ||
     calendarEventsQuery.isError ||
-    notesQuery.isError
+    notesQuery.isError ||
+    reviewsQuery.isError
   ) {
     const error =
       projectsQuery.error ??
@@ -395,7 +427,8 @@ export default function CalendarPage() {
       tasksQuery.error ??
       conferencesQuery.error ??
       calendarEventsQuery.error ??
-      notesQuery.error;
+      notesQuery.error ??
+      reviewsQuery.error;
     return (
       <ErrorState
         title="Calendar could not be loaded"
@@ -408,6 +441,7 @@ export default function CalendarPage() {
             conferencesQuery.refetch(),
             calendarEventsQuery.refetch(),
             notesQuery.refetch(),
+            reviewsQuery.refetch(),
           ])
         }
       />
@@ -421,7 +455,7 @@ export default function CalendarPage() {
         tone="cyan"
         eyebrow="Planning"
         title="Calendar"
-        description="See project, paper, task, conference, and note follow-up dates together, month by month."
+        description="See project, paper, task, conference, review, HDR examination and note follow-up dates together, month by month."
         actions={
           <Button onClick={() => setIsNewEventOpen(true)}>New Event</Button>
         }
@@ -557,6 +591,16 @@ export default function CalendarPage() {
             >
               <NotebookPen className="h-3.5 w-3.5" /> Notes
             </button>
+            {(["review", "examination"] as const).map((kind) => (
+              <button key={kind} type="button" aria-pressed={activeFilter === kind}
+                onClick={() => toggleFilter(kind)}
+                className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                  activeFilter === kind ? "border-amber-500 bg-amber-500 text-white" : "border-border bg-background text-muted-foreground hover:bg-accent")}
+              >
+                {kind === "review" ? <ClipboardList className="h-3.5 w-3.5" /> : <GraduationCap className="h-3.5 w-3.5" />}
+                {kind === "review" ? "Reviews" : "HDR examinations"}
+              </button>
+            ))}
           </div>
         </div>
 
