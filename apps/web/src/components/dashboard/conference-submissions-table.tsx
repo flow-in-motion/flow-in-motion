@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Pencil, Plus, Presentation, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
@@ -30,6 +30,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -75,12 +81,37 @@ const SORT_HINTS: Record<SortColumn, Record<SortDirection, string>> = {
   intent: { asc: "Conference order*", desc: "Reverse order*" },
   linkedProjects: { asc: "A–Z", desc: "Z–A" },
 };
+const SORT_HINT_CLASS = "whitespace-nowrap text-[10px] font-normal normal-case text-muted-foreground";
 const DEFAULT_SORT_COLUMN: SortColumn = "submissionDue";
 const ACTIONS_COLUMN = { id: "actions", label: "Actions" } as const;
 const textOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 function isSortColumn(value: string): value is SortColumn {
   return CONFERENCE_COLUMNS.some((column) => column.id === value);
+}
+
+function IntentSortHint({ direction }: { direction: SortDirection }) {
+  const orderId = useId();
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            SORT_HINT_CLASS,
+            "cursor-help rounded-sm underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+        >
+          {SORT_HINTS.intent[direction]}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" aria-describedby={orderId} className="max-w-xs">
+        <DropdownMenuLabel id={orderId} className="font-normal text-foreground">
+          {CONFERENCE_INTENTS.join(" → ")}
+        </DropdownMenuLabel>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 type UpcomingSubmission = NonNullable<ApiConference["upcomingSubmissions"]>[number];
@@ -430,17 +461,13 @@ export function ConferenceSubmissionsTable({
                       sortDirection={sortDirection}
                       onSort={handleSort}
                     />
-                    {id === sortColumn ? (
-                      <span
-                        className={cn(
-                          "whitespace-nowrap text-[10px] font-normal normal-case text-muted-foreground",
-                          id === "intent" && "cursor-help underline decoration-dotted underline-offset-2",
-                        )}
-                        title={id === "intent" ? CONFERENCE_INTENTS.join(" → ") : undefined}
-                      >
-                        {SORT_HINTS[id][sortDirection]}
-                      </span>
-                    ) : null}
+                    {id === sortColumn && (
+                      id === "intent" ? (
+                        <IntentSortHint direction={sortDirection} />
+                      ) : (
+                        <span className={SORT_HINT_CLASS}>{SORT_HINTS[id][sortDirection]}</span>
+                      )
+                    )}
                   </div>
                 </TableHead>
               ))}

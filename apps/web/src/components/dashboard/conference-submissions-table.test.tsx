@@ -449,18 +449,33 @@ describe("ConferenceSubmissionsTable", () => {
     expect(screen.queryByText("A–Z")).not.toBeInTheDocument();
   });
 
-  it("shows an asterisk and the full conference order on both Intent hints", () => {
+  it("opens the Intent sort order by pointer or keyboard and closes it with Escape", () => {
     renderDashboard();
     const intentHeader = screen.getByRole("columnheader", { name: "Intent" });
     const fullOrder = "Considering → Submitting → Attending → Presented";
 
     clickSort("Intent");
-    const hint = within(intentHeader).getByText("Conference order*");
-    expect(hint).toHaveAttribute("title", fullOrder);
+    const hint = within(intentHeader).getByRole("button", { name: "Conference order*" });
+    expect(hint).not.toHaveAttribute("title");
     expect(hint).toHaveClass("cursor-help", "underline", "decoration-dotted");
+    expect(screen.queryByText(fullOrder)).not.toBeInTheDocument();
+    fireEvent(hint, new MouseEvent("pointerdown", { button: 0, bubbles: true }));
+    let menu = screen.getByRole("menu");
+    expect(within(menu).getByText(fullOrder)).toBeInTheDocument();
+    expect(menu).toHaveAccessibleDescription(fullOrder);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByText(fullOrder)).not.toBeInTheDocument();
+
     clickSort("Intent");
-    expect(within(intentHeader).getByText("Reverse order*")).toHaveAttribute("title", fullOrder);
-    expect(screen.queryByText("Conference order*")).not.toBeInTheDocument();
+    const reverseHint = within(intentHeader).getByRole("button", { name: "Reverse order*" });
+    expect(reverseHint).not.toHaveAttribute("title");
+    for (const key of ["Enter", " "]) {
+      fireEvent.keyDown(reverseHint, { key });
+      menu = screen.getByRole("menu");
+      expect(within(menu).getByText(fullOrder)).toBeInTheDocument();
+      fireEvent.keyDown(menu, { key: "Escape" });
+      expect(screen.queryByText(fullOrder)).not.toBeInTheDocument();
+    }
   });
 
   it("sorts events both ways with the event row first and submission names in order", () => {
