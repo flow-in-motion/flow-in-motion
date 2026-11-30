@@ -747,7 +747,7 @@ describe("ModulesPage", () => {
     );
 
     fireEvent.keyDown(
-      screen.getByRole("button", { name: "Filter by statuses" }),
+      screen.getByRole("button", { name: /^Filter by statuses/ }),
       { key: "Enter" },
     );
 
@@ -1356,11 +1356,11 @@ describe("ModulesPage", () => {
         screen.queryByText("Stalled submitted paper"),
       ).not.toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Filter by statuses" }),
-      ).toHaveTextContent("2 statuses");
+        screen.getByRole("button", { name: /^Filter by statuses/ }),
+      ).toHaveTextContent("Status: Stalled, Complete");
       expect(
-        screen.getByRole("button", { name: "Filter by stages" }),
-      ).toHaveTextContent("2 stages");
+        screen.getByRole("button", { name: /^Filter by stages/ }),
+      ).toHaveTextContent("Stage: Concept & Ideation, Literature Review");
 
       await waitFor(() =>
         expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(

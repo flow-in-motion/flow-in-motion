@@ -8,7 +8,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { ChevronDown, FileStack, Pencil, Trash2 } from "lucide-react";
+import { FileStack, Pencil, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 
@@ -28,6 +28,7 @@ import {
   type PaperCurrentlyWithType,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
+import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import {
   ModuleDialog,
   type ModuleFormInput,
@@ -50,13 +51,6 @@ import { SearchInput } from "@/components/shared/search-input";
 import { PageHeading } from "@/components/typography/heading";
 import { SortableHeader } from "@/components/shared/sortable-header";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { formatListDate, isOverdue } from "@/lib/list-format";
 import { cn } from "@/lib/utils";
@@ -85,80 +79,6 @@ const MODULE_COLUMNS = [
 
 type SortColumn = (typeof MODULE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
-
-interface MultiSelectFilterProps {
-  options: readonly string[];
-  selected: ReadonlySet<string>;
-  pluralLabel: string;
-  triggerClassName: string;
-  optionLabel?: (value: string) => string;
-  onToggle: (value: string) => void;
-  onClear: () => void;
-}
-
-function MultiSelectFilter({
-  options,
-  selected,
-  pluralLabel,
-  triggerClassName,
-  optionLabel = (value) => value,
-  onToggle,
-  onClear,
-}: MultiSelectFilterProps) {
-  const triggerLabel =
-    selected.size === 0
-      ? `All ${pluralLabel}`
-      : selected.size === 1
-        ? optionLabel([...selected][0])
-        : `${selected.size} ${pluralLabel}`;
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={cn("justify-between gap-2", triggerClassName)}
-          aria-label={`Filter by ${pluralLabel}`}
-        >
-          <span className="truncate">{triggerLabel}</span>
-          <ChevronDown
-            className="h-4 w-4 shrink-0 opacity-50"
-            aria-hidden="true"
-          />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="max-h-72 min-w-64 overflow-y-auto"
-      >
-        <DropdownMenuCheckboxItem
-          checked={selected.size === 0}
-          onSelect={(event) => event.preventDefault()}
-          onCheckedChange={onClear}
-        >
-          All {pluralLabel}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuSeparator />
-        {options.map((option) => (
-          <DropdownMenuCheckboxItem
-            key={option}
-            checked={selected.has(option)}
-            onSelect={(event) => event.preventDefault()}
-            onCheckedChange={() => onToggle(option)}
-          >
-            {optionLabel(option)}
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-
-
-
 
 const MODULE_STATUS_ORDER: Record<string, number> = {
   Proposed: 0,
@@ -642,16 +562,18 @@ export default function ModulesPage() {
         <MultiSelectFilter
           options={PAPER_STATUSES}
           selected={selectedStatuses}
+          label="Status"
           pluralLabel="statuses"
-          triggerClassName="sm:w-40"
+          triggerClassName="sm:min-w-40"
           onToggle={(value) => toggleSelected(setSelectedStatuses, value)}
           onClear={() => setSelectedStatuses(new Set())}
         />
         <MultiSelectFilter
           options={visibleStages.map((stageValue) => stageValue.value)}
           selected={selectedStages}
+          label="Stage"
           pluralLabel="stages"
-          triggerClassName="sm:w-48"
+          triggerClassName="sm:min-w-48"
           onToggle={(value) => toggleSelected(setSelectedStages, value)}
           onClear={() => setSelectedStages(new Set())}
         />
