@@ -134,6 +134,12 @@ describe("Reviews and HDR examinations page", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("region",{name:"Time for examination:exam"})).toBeInTheDocument();
   });
+  it("opens a dashboard edit link directly in the existing editor", () => {
+    render(<MemoryRouter initialEntries={["/future/reviews-hdr-examinations?kind=examination&record=exam&edit=true"]}><ReviewsExaminationsPage /></MemoryRouter>);
+    expect(screen.getByRole("heading", { name: "Edit HDR examination" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Student name/)).toHaveValue("Sample Student");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  });
   it("shows two independently labelled tables and addition controls, with no HDR students controls", () => {
     render(<MemoryRouter><ReviewsExaminationsPage /></MemoryRouter>);
     expect(

@@ -9,6 +9,7 @@ import {
   IsUUID,
   Length,
   MaxLength,
+  Matches,
   IsUrl,
 } from 'class-validator';
 
@@ -29,6 +30,8 @@ export type ConferenceIntent = (typeof CONFERENCE_INTENTS)[number];
 export const CONFERENCE_EVENT_TYPES = [
   'Conference',
   'Workshop',
+  'Symposium',
+  'PDW',
   'Research seminar',
   'Journal special issue',
   'Other',
@@ -96,6 +99,12 @@ export class CreateConferenceDto {
   @IsOptional()
   @IsDateString()
   submissionDue?: string | null;
+
+  @ApiPropertyOptional({ example: '2027-05-01', nullable: true })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  preparationDate?: string | null;
 
   @ApiPropertyOptional({ example: '2027-06-04', nullable: true })
   @IsOptional()

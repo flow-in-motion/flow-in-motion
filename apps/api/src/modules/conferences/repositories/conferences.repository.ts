@@ -59,6 +59,7 @@ interface CreateConferenceValues {
   notes?: string | null;
   eventType?: ConferenceEventType;
   submissionDue: string | null;
+  preparationDate?: string | null;
   startDate: string | null;
   endDate: string | null;
   submissionType?: string | null;
@@ -73,6 +74,7 @@ interface UpdateConferenceValues {
   notes?: string | null;
   eventType?: ConferenceEventType;
   submissionDue?: string | null;
+  preparationDate?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   submissionType?: string | null;
@@ -89,6 +91,52 @@ export interface ConferencePresentationValues {
 export class ConferencesRepository {
   constructor(private readonly drizzle: DrizzleService) {}
 
+  /** Calendar dates only, across all visible conferences in one query. */
+  async findCalendarByUser(tenantId: string, userId: string) {
+    return this.drizzle.db
+      .selectDistinct({
+        id: conferences.id,
+        name: conferences.name,
+        location: conferences.location,
+        submissionDue: conferences.submissionDue,
+        preparationDate: conferences.preparationDate,
+        startDate: conferences.startDate,
+        endDate: conferences.endDate,
+      })
+      .from(conferences)
+      .leftJoin(
+        conferenceProjects,
+        and(
+          eq(conferenceProjects.conferenceId, conferences.id),
+          eq(conferenceProjects.tenantId, tenantId),
+        ),
+      )
+      .leftJoin(
+        projectCollaborators,
+        and(
+          eq(projectCollaborators.projectId, conferenceProjects.projectId),
+          eq(projectCollaborators.tenantId, tenantId),
+          eq(projectCollaborators.userId, userId),
+        ),
+      )
+      .where(
+        and(
+          eq(conferences.tenantId, tenantId),
+          or(
+            eq(conferences.ownerUserId, userId),
+            isNotNull(projectCollaborators.userId),
+            sql<boolean>`public.is_conference_module_collaborator(${conferences.id}, ${userId}::uuid)`,
+          ),
+          or(
+            isNotNull(conferences.submissionDue),
+            isNotNull(conferences.preparationDate),
+            isNotNull(conferences.startDate),
+            isNotNull(conferences.endDate),
+          ),
+        ),
+      );
+  }
+
   /**
    * Lists conferences visible to the caller, one page at a time.
    *
@@ -104,9 +152,11 @@ export class ConferencesRepository {
     offset: number,
     limit: number,
     search?: string,
+    dashboardDate?: string,
   ) {
     const pattern = search ? searchPattern(search) : undefined;
     const visibility = and(
+      dashboardDate ? conferenceDashboardWindow(dashboardDate) : undefined,
       eq(conferences.tenantId, tenantId),
       or(
         eq(conferences.ownerUserId, userId),
@@ -1188,4 +1238,31 @@ export class ConferencesRepository {
 
     return link;
   }
+}
+
+/** Date window is applied before pagination, inside the existing visibility filter. */
+export function conferenceDashboardWindow(today: string) {
+  const eventStart = sql`coalesce(${conferences.startDate}, ${conferences.endDate})`;
+  const eventEnd = sql`coalesce(${conferences.endDate}, ${conferences.startDate})`;
+  const withinYear = (date: unknown) =>
+    sql`${date} between ${today}::date and (${today}::date + interval '1 year')`;
+  return or(
+    and(
+      sql`${eventEnd} >= ${today}::date`,
+      sql`${eventStart} <= (${today}::date + interval '1 year')`,
+    ),
+    and(
+      isNull(conferences.startDate),
+      isNull(conferences.endDate),
+      or(
+        withinYear(conferences.submissionDue),
+        withinYear(conferences.preparationDate),
+        exists(sql`(select 1 from ${conferenceModules}
+          where ${conferenceModules.conferenceId} = ${conferences.id}
+            and ${conferenceModules.tenantId} = ${conferences.tenantId}
+            and (${conferenceModules.status} is null or ${conferenceModules.status} = 'Planning')
+            and ${withinYear(conferenceModules.submissionDue)})`),
+      ),
+    ),
+  );
 }

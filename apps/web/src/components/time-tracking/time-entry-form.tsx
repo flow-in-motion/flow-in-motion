@@ -141,9 +141,11 @@ export function TimeEntryForm({
           id={`${idPrefix}-note`}
           value={note}
           maxLength={2000}
+          aria-describedby={`${idPrefix}-note-limit`}
           placeholder="e.g. Drafted the introduction"
           onChange={(event) => setNote(event.target.value)}
         />
+        <p id={`${idPrefix}-note-limit`} className="text-xs text-muted-foreground">Maximum 2,000 characters.</p>
       </div>
       {error ? (
         <p role="alert" className="text-sm text-destructive">

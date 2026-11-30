@@ -87,6 +87,7 @@ describe('ConferencesService', () => {
           notes: null,
           eventType: 'Conference',
           submissionDue: null,
+          preparationDate: null,
           startDate: null,
           endDate: null,
           submissionType: undefined,

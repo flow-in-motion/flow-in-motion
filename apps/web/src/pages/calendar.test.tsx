@@ -38,6 +38,8 @@ const fixtures = vi.hoisted(() => {
   return {
     dueDate,
     paperRequests: vi.fn(),
+    reviewRequests: vi.fn(),
+    reviews: [] as { id: string; kind: "journal" | "examination"; status: string; dueOn: string; manuscriptTitle?: string; studentName?: string }[],
     projects: [
       {
         id: "project-1",
@@ -63,6 +65,7 @@ const fixtures = vi.hoisted(() => {
         name: "Research Conference",
         location: "Sydney, Australia",
         submissionDue: dueDate,
+        preparationDate: dueDate,
         startDate: dueDate,
         endDate: dueDate,
       },
@@ -93,6 +96,14 @@ const fixtures = vi.hoisted(() => {
     ],
   };
 });
+
+vi.mock("@/api/reviews", () => ({
+  useReviewDeadlines: (...args: unknown[]) => {
+    fixtures.reviewRequests(...args);
+    return { data: { data: fixtures.reviews }, isPending: false, isError: false };
+  },
+  reviewRecordPath: (kind: string, id: string) => `/future/reviews-hdr-examinations?kind=${kind}&record=${id}`,
+}));
 
 vi.mock("@/api/hooks", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -147,7 +158,7 @@ vi.mock("@/api/hooks", async () => {
       isError: false,
       refetch: vi.fn(),
     }),
-    useConferences: () => ({
+    useConferenceCalendar: () => ({
       data: {
         data: fixtures.conferences,
         meta: {
@@ -504,4 +515,27 @@ describe("CalendarPage", () => {
       expect(screen.queryByText("Existing reminder")).not.toBeInTheDocument(),
     );
   });
+  it("shows private review and examination deadlines, including completed records, with independent filters", () => {
+    fixtures.reviews = [
+      { id: "r1", kind: "journal", status: "Complete", dueOn: fixtures.dueDate, manuscriptTitle: "Calendar review" },
+      { id: "e1", kind: "examination", status: "To do", dueOn: fixtures.dueDate, studentName: "Calendar examination" },
+    ];
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all");
+    expect(screen.getAllByRole("link", { name: /Calendar review/ })[0]).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=journal&record=r1");
+    expect(screen.getAllByText("Calendar examination").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Reviews" }));
+    expect(screen.queryByText("Calendar examination")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Calendar review").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "HDR examinations" }));
+    expect(screen.queryByText("Calendar review")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Calendar examination").length).toBeGreaterThan(0);
+    fixtures.reviews = [];
+  });
+  it("shows conference preparation on its own date without creating a task", () => {
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    expect(screen.getAllByRole("link", { name: /Research Conference — preparation/ })[0]).toHaveAttribute("href", "/conferences/conference-1");
+    expect(screen.getAllByText("Submit ethics application").length).toBeGreaterThan(0);
+  });
+
 });

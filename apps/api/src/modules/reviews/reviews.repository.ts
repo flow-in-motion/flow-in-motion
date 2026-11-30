@@ -20,7 +20,11 @@ export type ReviewUpdate = Partial<
 export class ReviewsRepository {
   constructor(private readonly drizzle: DrizzleService) {}
 
-  async deadlines(tenantId: string, userId: string) {
+  async deadlines(
+    tenantId: string,
+    userId: string,
+    scope: 'active' | 'all' = 'active',
+  ) {
     return this.drizzle.db
       .select({
         id: academicReviews.id,
@@ -37,7 +41,7 @@ export class ReviewsRepository {
         and(
           eq(academicReviews.tenantId, tenantId),
           eq(academicReviews.ownerUserId, userId),
-          ne(academicReviews.status, 'Complete'),
+          scope === 'all' ? undefined : ne(academicReviews.status, 'Complete'),
           isNotNull(academicReviews.dueOn),
         ),
       )

@@ -131,7 +131,7 @@ interface DeadlineRow {
   intents: ApiConference["intents"];
 }
 
-function deadlineRows(conference: ApiConference): DeadlineRow[] {
+function deadlineRows(conference: ApiConference, includeEvent = false): DeadlineRow[] {
   const intents = CONFERENCE_INTENTS.filter((intent) =>
     conference.intents.includes(intent),
   );
@@ -149,7 +149,7 @@ function deadlineRows(conference: ApiConference): DeadlineRow[] {
   // An event with no deadline of its own is still listed, unless its
   // submissions already give it deadlines.
   const eventRow =
-    conference.submissionDue || submissionRows.length === 0
+    includeEvent || conference.submissionDue || submissionRows.length === 0
       ? [
           {
             key: `event:${conference.id}`,
@@ -254,7 +254,10 @@ export function ConferenceSubmissionsTable({
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
   const [page, setPage] = useState(1);
-  const conferencesQuery = useConferences(tenantId, page);
+  const now = new Date();
+  const dashboardDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const conferencesQuery = useConferences(tenantId, page, true,
+    dashboardView && !showPast ? { dashboardDate } : undefined);
   const conferences = conferencesQuery.data?.data;
   const paginationMeta = conferencesQuery.data?.meta;
   const meQuery = useMe();
@@ -314,10 +317,10 @@ export function ConferenceSubmissionsTable({
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return (conferences ?? [])
-      .flatMap(deadlineRows)
+      .flatMap((conference) => deadlineRows(conference, dashboardView))
       .filter((row) => {
         const conference = row.conference;
-        if (!showPast && row.daysRemaining !== null && row.daysRemaining < 0)
+        if (!showPast && (!dashboardView || row.submission) && row.daysRemaining !== null && row.daysRemaining < 0)
           return false;
         if (types.size > 0 && !types.has(row.submissionType ?? "")) return false;
         if (!matchesEventFilter(conference.eventType, eventTypes)) return false;
@@ -342,7 +345,7 @@ export function ConferenceSubmissionsTable({
         textOrder.compare(a.conference.name, b.conference.name) ||
         a.key.localeCompare(b.key),
       );
-  }, [conferences, deadlines, eventTypes, search, showPast, sortColumn, sortDirection, types]);
+  }, [conferences, deadlines, eventTypes, search, showPast, dashboardView, sortColumn, sortDirection, types]);
 
   const hasActiveFilters =
     search !== "" || types.size > 0 || eventTypes.size > 0 || deadlines.size > 0;
@@ -392,9 +395,10 @@ export function ConferenceSubmissionsTable({
               <Presentation className="h-4 w-4 text-cyan-600" />
               {showPast
                 ? "Submission Deadlines"
-                : "Upcoming Submission Deadlines"}
+                : dashboardView ? "Upcoming Conferences & Deadlines" : "Upcoming Submission Deadlines"}
             </CardTitle>
             <CardDescription>
+              {dashboardView && !showPast ? "Events in the next 12 months stay here until they end, even after submissions close. " : null}
               Deadlines for conferences, workshops, seminars, special issue
               calls and more, including each submission&apos;s own deadline.
             </CardDescription>
@@ -575,6 +579,9 @@ export function ConferenceSubmissionsTable({
                       <TableCell className="text-muted-foreground">
                         {formatConferenceDates(row.startDate, row.endDate)}
                         <EventCountdown startDate={row.startDate} />
+                        {row.preparationDate ? (
+                          <p className="mt-1 text-xs">Preparation: {formatDate(row.preparationDate)}</p>
+                        ) : null}
                       </TableCell>
                     ) : null}
                     {columns.isColumnVisible("type") ? (

@@ -82,6 +82,16 @@ describe("Reviews API cache and request isolation", () => {
     expect(result.current.data).toBeUndefined();
     await waitFor(() => expect(fixture.json).toHaveBeenCalledTimes(3));
   });
+  it("keeps completed calendar history separate from open dashboard deadlines", async () => {
+    let scope: "active" | "all" = "active";
+    const { result, rerender } = renderHook(() => useReviewDeadlines("w", scope), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    fixture.json.mockImplementation(() => new Promise(() => {}));
+    scope = "all";
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(fixture.json).toHaveBeenLastCalledWith("/api/v1/tenant/w/reviews/deadlines?scope=all"));
+  });
   it("does not load a full record until requested", () => {
     renderHook(() => useReview("w", "examination"), { wrapper });
     expect(fixture.json).not.toHaveBeenCalled();

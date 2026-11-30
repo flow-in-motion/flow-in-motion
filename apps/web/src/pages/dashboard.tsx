@@ -217,7 +217,7 @@ const DASHBOARD_WIDGETS: readonly DashboardWidgetDefinition[] = [
   },
   {
     id: "conferences",
-    label: "Upcoming submission deadlines",
+    label: "Upcoming conferences & deadlines",
     description: "Conferences, seminars, special issue calls and more.",
     group: "Tables",
     component: () => <ConferenceSubmissionsTable dashboardView />,

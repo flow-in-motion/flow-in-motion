@@ -78,7 +78,7 @@ describe('Reviews HTTP boundary', () => {
     await request(app.getHttpServer())
       .get(`/api/v1/tenant/${tenant}/reviews/deadlines`)
       .expect(200);
-    expect(service.deadlines).toHaveBeenCalledWith(tenant, 'caller');
+    expect(service.deadlines).toHaveBeenCalledWith(tenant, 'caller', undefined);
     service.deadlines.mockClear();
     authenticated = false;
     await request(app.getHttpServer())
@@ -89,6 +89,23 @@ describe('Reviews HTTP boundary', () => {
     await request(app.getHttpServer())
       .get(`/api/v1/tenant/${tenant}/reviews/deadlines`)
       .expect(403);
+    expect(service.deadlines).not.toHaveBeenCalled();
+  });
+  it('allows calendar history only within the signed-in user scope and validates scope', async () => {
+    service.deadlines.mockResolvedValue({ data: [] });
+    await request(app.getHttpServer())
+      .get(`/api/v1/tenant/${tenant}/reviews/deadlines?scope=all`)
+      .expect(200);
+    expect(service.deadlines).toHaveBeenCalledWith(tenant, 'caller', 'all');
+    service.deadlines.mockClear();
+    await request(app.getHttpServer())
+      .get(`/api/v1/tenant/${tenant}/reviews/deadlines?scope=invalid`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/tenant/${tenant}/reviews/deadlines?scope=all&userId=someone`,
+      )
+      .expect(400);
     expect(service.deadlines).not.toHaveBeenCalled();
   });
   it('requires both authentication and workspace membership', async () => {

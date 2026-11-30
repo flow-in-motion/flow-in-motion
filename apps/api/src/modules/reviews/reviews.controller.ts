@@ -23,6 +23,7 @@ import {
   CreateJournalReviewDto,
   ReviewKind,
   ListReviewsDto,
+  ReviewDeadlinesDto,
   SaveReviewNoteDto,
   UpdateExaminationDto,
   UpdateJournalReviewDto,
@@ -49,8 +50,9 @@ export class ReviewsController {
   async deadlines(
     @Param('tenantId', ParseUUIDPipe) tenant: string,
     @Req() req: AuthenticatedRequest,
+    @Query() query: ReviewDeadlinesDto = {},
   ) {
-    return this.service.deadlines(tenant, await this.caller(req));
+    return this.service.deadlines(tenant, await this.caller(req), query.scope);
   }
 
   @Get(':kind')
