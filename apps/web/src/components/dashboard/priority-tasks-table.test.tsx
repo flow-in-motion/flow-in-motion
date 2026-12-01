@@ -530,7 +530,7 @@ describe("PriorityTasksTable", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
-    expect(filter).toHaveTextContent("2 priorities");
+    expect(filter).toHaveTextContent("Priority: Critical, High");
     expect(taskNames()).toEqual(["Middle task", "Zulu task"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));

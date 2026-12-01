@@ -637,20 +637,23 @@ export default function PipelinePage() {
             {...projectFilter}
             options={projectOptions}
             getOptionLabel={(value) => projectLabels.get(value) ?? "Unavailable project"}
+            label="Project"
             pluralLabel="projects"
-            triggerClassName="sm:w-48"
+            triggerClassName="sm:min-w-48"
           />
           <MultiSelectFilter
             {...statusFilter}
             options={STATUS_FILTERS}
+            label="Status"
             pluralLabel="statuses"
-            triggerClassName="sm:w-40"
+            triggerClassName="sm:min-w-40"
           />
           <MultiSelectFilter
             {...holderFilter}
             options={assigneeOptions}
+            label="Currently with"
             pluralLabel="current holders"
-            triggerClassName="sm:w-44"
+            triggerClassName="sm:min-w-44"
           />
           {hasActiveFilters ? (
             <button

@@ -381,16 +381,18 @@ export default function ProjectsPage() {
           <MultiSelectFilter
             options={STATUS_OPTIONS}
             selected={statuses}
+            label="Status"
             pluralLabel="statuses"
-            triggerClassName="sm:w-40"
+            triggerClassName="sm:min-w-40"
             onToggle={(value) => setStatuses(toggleFilterValue(statuses, value))}
             onClear={() => setStatuses(new Set())}
           />
           <MultiSelectFilter
             options={ROLE_OPTIONS}
             selected={roles}
+            label="Role"
             pluralLabel="roles"
-            triggerClassName="sm:w-40"
+            triggerClassName="sm:min-w-40"
             onToggle={(value) => setRoles(toggleFilterValue(roles, value))}
             onClear={() => setRoles(new Set())}
           />

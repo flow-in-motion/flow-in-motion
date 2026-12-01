@@ -366,9 +366,9 @@ export default function ConferencesPage() {
           placeholder="Search conference, project, or location…"
           className="sm:max-w-xs"
         />
-        <MultiSelectFilter {...filters.event} pluralLabel="events" triggerClassName="sm:w-48" />
-        <MultiSelectFilter {...filters.type} pluralLabel="types" triggerClassName="sm:w-40" />
-        <MultiSelectFilter {...filters.deadline} pluralLabel="deadlines" triggerClassName="sm:w-40" />
+        <MultiSelectFilter {...filters.event} label="Event type" pluralLabel="events" triggerClassName="sm:min-w-48" />
+        <MultiSelectFilter {...filters.type} label="Type" pluralLabel="types" triggerClassName="sm:min-w-40" />
+        <MultiSelectFilter {...filters.deadline} label="Deadline" pluralLabel="deadlines" triggerClassName="sm:min-w-40" />
         <ColumnVisibilityMenu
           columns={CONFERENCE_COLUMNS}
           visibleColumns={columns.visibleColumns}

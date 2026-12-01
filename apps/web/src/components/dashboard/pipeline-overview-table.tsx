@@ -316,16 +316,18 @@ const selectedCurrentlyWithInvitationIds = new Set(
         <MultiSelectFilter
           options={PAPER_STATUS_FILTERS}
           selected={selectedStatuses}
+          label="Status"
           pluralLabel="statuses"
-          triggerClassName="sm:w-40"
+          triggerClassName="sm:min-w-40"
           onToggle={(value) => toggleSelected(setSelectedStatuses, value)}
           onClear={() => setSelectedStatuses(new Set())}
         />
         <MultiSelectFilter
           options={stageFilterOptions.slice(1)}
           selected={selectedStages}
+          label="Stage"
           pluralLabel="stages"
-          triggerClassName="sm:w-44"
+          triggerClassName="sm:min-w-44"
           onToggle={(value) => toggleSelected(setSelectedStages, value)}
           onClear={() => setSelectedStages(new Set())}
         />

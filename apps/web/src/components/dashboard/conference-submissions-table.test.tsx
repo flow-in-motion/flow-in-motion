@@ -735,9 +735,9 @@ describe("ConferenceSubmissionsTable", () => {
     view.unmount();
 
     renderDashboard();
-    expect(screen.getByText("2 events")).toBeInTheDocument();
-    expect(screen.getByText("2 types")).toBeInTheDocument();
-    expect(screen.getByText("2 deadlines")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filter by events/ })).toHaveTextContent("Event type: Conference, Research seminar");
+    expect(screen.getByRole("button", { name: /^Filter by types/ })).toHaveTextContent("Type: Poster, By invitation");
+    expect(screen.getByRole("button", { name: /^Filter by deadlines/ })).toHaveTextContent("Deadline: This week, This month");
     expect(displayedEvents()).toEqual(["Invited conference", "Poster seminar"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
