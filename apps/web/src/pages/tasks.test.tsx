@@ -15,6 +15,8 @@ const hookMocks = vi.hoisted(() => ({
   search: vi.fn(),
   filters: vi.fn(),
   completedRequests: vi.fn(),
+  activeTasksPending: false,
+  pendingStatus: null as string | null,
   pagination: {
     totalItems: 1,
     totalPages: 1,
@@ -198,23 +200,30 @@ vi.mock("@/api/hooks", async () => {
       const data = isCompletedQuery
         ? matching.slice((page - 1) * pageSize, page * pageSize)
         : matching;
+      const isPending =
+        !isCompletedQuery &&
+        (hookMocks.activeTasksPending ||
+          (options?.statuses?.length === 1 &&
+            options.statuses[0] === hookMocks.pendingStatus));
 
       return {
-        data: {
-          data,
-          meta: {
-            page,
-            pageSize,
-            totalItems: isCompletedQuery
-              ? matching.length
-              : hookMocks.pagination.totalItems,
-            totalPages: isCompletedQuery
-              ? Math.max(1, Math.ceil(matching.length / pageSize))
-              : hookMocks.pagination.totalPages,
-          },
-        },
-        isPending: false,
-        isFetching: false,
+        data: isPending
+          ? undefined
+          : {
+              data,
+              meta: {
+                page,
+                pageSize,
+                totalItems: isCompletedQuery
+                  ? matching.length
+                  : hookMocks.pagination.totalItems,
+                totalPages: isCompletedQuery
+                  ? Math.max(1, Math.ceil(matching.length / pageSize))
+                  : hookMocks.pagination.totalPages,
+              },
+            },
+        isPending,
+        isFetching: isPending,
         isError: false,
         error: undefined,
         refetch: vi.fn(),
@@ -283,6 +292,8 @@ vi.mock("@/api/hooks", async () => {
 describe("TasksPage", () => {
   beforeEach(() => {
     hookMocks.completedRequests.mockClear();
+    hookMocks.activeTasksPending = false;
+    hookMocks.pendingStatus = null;
     fixtures.sharingEnabled = false;
     window.sessionStorage.clear();
     sharingMutations.addTaskMember.mockClear();
@@ -352,6 +363,16 @@ describe("TasksPage", () => {
       { key: "Escape" },
     );
   }
+
+  it("shows the full-page skeleton on the first Tasks load", () => {
+    hookMocks.activeTasksPending = true;
+    renderTasks();
+
+    const skeleton = screen.getByRole("status");
+    expect(skeleton).toHaveAttribute("aria-busy", "true");
+    expect(skeleton).toHaveTextContent("Loading tasks");
+    expect(screen.queryByPlaceholderText("Search tasks…")).not.toBeInTheDocument();
+  });
 
   it("hides completed tasks until their section is expanded", () => {
     const original = store.getTasks()[0];
@@ -582,6 +603,33 @@ describe("TasksPage", () => {
       statuses: ["To do", "Underway", "Waiting"],
       priorities: [],
     });
+  });
+
+  it("keeps the Tasks filter bar and status menu open while filtered results load", async () => {
+    renderTasks();
+    expect(screen.getByText("Submit interim safety report to IRB")).toBeVisible();
+    const search = screen.getByPlaceholderText("Search tasks…");
+    expect(search).toBeVisible();
+
+    openFilter("statuses");
+    const option = await screen.findByRole("menuitemcheckbox", { name: "To do" });
+    expect(option).toBeVisible();
+    hookMocks.pendingStatus = "To do";
+    fireEvent.click(option);
+
+    expect(hookMocks.filters).toHaveBeenLastCalledWith({
+      statuses: ["To do"],
+      priorities: [],
+    });
+    expect({
+      statusMenuOpen:
+        screen.queryByRole("menuitemcheckbox", { name: "To do" }) !== null,
+      filterBarMounted: search.isConnected,
+    }).toEqual({ statusMenuOpen: true, filterBarMounted: true });
+    const loading = screen.getByText("Loading tasks…");
+    expect(loading).toBeVisible();
+    expect(loading).toHaveAttribute("role", "status");
+    expect(screen.queryByText("Submit interim safety report to IRB")).not.toBeInTheDocument();
   });
 
   it("combines multiple priorities with the selected statuses", async () => {
