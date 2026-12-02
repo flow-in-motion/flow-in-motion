@@ -773,6 +773,124 @@ describe("ConferenceSubmissionsTable", () => {
     expect(displayedEvents()).toEqual(["Alpha conference", "Beta conference"]);
   });
 
+  describe("Intent filter", () => {
+    beforeEach(() => {
+      store.set([
+        conferenceFixture("Considering conference", {
+          intents: ["Considering"],
+          submissionType: "Poster",
+          upcomingSubmissions: [
+            {
+              id: "intent-submission",
+              kind: "other",
+              name: "Considering submission",
+              moduleId: null,
+              projectId: null,
+              submissionDue: null,
+              daysRemaining: null,
+              submissionType: "Poster",
+            },
+          ],
+        }),
+        conferenceFixture("Submitting conference", {
+          intents: ["Submitting"],
+          submissionType: "Abstract",
+        }),
+        conferenceFixture("Blank conference", { submissionType: "Poster" }),
+        conferenceFixture("Attending conference", {
+          intents: ["Attending", "Presented"],
+          submissionType: "Poster",
+        }),
+      ]);
+    });
+
+    it("returns to page 1 when the Intent filter changes in the paged table", () => {
+      hookMocks.pagination.totalItems = 21;
+      hookMocks.pagination.totalPages = 2;
+      render(
+        <MemoryRouter>
+          <ConferenceSubmissionsTable showPast />
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(hookMocks.useConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 2);
+      expect(screen.getByText("Page 2 of 2")).toBeVisible();
+
+      chooseDeadlineOptions("intents", "Considering");
+
+      expect(hookMocks.useConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
+      expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    });
+
+    it("lists intents in conference order with Not set last", () => {
+      renderDashboard();
+      const trigger = screen.getByRole("button", { name: "Filter by intents" });
+      expect(trigger).toHaveTextContent("All intents");
+
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      expect(screen.getAllByRole("menuitemcheckbox").map((option) => option.textContent)).toEqual([
+        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not set",
+      ]);
+    });
+
+    it.each([
+      {
+        label: "Intent: Considering",
+        choices: ["Considering"],
+        events: ["Considering conference", "Considering conference"],
+      },
+      {
+        label: "Intent: Considering, Submitting",
+        choices: ["Submitting", "Considering"],
+        events: ["Considering conference", "Considering conference", "Submitting conference"],
+      },
+      {
+        label: "Intent: Not set",
+        choices: ["Not set"],
+        events: ["Blank conference"],
+      },
+      {
+        label: "Intent: Considering, Not set",
+        choices: ["Not set", "Considering"],
+        events: ["Blank conference", "Considering conference", "Considering conference"],
+      },
+    ])("shows only matching rows for $label", ({ label, choices, events }) => {
+      renderDashboard();
+      chooseDeadlineOptions("intents", ...choices);
+
+      expect(displayedEvents()).toEqual(events);
+      expect(screen.getByRole("button", { name: /^Filter by intents/ })).toHaveTextContent(label);
+      expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+    });
+
+    it("combines Intent and Type, restores both after remounting, and clears them", () => {
+      const view = renderDashboard();
+      chooseDeadlineOptions("intents", "Considering", "Submitting", "Not set");
+      chooseDeadlineOptions("types", "Poster");
+
+      const matching = ["Blank conference", "Considering conference", "Considering conference"];
+      expect(displayedEvents()).toEqual(matching);
+      expect(screen.getByText("Considering submission")).toBeVisible();
+      view.unmount();
+
+      renderDashboard();
+      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not set" });
+      expect(intent).toHaveTextContent("Intent: Considering, Submitting");
+      expect(within(intent).getByText("+1 other")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
+      expect(displayedEvents()).toEqual(matching);
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(screen.getByRole("button", { name: "Filter by intents" })).toHaveTextContent("All intents");
+      expect(screen.getByRole("button", { name: "Filter by types" })).toHaveTextContent("All types");
+      expect(displayedEvents()).toEqual([
+        "Attending conference", "Blank conference", "Considering conference",
+        "Considering conference", "Submitting conference",
+      ]);
+    });
+  });
+
   it("drops deadline choices that are not offered on the upcoming table", () => {
     const key = sessionListStateKey(fixtures.userId, fixtures.tenantId, "dashboard-conferences:upcoming:deadlines");
     window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Past", "Retired deadline"] }));

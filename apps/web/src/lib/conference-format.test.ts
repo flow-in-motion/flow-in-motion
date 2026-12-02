@@ -5,6 +5,7 @@ import {
   conferenceUrgencyLabel,
   matchesConferenceDeadline,
   matchesEventFilter,
+  matchesIntentFilter,
 } from "./conference-format";
 
 describe("conference deadline urgency", () => {
@@ -48,6 +49,33 @@ describe("conference multi-select filters", () => {
     for (const days of [-1, 31, null]) expect(matchesConferenceDeadline(days, selected)).toBe(false);
     expect(matchesConferenceDeadline(5, new Set(["This month"]))).toBe(false);
     expect(matchesConferenceDeadline(null, new Set())).toBe(true);
+  });
+
+  it("matches conferences with or without intent when the intent filter is empty", () => {
+    const selected = new Set<string>();
+    expect(matchesIntentFilter([], selected)).toBe(true);
+    expect(matchesIntentFilter(["Considering"], selected)).toBe(true);
+  });
+
+  it("matches any selected intent and excludes unrelated or empty intents", () => {
+    const selected = new Set(["Considering", "Presented"]);
+    expect(matchesIntentFilter(["Considering"], selected)).toBe(true);
+    expect(matchesIntentFilter(["Submitting", "Presented"], selected)).toBe(true);
+    expect(matchesIntentFilter(["Attending"], selected)).toBe(false);
+    expect(matchesIntentFilter([], selected)).toBe(false);
+  });
+
+  it("matches only conferences with no intent when Not set is selected alone", () => {
+    const selected = new Set(["Not set"]);
+    expect(matchesIntentFilter([], selected)).toBe(true);
+    expect(matchesIntentFilter(["Considering"], selected)).toBe(false);
+  });
+
+  it("matches a missing intent or a selected intent when they are combined", () => {
+    const selected = new Set(["Not set", "Considering"]);
+    expect(matchesIntentFilter([], selected)).toBe(true);
+    expect(matchesIntentFilter(["Submitting", "Considering"], selected)).toBe(true);
+    expect(matchesIntentFilter(["Presented"], selected)).toBe(false);
   });
 });
 

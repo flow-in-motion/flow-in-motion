@@ -1,14 +1,17 @@
 import { useEffect, useMemo } from "react";
 
+import { CONFERENCE_INTENTS } from "@/api/hooks";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import {
   CONFERENCE_DEADLINE_FILTERS,
   CONFERENCE_EVENT_FILTERS,
   CONFERENCE_TYPE_FILTERS,
+  UNSET_CONFERENCE_INTENT,
 } from "@/lib/conference-format";
 
 const EVENT_OPTIONS = CONFERENCE_EVENT_FILTERS.slice(1);
 const TYPE_OPTIONS = CONFERENCE_TYPE_FILTERS.slice(1);
+const INTENT_OPTIONS = [...CONFERENCE_INTENTS, UNSET_CONFERENCE_INTENT];
 const DEADLINE_OPTIONS = CONFERENCE_DEADLINE_FILTERS.slice(1);
 const UPCOMING_OPTIONS = DEADLINE_OPTIONS.filter((option) => option !== "Past");
 
@@ -48,6 +51,7 @@ export function useConferenceFilters(
   return {
     event: useConferenceFilter(userId, tenantId, `${key}:event-types`, EVENT_OPTIONS),
     type: useConferenceFilter(userId, tenantId, `${key}:types`, TYPE_OPTIONS),
+    intent: useConferenceFilter(userId, tenantId, `${key}:intents`, INTENT_OPTIONS),
     deadline: useConferenceFilter(
       userId, tenantId, `${key}:deadlines`, showPast ? DEADLINE_OPTIONS : UPCOMING_OPTIONS,
     ),

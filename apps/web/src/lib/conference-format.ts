@@ -1,3 +1,4 @@
+import type { ConferenceIntent } from "@/api/hooks";
 import {
   CONFERENCE_EVENT_TYPES,
   type ConferenceEventType,
@@ -82,6 +83,17 @@ export function matchesEventFilter(
   filters: ReadonlySet<string>,
 ) {
   return filters.size === 0 || filters.has(eventType ?? "Conference");
+}
+
+export const UNSET_CONFERENCE_INTENT = "Not set";
+
+export function matchesIntentFilter(
+  intents: readonly ConferenceIntent[],
+  filters: ReadonlySet<string>,
+) {
+  if (filters.size === 0) return true;
+  if (intents.length === 0) return filters.has(UNSET_CONFERENCE_INTENT);
+  return intents.some((intent) => filters.has(intent));
 }
 
 export function formatConferenceDate(iso: string | null | undefined) {
