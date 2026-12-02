@@ -53,6 +53,7 @@ import {
   formatConferenceDateRange as formatConferenceDates,
   matchesConferenceDeadline as matchesDeadline,
   matchesEventFilter,
+  matchesIntentFilter,
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
@@ -275,7 +276,12 @@ export function ConferenceSubmissionsTable({
   const filters = useConferenceFilters(
     meQuery.data?.id, tenantId, preferenceKey, showPast,
   );
-  const { event: { selected: eventTypes }, type: { selected: types }, deadline: { selected: deadlines } } = filters;
+  const {
+    event: { selected: eventTypes },
+    type: { selected: types },
+    intent: { selected: intents },
+    deadline: { selected: deadlines },
+  } = filters;
   const [savedSortColumn, setSortColumn] = useSessionListState<string>(
     meQuery.data?.id,
     tenantId,
@@ -290,7 +296,7 @@ export function ConferenceSubmissionsTable({
   );
   useEffect(() => {
     setPage(1);
-  }, [meQuery.data?.id, tenantId, preferenceKey, search, types, eventTypes, deadlines]);
+  }, [meQuery.data?.id, tenantId, preferenceKey, search, types, eventTypes, intents, deadlines]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingConference, setEditingConference] =
     useState<ApiConference | null>(null);
@@ -324,6 +330,7 @@ export function ConferenceSubmissionsTable({
           return false;
         if (types.size > 0 && !types.has(row.submissionType ?? "")) return false;
         if (!matchesEventFilter(conference.eventType, eventTypes)) return false;
+        if (!matchesIntentFilter(conference.intents, intents)) return false;
         if (!matchesDeadline(row.daysRemaining, deadlines)) return false;
         return (
           !query ||
@@ -345,10 +352,10 @@ export function ConferenceSubmissionsTable({
         textOrder.compare(a.conference.name, b.conference.name) ||
         a.key.localeCompare(b.key),
       );
-  }, [conferences, deadlines, eventTypes, search, showPast, dashboardView, sortColumn, sortDirection, types]);
+  }, [conferences, deadlines, eventTypes, intents, search, showPast, dashboardView, sortColumn, sortDirection, types]);
 
   const hasActiveFilters =
-    search !== "" || types.size > 0 || eventTypes.size > 0 || deadlines.size > 0;
+    search !== "" || types.size > 0 || eventTypes.size > 0 || intents.size > 0 || deadlines.size > 0;
 
   async function create(input: ConferenceSubmissionInput) {
     await createConference.mutateAsync(input);
@@ -420,6 +427,7 @@ export function ConferenceSubmissionsTable({
           />
           <MultiSelectFilter {...filters.event} label="Event type" pluralLabel="events" triggerClassName="sm:min-w-48" />
           <MultiSelectFilter {...filters.type} label="Type" pluralLabel="types" triggerClassName="sm:min-w-40" />
+          <MultiSelectFilter {...filters.intent} label="Intent" pluralLabel="intents" triggerClassName="sm:min-w-40" />
           <MultiSelectFilter {...filters.deadline} label="Deadline" pluralLabel="deadlines" triggerClassName="sm:min-w-40" />
           <ColumnVisibilityMenu
             columns={availableColumns}
@@ -433,6 +441,7 @@ export function ConferenceSubmissionsTable({
                 setSearch("");
                 filters.type.onClear();
                 filters.event.onClear();
+                filters.intent.onClear();
                 filters.deadline.onClear();
               }}
               className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"

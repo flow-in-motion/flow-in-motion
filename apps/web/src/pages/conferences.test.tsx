@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,11 +17,13 @@ const fixtures = vi.hoisted(() => ({
     },
   ],
   modules: [] as Record<string, unknown>[],
+  totalPages: 1,
+  requestConferences: vi.fn(),
   deleteConference: vi.fn(),
 }));
 
-vi.mock("@/api/hooks", () => ({
-  CONFERENCE_INTENTS: ["Considering", "Submitting", "Attending"],
+vi.mock("@/api/hooks", async (importOriginal) => ({
+  CONFERENCE_INTENTS: (await importOriginal<typeof import("@/api/hooks")>()).CONFERENCE_INTENTS,
   useCurrentWorkspace: () => ({
     data: { id: fixtures.tenantId },
     isPending: false,
@@ -33,22 +35,25 @@ vi.mock("@/api/hooks", () => ({
       email: "owner@example.com",
     },
   }),
-  useConferences: () => ({
-    data: {
-      data: fixtures.conferences,
-      meta: {
-        page: 1,
-        pageSize: 20,
-        totalItems: fixtures.conferences.length,
-        totalPages: 1,
+  useConferences: (tenantId: string, page = 1) => {
+    fixtures.requestConferences(tenantId, page);
+    return {
+      data: {
+        data: fixtures.conferences,
+        meta: {
+          page,
+          pageSize: 20,
+          totalItems: (fixtures.totalPages - 1) * 20 + fixtures.conferences.length,
+          totalPages: fixtures.totalPages,
+        },
       },
-    },
-    isPending: false,
-    isFetching: false,
-    isError: false,
-    error: undefined,
-    refetch: vi.fn(),
-  }),
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    };
+  },
   useProjects: () => ({
     data: {
       data: fixtures.projects,
@@ -101,6 +106,8 @@ function chooseConferenceOptions(filter: string, ...options: string[]) {
 describe("ConferencesPage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    fixtures.totalPages = 1;
+    fixtures.requestConferences.mockClear();
     fixtures.projects = [
       {
         id: "project-1",
@@ -297,6 +304,103 @@ describe("ConferencesPage", () => {
     expect(screen.getByRole("link", { name: "Poster workshop" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Abstract conference" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Later conference" })).toBeInTheDocument();
+  });
+
+  describe("Intent filter", () => {
+    function visibleEvents() {
+      return screen.queryAllByRole("link", { name: / conference$/ })
+        .map((link) => link.textContent)
+        .sort();
+    }
+
+    beforeEach(() => {
+      const base = { ...fixtures.conferences[0], acronym: null, projects: [] };
+      fixtures.conferences = [
+        { ...base, id: "considering", name: "Considering conference", intents: ["Considering"], submissionType: "Poster" },
+        { ...base, id: "submitting", name: "Submitting conference", intents: ["Submitting"], submissionType: "Abstract" },
+        { ...base, id: "blank", name: "Blank conference", intents: [], submissionType: "Poster" },
+        { ...base, id: "attending", name: "Attending conference", intents: ["Attending", "Presented"], submissionType: "Poster" },
+      ];
+    });
+
+    it("lists intents in conference order with Not specified last", () => {
+      renderPage();
+      const trigger = screen.getByRole("button", { name: "Filter by intents" });
+      expect(trigger).toHaveTextContent("All intents");
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      expect(screen.getAllByRole("menuitemcheckbox").map((option) => option.textContent)).toEqual([
+        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not specified",
+      ]);
+    });
+
+    it.each([
+      {
+        label: "Intent: Considering",
+        choices: ["Considering"],
+        events: ["Considering conference"],
+      },
+      {
+        label: "Intent: Considering, Submitting",
+        choices: ["Submitting", "Considering"],
+        events: ["Considering conference", "Submitting conference"],
+      },
+      {
+        label: "Intent: Not specified",
+        choices: ["Not specified"],
+        events: ["Blank conference"],
+      },
+      {
+        label: "Intent: Considering, Not specified",
+        choices: ["Not specified", "Considering"],
+        events: ["Blank conference", "Considering conference"],
+      },
+    ])("shows only matching conferences for $label", ({ label, choices, events }) => {
+      renderPage();
+      chooseConferenceOptions("intents", ...choices);
+
+      expect(visibleEvents()).toEqual(events);
+      expect(screen.getByRole("button", { name: /^Filter by intents/ })).toHaveTextContent(label);
+      expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+    });
+
+    it("combines Intent and Type, restores both after remounting, and clears them", () => {
+      const view = renderPage();
+      chooseConferenceOptions("intents", "Considering", "Submitting", "Not specified");
+      chooseConferenceOptions("types", "Poster");
+
+      const matching = ["Blank conference", "Considering conference"];
+      expect(visibleEvents()).toEqual(matching);
+      view.unmount();
+
+      renderPage();
+      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not specified" });
+      expect(intent).toHaveTextContent("Intent: Considering, Submitting");
+      expect(within(intent).getByText("+1 other")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
+      expect(visibleEvents()).toEqual(matching);
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(screen.getByRole("button", { name: "Filter by intents" })).toHaveTextContent("All intents");
+      expect(screen.getByRole("button", { name: "Filter by types" })).toHaveTextContent("All types");
+      expect(visibleEvents()).toEqual([
+        "Attending conference", "Blank conference", "Considering conference", "Submitting conference",
+      ]);
+    });
+
+    it("returns to page 1 when the Intent filter changes", () => {
+      fixtures.totalPages = 2;
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(fixtures.requestConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 2);
+      expect(screen.getByText("Page 2 of 2")).toBeVisible();
+
+      chooseConferenceOptions("intents", "Considering");
+
+      expect(fixtures.requestConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
+      expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    });
   });
 
   it("drops a saved conference type that is no longer offered", () => {
