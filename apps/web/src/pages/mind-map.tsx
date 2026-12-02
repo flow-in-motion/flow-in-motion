@@ -34,9 +34,9 @@ import {
 } from "@/api/hooks";
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
+import { SearchInput } from "@/components/shared/search-input";
 import { PageHeading } from "@/components/typography/heading";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -1444,14 +1444,16 @@ export default function MindMapPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <SearchInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch("")}
+              clearLabel="Clear mind map search"
               placeholder="Search the map"
               aria-label="Search the mind map"
-              className="pl-9"
+              className="[&>input]:pl-9"
             />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           </div>
           <Select value={projectFilter} onValueChange={setProjectFilter}>
             <SelectTrigger

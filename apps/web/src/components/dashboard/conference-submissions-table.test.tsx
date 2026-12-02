@@ -746,6 +746,33 @@ describe("ConferenceSubmissionsTable", () => {
     ]);
   });
 
+  it("clears the dashboard conference search while keeping the Type filter", () => {
+    store.set([
+      conferenceFixture("Alpha conference", { submissionType: "Poster" }),
+      conferenceFixture("Beta conference", { submissionType: "Poster" }),
+      conferenceFixture("Gamma conference", { submissionType: "Abstract" }),
+    ]);
+    renderDashboard();
+    chooseDeadlineOptions("types", "Poster");
+
+    const search = screen.getByPlaceholderText("Search conference, project, or location…");
+    expect(displayedEvents()).toEqual(["Alpha conference", "Beta conference"]);
+    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Alpha" } });
+    expect(displayedEvents()).toEqual(["Alpha conference"]);
+    const clearSearch = screen.getByRole("button", { name: "Clear conference search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
+    expect(displayedEvents()).toEqual(["Alpha conference", "Beta conference"]);
+  });
+
   it("drops deadline choices that are not offered on the upcoming table", () => {
     const key = sessionListStateKey(fixtures.userId, fixtures.tenantId, "dashboard-conferences:upcoming:deadlines");
     window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Past", "Retired deadline"] }));

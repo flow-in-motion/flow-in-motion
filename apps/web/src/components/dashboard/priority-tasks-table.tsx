@@ -19,6 +19,7 @@ import {
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
 import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import { priorityBadgeClass } from "@/components/dashboard/priority-badge-styles";
+import { SearchInput } from "@/components/shared/search-input";
 import { SortableHeader } from "@/components/shared/sortable-header";
 import { LoggedTime } from "@/components/time-tracking/logged-time";
 import { formatEstimate } from "@/lib/time-format";
@@ -31,7 +32,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -395,9 +395,11 @@ function clearFilters() {
           </CardDescription>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Input
+          <SearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch("")}
+            clearLabel="Clear task search"
             placeholder="Search tasks, papers or review deadlines…"
             className="sm:max-w-xs"
           />

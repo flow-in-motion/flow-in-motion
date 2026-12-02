@@ -277,6 +277,38 @@ describe("MindMapPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("clears the mind map search while keeping the selected project", () => {
+    render(
+      <MemoryRouter>
+        <MindMapPage />
+      </MemoryRouter>,
+    );
+
+    const projectFilter = screen.getByRole("combobox", { name: "Filter mind map by project" });
+    fireEvent.click(projectFilter);
+    fireEvent.click(screen.getByRole("option", { name: "Climate study" }));
+
+    const search = screen.getByRole("textbox", { name: "Search the mind map" });
+    expect(screen.getByRole("link", { name: /Site observation/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear mind map search" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "sensor" } });
+    expect(screen.getByRole("link", { name: /Calibrate sensors/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Site observation/ })).not.toBeInTheDocument();
+    const clearSearch = screen.getByRole("button", { name: "Clear mind map search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear mind map search" })).not.toBeInTheDocument();
+    expect(projectFilter).toHaveTextContent("Climate study");
+    expect(screen.getByRole("link", { name: /Calibrate sensors/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Site observation/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Health study/ })).not.toBeInTheDocument();
+  });
+
   it("offers a connected bubble view with clickable records", () => {
     render(
       <MemoryRouter>

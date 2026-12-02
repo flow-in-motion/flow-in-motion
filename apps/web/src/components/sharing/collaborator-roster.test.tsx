@@ -538,6 +538,49 @@ describe("CollaboratorRoster", () => {
     expect(revokeInvitationMutate).toHaveBeenCalledWith("invite-name-only");
   });
 
+  it("clears the roster search while keeping the add-collaborator fields", () => {
+    render(
+      <CollaboratorRoster
+        target="project"
+        tenantId="tenant-1"
+        entityId="project-1"
+        entityTitle="Coral reef survey"
+        members={[]}
+        collaborators={[
+          { id: "member-1", userId: "user-2", displayName: "Alice Anders" },
+          { id: "member-2", userId: "user-3", displayName: "Blake Rivers" },
+        ]}
+        onRemoveCollaborator={vi.fn()}
+        canManage
+      />,
+    );
+
+    const name = screen.getByLabelText("Collaborator name");
+    const email = screen.getByLabelText("Collaborator email");
+    fireEvent.change(name, { target: { value: "New contact" } });
+    fireEvent.change(email, { target: { value: "new@example.com" } });
+
+    const search = screen.getByRole("textbox", { name: "Search collaborators by name, email, or affiliation" });
+    expect(screen.getByText("Blake Rivers")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear collaborator search" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Alice" } });
+    expect(screen.getByText("Alice Anders")).toBeVisible();
+    expect(screen.queryByText("Blake Rivers")).not.toBeInTheDocument();
+    const clearSearch = screen.getByRole("button", { name: "Clear collaborator search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear collaborator search" })).not.toBeInTheDocument();
+    expect(screen.getByText("Alice Anders")).toBeVisible();
+    expect(screen.getByText("Blake Rivers")).toBeVisible();
+    expect(name).toHaveValue("New contact");
+    expect(email).toHaveValue("new@example.com");
+  });
+
   it("hides the add-collaborator form and management actions when the viewer can't manage", () => {
     invitations.current = [];
 

@@ -28,6 +28,7 @@ import {
   PipelineStageRuler,
 } from "@/components/dashboard/pipeline-bar";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
+import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,7 +46,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -307,9 +307,11 @@ const selectedCurrentlyWithInvitationIds = new Set(
   function renderFilterControls(showExpand = false) {
     return (
       <>
-        <Input
+        <SearchInput
           value={search}
           onChange={(event) => setSearch(event.target.value)}
+          onClear={() => setSearch("")}
+          clearLabel="Clear pipeline search"
           placeholder="Search paper…"
           className="sm:max-w-xs"
         />

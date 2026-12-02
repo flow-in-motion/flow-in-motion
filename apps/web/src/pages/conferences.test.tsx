@@ -331,6 +331,37 @@ describe("ConferencesPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("clears the conference search and restores rows within the selected type", () => {
+    const base = fixtures.conferences[0]!;
+    fixtures.conferences = [
+      { ...base, id: "alpha", name: "Alpha conference", submissionType: "Poster" },
+      { ...base, id: "beta", name: "Beta conference", submissionType: "Poster" },
+      { ...base, id: "gamma", name: "Gamma conference", submissionType: "Abstract" },
+    ];
+    renderPage();
+    chooseConferenceOptions("types", "Poster");
+
+    const search = screen.getByPlaceholderText("Search conference, project, or location…");
+    expect(screen.getByRole("link", { name: "Beta conference" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Alpha" } });
+    expect(screen.getByRole("link", { name: "Alpha conference" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Beta conference" })).not.toBeInTheDocument();
+    const clearSearch = screen.getByRole("button", { name: "Clear conference search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Alpha conference" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Beta conference" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Gamma conference" })).not.toBeInTheDocument();
+  });
+
   it("shows an empty state when no conference matches the filters", () => {
     renderPage();
 

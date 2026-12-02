@@ -30,10 +30,10 @@ import {
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PaginationControls } from "@/components/shared/pagination-controls";
+import { SearchInput } from "@/components/shared/search-input";
 import { PageHeading } from "@/components/typography/heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import {
   conferenceTypeBadgeClass,
@@ -360,9 +360,11 @@ export default function ConferencesPage() {
       ) : null}
 
       <div className="surface-toolbar flex flex-wrap items-center gap-3">
-        <Input
+        <SearchInput
           value={search}
           onChange={(event) => setSearch(event.target.value)}
+          onClear={() => setSearch("")}
+          clearLabel="Clear conference search"
           placeholder="Search conference, project, or location…"
           className="sm:max-w-xs"
         />
