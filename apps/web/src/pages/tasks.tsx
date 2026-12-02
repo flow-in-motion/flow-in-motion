@@ -155,6 +155,12 @@ const [selectedPriorities, setSelectedPriorities] =
         : ACTIVE_STATUS_OPTIONS,
     priorities: priorityFilters,
   });
+  const hasActiveTaskData = tasksQuery.data !== undefined;
+  const [hasLoadedActiveTasks, setHasLoadedActiveTasks] = useState(false);
+  useEffect(() => {
+    if (hasActiveTaskData) setHasLoadedActiveTasks(true);
+  }, [hasActiveTaskData]);
+
   const completedQuery = useTasks(
     tenantId,
     undefined,
@@ -369,7 +375,7 @@ const [selectedPriorities, setSelectedPriorities] =
     await deleteTask.mutateAsync(task.id);
   }
 
-  if (workspace.isPending || tasksQuery.isPending) {
+  if (workspace.isPending || (tasksQuery.isPending && !hasLoadedActiveTasks)) {
     return <LoadingState title="Loading tasks" layout="list" />;
   }
   if (tasksQuery.isError) {
@@ -526,7 +532,11 @@ const [selectedPriorities, setSelectedPriorities] =
           </div>
 
           <div className="flex flex-col gap-1">
-            {visibleTasks.length === 0 ? (
+            {!hasActiveTaskData ? (
+              <p role="status" className="py-6 text-center text-sm text-muted-foreground">
+                Loading tasks…
+              </p>
+            ) : visibleTasks.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                 No tasks match the current filters.
               </div>
