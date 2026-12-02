@@ -323,14 +323,14 @@ describe("ConferencesPage", () => {
       ];
     });
 
-    it("lists intents in conference order with Not set last", () => {
+    it("lists intents in conference order with Not specified last", () => {
       renderPage();
       const trigger = screen.getByRole("button", { name: "Filter by intents" });
       expect(trigger).toHaveTextContent("All intents");
       fireEvent.keyDown(trigger, { key: "Enter" });
 
       expect(screen.getAllByRole("menuitemcheckbox").map((option) => option.textContent)).toEqual([
-        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not set",
+        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not specified",
       ]);
     });
 
@@ -346,13 +346,13 @@ describe("ConferencesPage", () => {
         events: ["Considering conference", "Submitting conference"],
       },
       {
-        label: "Intent: Not set",
-        choices: ["Not set"],
+        label: "Intent: Not specified",
+        choices: ["Not specified"],
         events: ["Blank conference"],
       },
       {
-        label: "Intent: Considering, Not set",
-        choices: ["Not set", "Considering"],
+        label: "Intent: Considering, Not specified",
+        choices: ["Not specified", "Considering"],
         events: ["Blank conference", "Considering conference"],
       },
     ])("shows only matching conferences for $label", ({ label, choices, events }) => {
@@ -366,7 +366,7 @@ describe("ConferencesPage", () => {
 
     it("combines Intent and Type, restores both after remounting, and clears them", () => {
       const view = renderPage();
-      chooseConferenceOptions("intents", "Considering", "Submitting", "Not set");
+      chooseConferenceOptions("intents", "Considering", "Submitting", "Not specified");
       chooseConferenceOptions("types", "Poster");
 
       const matching = ["Blank conference", "Considering conference"];
@@ -374,7 +374,7 @@ describe("ConferencesPage", () => {
       view.unmount();
 
       renderPage();
-      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not set" });
+      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not specified" });
       expect(intent).toHaveTextContent("Intent: Considering, Submitting");
       expect(within(intent).getByText("+1 other")).toBeVisible();
       expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();

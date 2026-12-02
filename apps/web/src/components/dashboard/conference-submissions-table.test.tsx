@@ -823,14 +823,14 @@ describe("ConferenceSubmissionsTable", () => {
       expect(screen.getByText("Page 1 of 2")).toBeVisible();
     });
 
-    it("lists intents in conference order with Not set last", () => {
+    it("lists intents in conference order with Not specified last", () => {
       renderDashboard();
       const trigger = screen.getByRole("button", { name: "Filter by intents" });
       expect(trigger).toHaveTextContent("All intents");
 
       fireEvent.keyDown(trigger, { key: "Enter" });
       expect(screen.getAllByRole("menuitemcheckbox").map((option) => option.textContent)).toEqual([
-        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not set",
+        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not specified",
       ]);
     });
 
@@ -846,13 +846,13 @@ describe("ConferenceSubmissionsTable", () => {
         events: ["Considering conference", "Considering conference", "Submitting conference"],
       },
       {
-        label: "Intent: Not set",
-        choices: ["Not set"],
+        label: "Intent: Not specified",
+        choices: ["Not specified"],
         events: ["Blank conference"],
       },
       {
-        label: "Intent: Considering, Not set",
-        choices: ["Not set", "Considering"],
+        label: "Intent: Considering, Not specified",
+        choices: ["Not specified", "Considering"],
         events: ["Blank conference", "Considering conference", "Considering conference"],
       },
     ])("shows only matching rows for $label", ({ label, choices, events }) => {
@@ -866,7 +866,7 @@ describe("ConferenceSubmissionsTable", () => {
 
     it("combines Intent and Type, restores both after remounting, and clears them", () => {
       const view = renderDashboard();
-      chooseDeadlineOptions("intents", "Considering", "Submitting", "Not set");
+      chooseDeadlineOptions("intents", "Considering", "Submitting", "Not specified");
       chooseDeadlineOptions("types", "Poster");
 
       const matching = ["Blank conference", "Considering conference", "Considering conference"];
@@ -875,7 +875,7 @@ describe("ConferenceSubmissionsTable", () => {
       view.unmount();
 
       renderDashboard();
-      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not set" });
+      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not specified" });
       expect(intent).toHaveTextContent("Intent: Considering, Submitting");
       expect(within(intent).getByText("+1 other")).toBeVisible();
       expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();

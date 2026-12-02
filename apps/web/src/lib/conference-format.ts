@@ -85,7 +85,7 @@ export function matchesEventFilter(
   return filters.size === 0 || filters.has(eventType ?? "Conference");
 }
 
-export const UNSET_CONFERENCE_INTENT = "Not set";
+export const UNSET_CONFERENCE_INTENT = "Not specified";
 
 export function matchesIntentFilter(
   intents: readonly ConferenceIntent[],

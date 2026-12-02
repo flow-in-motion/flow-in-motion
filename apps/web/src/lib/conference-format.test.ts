@@ -65,14 +65,14 @@ describe("conference multi-select filters", () => {
     expect(matchesIntentFilter([], selected)).toBe(false);
   });
 
-  it("matches only conferences with no intent when Not set is selected alone", () => {
-    const selected = new Set(["Not set"]);
+  it("matches only conferences with no intent when Not specified is selected alone", () => {
+    const selected = new Set(["Not specified"]);
     expect(matchesIntentFilter([], selected)).toBe(true);
     expect(matchesIntentFilter(["Considering"], selected)).toBe(false);
   });
 
   it("matches a missing intent or a selected intent when they are combined", () => {
-    const selected = new Set(["Not set", "Considering"]);
+    const selected = new Set(["Not specified", "Considering"]);
     expect(matchesIntentFilter([], selected)).toBe(true);
     expect(matchesIntentFilter(["Submitting", "Considering"], selected)).toBe(true);
     expect(matchesIntentFilter(["Presented"], selected)).toBe(false);
