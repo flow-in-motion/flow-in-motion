@@ -43,6 +43,7 @@ import {
   formatConferenceDateRange,
   matchesConferenceDeadline,
   matchesEventFilter,
+  matchesIntentFilter,
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
@@ -126,7 +127,12 @@ export default function ConferencesPage() {
   const filters = useConferenceFilters(
     meQuery.data?.id, tenantId, "conferences",
   );
-  const { event: { selected: eventTypes }, type: { selected: types }, deadline: { selected: deadlines } } = filters;
+  const {
+    event: { selected: eventTypes },
+    type: { selected: types },
+    intent: { selected: intents },
+    deadline: { selected: deadlines },
+  } = filters;
   const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
     meQuery.data?.id,
     tenantId,
@@ -147,6 +153,7 @@ export default function ConferencesPage() {
     search,
     types,
     eventTypes,
+    intents,
     deadlines,
     sortColumn,
     sortDirection,
@@ -212,6 +219,7 @@ export default function ConferencesPage() {
     const filtered = (conferences ?? []).filter((conference) => {
       if (types.size > 0 && !types.has(conference.submissionType ?? "")) return false;
       if (!matchesEventFilter(conference.eventType, eventTypes)) return false;
+      if (!matchesIntentFilter(conference.intents, intents)) return false;
       if (!matchesConferenceDeadline(conference.daysRemaining, deadlines))
         return false;
       return (
@@ -248,18 +256,20 @@ export default function ConferencesPage() {
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conferences, search, types, eventTypes, deadlines, sortColumn, sortDirection]);
+  }, [conferences, search, types, eventTypes, intents, deadlines, sortColumn, sortDirection]);
 
   const hasActiveFilters =
     search !== "" ||
     types.size > 0 ||
     eventTypes.size > 0 ||
+    intents.size > 0 ||
     deadlines.size > 0;
 
   function clearFilters() {
     setSearch("");
     filters.type.onClear();
     filters.event.onClear();
+    filters.intent.onClear();
     filters.deadline.onClear();
   }
 
@@ -370,6 +380,7 @@ export default function ConferencesPage() {
         />
         <MultiSelectFilter {...filters.event} label="Event type" pluralLabel="events" triggerClassName="sm:min-w-48" />
         <MultiSelectFilter {...filters.type} label="Type" pluralLabel="types" triggerClassName="sm:min-w-40" />
+        <MultiSelectFilter {...filters.intent} label="Intent" pluralLabel="intents" triggerClassName="sm:min-w-40" />
         <MultiSelectFilter {...filters.deadline} label="Deadline" pluralLabel="deadlines" triggerClassName="sm:min-w-40" />
         <ColumnVisibilityMenu
           columns={CONFERENCE_COLUMNS}
