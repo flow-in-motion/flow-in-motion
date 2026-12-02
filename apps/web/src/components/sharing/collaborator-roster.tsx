@@ -12,6 +12,7 @@ import {
   type Membership,
   useMe,
 } from "@/api/hooks";
+import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -371,9 +372,11 @@ export function CollaboratorRoster({
   return (
     <div className="flex flex-col gap-4">
       {collaborators.length > 0 ? (
-        <Input
+        <SearchInput
           value={filterQuery}
           onChange={(event) => setFilterQuery(event.target.value)}
+          onClear={() => setFilterQuery("")}
+          clearLabel="Clear collaborator search"
           placeholder="Search by name, email, or affiliation…"
           aria-label="Search collaborators by name, email, or affiliation"
           className="sm:max-w-xs"

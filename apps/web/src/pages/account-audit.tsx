@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { Search, ShieldCheck } from "lucide-react";
 
+import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TableShell } from "@/components/shared/table-shell";
 import { PageHeading } from "@/components/typography/heading";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -100,13 +100,15 @@ export default function AccountAuditPage() {
         description="Review security, sign-in and access events for your account."
         actions={
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <SearchInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch("")}
+              clearLabel="Clear audit log search"
               placeholder="Search audit log…"
-              className="h-10 bg-card pl-9"
+              className="[&>input]:h-10 [&>input]:bg-card [&>input]:pl-9"
             />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           </div>
         }
       />
