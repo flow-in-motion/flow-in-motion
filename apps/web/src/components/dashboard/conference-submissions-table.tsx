@@ -36,7 +36,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -58,6 +57,7 @@ import {
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { PaginationControls } from "@/components/shared/pagination-controls";
+import { SearchInput } from "@/components/shared/search-input";
 import { SortableHeader } from "@/components/shared/sortable-header";
 import { ConferenceNotesPreview } from "@/components/dashboard/conference-notes-preview";
 import { EventCountdown } from "@/components/conferences/event-countdown";
@@ -410,9 +410,11 @@ export function ConferenceSubmissionsTable({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Input
+          <SearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch("")}
+            clearLabel="Clear conference search"
             placeholder="Search conference, project, or location…"
             className="sm:max-w-xs"
           />

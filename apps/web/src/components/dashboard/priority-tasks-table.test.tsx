@@ -544,6 +544,40 @@ describe("PriorityTasksTable", () => {
     ]);
   });
 
+  it("clears the task search and restores rows within the selected priorities", async () => {
+    render(
+      <MemoryRouter>
+        <PriorityTasksTable />
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Filter by priorities" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Critical" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "High" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    const search = screen.getByPlaceholderText("Search tasks, papers or review deadlines…");
+    expect(screen.getByText("2 of 4 to do")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear task search" })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Middle" } });
+    expect(screen.getByRole("link", { name: "Middle task" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Zulu task" })).not.toBeInTheDocument();
+    const clearSearch = screen.getByRole("button", { name: "Clear task search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear task search" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filter by priorities: Critical, High" })).toBeVisible();
+    expect(screen.getByText("2 of 4 to do")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Middle task" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Zulu task" })).toBeVisible();
+  });
+
   it("restores descending task sorting after leaving and returning", () => {
     const first = render(
       <MemoryRouter>

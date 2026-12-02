@@ -297,6 +297,63 @@ describe("PipelineOverviewTable popup", () => {
     ).toHaveLength(5);
   });
 
+  it("shares the cleared pipeline search between both views while keeping the status filter", async () => {
+    const paper = {
+      shortTitle: null,
+      status: "Active",
+      pipelineStage: "Drafting & Writing",
+      createdAt: "2026-09-01T00:00:00.000Z",
+    };
+    fixtures.papers = [
+      { ...paper, id: "paper-alpha", title: "Alpha paper" },
+      { ...paper, id: "paper-beta", title: "Beta paper" },
+      { ...paper, id: "paper-gamma", title: "Gamma paper", status: "Stalled" },
+    ];
+    render(
+      <MemoryRouter>
+        <PipelineOverviewTable />
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Filter by statuses" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    const search = screen.getByPlaceholderText("Search paper…");
+    expect(screen.getByRole("link", { name: "Beta paper" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear pipeline search" })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Alpha" } });
+    expect(screen.getByRole("button", { name: "Clear pipeline search" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Beta paper" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Enlarge pipeline" }));
+    const dialog = screen.getByRole("dialog");
+    const popup = within(dialog);
+    const popupSearch = popup.getByPlaceholderText("Search paper…");
+    expect(popupSearch).toHaveValue("Alpha");
+    expect(popup.getByRole("link", { name: "Alpha paper" })).toBeVisible();
+    expect(popup.queryByRole("link", { name: "Beta paper" })).not.toBeInTheDocument();
+
+    const clearSearch = popup.getByRole("button", { name: "Clear pipeline search" });
+    clearSearch.focus();
+    expect(clearSearch).toHaveFocus();
+    fireEvent.click(clearSearch);
+    expect(popupSearch).toHaveValue("");
+    expect(popupSearch).toHaveFocus();
+    expect(popup.queryByRole("button", { name: "Clear pipeline search" })).not.toBeInTheDocument();
+    expect(popup.getByRole("button", { name: "Filter by statuses: Active" })).toBeVisible();
+    expect(popup.getByRole("link", { name: "Alpha paper" })).toBeVisible();
+    expect(popup.getByRole("link", { name: "Beta paper" })).toBeVisible();
+    expect(popup.queryByRole("link", { name: "Gamma paper" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(popupSearch, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("link", { name: "Beta paper" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Gamma paper" })).not.toBeInTheDocument();
+  });
+
   it("preserves every stage, the Columns control, and the Progress percentage column", async () => {
     render(
       <MemoryRouter>
