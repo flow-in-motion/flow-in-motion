@@ -24,18 +24,19 @@ import { paperCurrentlyWithLabel } from "@/lib/paper-currently-with";
 import { buildPaperProgressByStage } from "@/lib/paper-progress";
 import { PAPER_STATUSES } from "@/lib/paper-status";
 import { paperDisplayTitle } from "@/lib/paper-title";
+import { getSortHint } from "@/lib/sort-hints";
 import { priorityPillClass } from "@/lib/tones";
 
 const COLUMNS = [
-  ["paper", "Paper"],
-  ["status", "Status"],
-  ["priority", "Priority"],
-  ["progress", "Progress"],
-  ["stage", "Stage"],
-  ["submittedTo", "Submitted to"],
-  ["logged", "Logged"],
-  ["due", "Next Action Date"],
-  ["with", "Currently With"],
+  ["paper", "Paper", "text"],
+  ["status", "Status", "order"],
+  ["priority", "Priority", "priorityLowFirst"],
+  ["progress", "Progress", "number"],
+  ["stage", "Stage", "text"],
+  ["submittedTo", "Submitted to", "text"],
+  ["logged", "Logged", "number"],
+  ["due", "Next Action Date", "due"],
+  ["with", "Currently With", "text"],
 ] as const;
 type SortColumn = (typeof COLUMNS)[number][0];
 const PRIORITIES = ["Low", "Medium", "High", "Critical"];
@@ -176,7 +177,7 @@ export function ProjectPapersPanel({
             <Table aria-label="Project papers">
               <TableHeader>
                 <TableRow>
-                  {COLUMNS.map(([column, label]) => (
+                  {COLUMNS.map(([column, label, hintKind]) => (
                     <TableHead
                       key={column}
                       aria-sort={
@@ -193,6 +194,7 @@ export function ProjectPapersPanel({
                         sortColumn={sortColumn}
                         sortDirection={sortDirection}
                         onSort={handleSort}
+                        hint={getSortHint(hintKind, sortDirection)}
                       />
                     </TableHead>
                   ))}

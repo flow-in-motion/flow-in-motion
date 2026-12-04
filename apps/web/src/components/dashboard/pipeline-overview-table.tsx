@@ -29,6 +29,7 @@ import {
 } from "@/components/dashboard/pipeline-bar";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
 import { SearchInput } from "@/components/shared/search-input";
+import { SORT_HINT_CLASS } from "@/components/shared/sortable-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +64,7 @@ import {
 } from "@/components/ui/table";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { buildPaperProgressByStage } from "@/lib/paper-progress";
+import { getSortHint, type SortHintKind } from "@/lib/sort-hints";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { CurrentlyWithFilter } from "@/components/modules/currently-with-filter";
 import { PaperTimerButton } from "@/components/time-tracking/paper-timer-button";
@@ -74,11 +76,11 @@ const PIPELINE_COLUMNS = [
   { id: "completion", label: "Progress" },
 ] as const;
 
-const PAPER_SORT_OPTIONS: readonly { value: ModuleSortField; label: string }[] =
+const PAPER_SORT_OPTIONS: readonly { value: ModuleSortField; label: string; hintKind: SortHintKind }[] =
   [
-    { value: "dateAdded", label: "Date added" },
-    { value: "alphabetical", label: "Alphabetical" },
-    { value: "progress", label: "Progress" },
+    { value: "dateAdded", label: "Date added", hintKind: "created" },
+    { value: "alphabetical", label: "Alphabetical", hintKind: "text" },
+    { value: "progress", label: "Progress", hintKind: "number" },
   ];
 
 const PAPER_STATUS_FILTERS = [
@@ -305,6 +307,7 @@ const selectedCurrentlyWithInvitationIds = new Set(
 
   // Both views reuse these filters and the already-loaded data.
   function renderFilterControls(showExpand = false) {
+    const hintKind = PAPER_SORT_OPTIONS.find((option) => option.value === sortBy)?.hintKind ?? "created";
     return (
       <>
         <SearchInput
@@ -373,22 +376,25 @@ const selectedCurrentlyWithInvitationIds = new Set(
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setSortDirection((current) => (current === "asc" ? "desc" : "asc"))
-          }
-          aria-label={`Reverse sort order (currently ${sortDirection === "asc" ? "ascending" : "descending"})`}
-          title="Reverse sort order"
-        >
-          {sortDirection === "asc" ? (
-            <ArrowUp className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <ArrowDown className="h-4 w-4" aria-hidden="true" />
-          )}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setSortDirection((current) => (current === "asc" ? "desc" : "asc"))
+            }
+            aria-label={`Reverse sort order (currently ${sortDirection === "asc" ? "ascending" : "descending"})`}
+            title="Reverse sort order"
+          >
+            {sortDirection === "asc" ? (
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+            )}
+          </Button>
+          <span className={SORT_HINT_CLASS}>{getSortHint(hintKind, sortDirection)}</span>
+        </div>
         {showExpand ? (
           <DialogTrigger asChild>
             <Button

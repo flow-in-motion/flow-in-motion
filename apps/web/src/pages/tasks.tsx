@@ -51,11 +51,12 @@ import { PaginationControls } from "@/components/shared/pagination-controls";
 import { priorityPillClass, statusPillClass } from "@/lib/tones";
 import { LoggedTime } from "@/components/time-tracking/logged-time";
 import { formatEstimate } from "@/lib/time-format";
+import { getSortHint } from "@/lib/sort-hints";
 import { TaskTimerButton } from "@/components/time-tracking/task-timer-button";
 
 const STATUS_OPTIONS = ["To do", "Underway", "Waiting", "Complete"] as const;
 const ACTIVE_STATUS_OPTIONS = ["To do", "Underway", "Waiting"] as const;
-const PRIORITY_OPTIONS = ["Low", "Medium", "High", "Critical"] as const;
+const PRIORITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const;
 
 type SortColumn =
   | "task"
@@ -70,15 +71,15 @@ type SortColumn =
 type SortDirection = "asc" | "desc";
 
 const TASK_COLUMNS = [
-  { id: "task", label: "Task and To Do", width: "minmax(240px,1.5fr)" },
-  { id: "description", label: "Description", width: "minmax(260px,2fr)" },
-  { id: "project", label: "Linked to", width: "170px" },
-  { id: "status", label: "Status", width: "110px" },
-  { id: "priority", label: "Priority", width: "110px" },
-  { id: "due", label: "Due", width: "110px" },
-  { id: "est", label: "Est.", width: "80px" },
-  { id: "logged", label: "Logged", width: "90px" },
-  { id: "created", label: "Created", width: "150px" },
+  { id: "task", label: "Task and To Do", width: "minmax(240px,1.5fr)", hintKind: "text" },
+  { id: "description", label: "Description", width: "minmax(260px,2fr)", hintKind: "text" },
+  { id: "project", label: "Linked to", width: "170px", hintKind: "text" },
+  { id: "status", label: "Status", width: "110px", hintKind: "order" },
+  { id: "priority", label: "Priority", width: "110px", hintKind: "priorityLowFirst" },
+  { id: "due", label: "Due", width: "110px", hintKind: "due" },
+  { id: "est", label: "Est.", width: "80px", hintKind: "number" },
+  { id: "logged", label: "Logged", width: "90px", hintKind: "number" },
+  { id: "created", label: "Created", width: "150px", hintKind: "created" },
 ] as const;
 
 const STATUS_ORDER: Record<string, number> = {
@@ -527,6 +528,7 @@ const [selectedPriorities, setSelectedPriorities] =
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, sortDirection)}
               />
             ))}
           </div>

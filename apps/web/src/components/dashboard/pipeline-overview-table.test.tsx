@@ -179,6 +179,33 @@ describe("PipelineOverviewTable popup", () => {
     expect(paperNames()).toEqual(["Alpha", "Beta", "Charlie"]);
   });
 
+  it("shows the selected sort direction in both pipeline views", async () => {
+    render(
+      <MemoryRouter>
+        <PipelineOverviewTable />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Newest first")).toBeVisible();
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort papers by" }));
+    fireEvent.click(screen.getByRole("option", { name: "Progress" }));
+    expect(screen.getByText("High–low")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Reverse sort order (currently descending)" }));
+    expect(screen.getByText("Low–high")).toBeVisible();
+    expect(screen.queryByText("High–low")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Enlarge pipeline" }));
+    const popup = within(screen.getByRole("dialog"));
+    expect(popup.getByText("Low–high")).toBeVisible();
+    fireEvent.click(popup.getByRole("button", { name: "Reverse sort order (currently ascending)" }));
+    expect(popup.getByText("High–low")).toBeVisible();
+    expect(popup.queryByText("Low–high")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(popup.getByRole("button", { name: "Reverse sort order (currently descending)" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("High–low")).toBeVisible();
+  });
+
   it("filters by multiple stages and statuses in both pipeline views", async () => {
     fixtures.papers = [
       {

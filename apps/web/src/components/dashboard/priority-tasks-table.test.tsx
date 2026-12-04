@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -334,18 +334,17 @@ describe("PriorityTasksTable", () => {
         </MemoryRouter>,
       );
 
+      const dueFilter = () => screen.getByRole("combobox", { name: "Filter by due date" });
       const choose = (label: string) => {
-        fireEvent.click(
-          screen.getByRole("combobox", {
-            name: "Filter items by due date",
-          }),
-        );
+        fireEvent.click(dueFilter());
         fireEvent.click(screen.getByRole("option", { name: label }));
       };
 
+      expect(dueFilter()).toHaveTextContent(/^All open items$/);
       expect(screen.getByText("9 to do")).toBeInTheDocument();
 
       choose("Next 7 days");
+      expect(dueFilter()).toHaveTextContent(/^Due: Next 7 days$/);
       expect(screen.getByText("2 of 9 to do")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "day-6" })).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "day-7" })).not.toBeInTheDocument();
@@ -357,12 +356,16 @@ describe("PriorityTasksTable", () => {
       expect(screen.getByText("6 of 9 to do")).toBeInTheDocument();
 
       choose("Overdue");
+      expect(dueFilter()).toHaveTextContent(/^Due: Overdue$/);
+      expect(screen.getByText("1 of 9 to do")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "overdue" })).toBeInTheDocument();
 
       choose("No due date");
+      expect(dueFilter()).toHaveTextContent(/^Due: No due date$/);
       expect(screen.getByRole("link", { name: "undated" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(dueFilter()).toHaveTextContent(/^All open items$/);
       expect(screen.getByText("9 to do")).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "completed" })).not.toBeInTheDocument();
     } finally {
@@ -427,6 +430,21 @@ describe("PriorityTasksTable", () => {
     } finally {
       fixtures.tasks = originalTasks;
     }
+  });
+
+  it("describes Priority sorting with Critical first in ascending order", () => {
+    render(
+      <MemoryRouter>
+        <PriorityTasksTable />
+      </MemoryRouter>,
+    );
+
+    const sort = screen.getByRole("button", { name: "Sort by Priority" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Critical first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Low first")).toBeVisible();
+    expect(screen.queryByText("Critical first")).not.toBeInTheDocument();
   });
 
   it("sorts Task, Project, Due, and Priority and reverses the active column", () => {
@@ -616,11 +634,12 @@ describe("PriorityTasksTable", () => {
       </MemoryRouter>,
     );
 
-    const headers = screen
+    const sortLabels = screen
       .getAllByRole("columnheader")
-      .map((header) => header.textContent);
-    expect(headers.indexOf("Est. hours")).toBe(headers.indexOf("Logged") - 1);
-    expect(headers.indexOf("Logged")).toBe(headers.indexOf("Due") - 1);
+      .map((header) => within(header).getByRole("button", { name: /^Sort by / }).getAttribute("aria-label"));
+    const loggedIndex = sortLabels.indexOf("Sort by Logged");
+    expect(sortLabels[loggedIndex - 1]).toBe("Sort by Est. hours");
+    expect(sortLabels[loggedIndex + 1]).toBe("Sort by Due");
     expect(screen.getByText("1h 30m")).toBeInTheDocument();
 
     const taskNames = () =>

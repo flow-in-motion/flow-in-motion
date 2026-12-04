@@ -646,6 +646,9 @@ describe("TasksPage", () => {
 
     openFilter("priorities");
 
+    expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent))
+      .toEqual(["All priorities", "Critical", "High", "Medium", "Low"]);
+
     fireEvent.click(
       await screen.findByRole("menuitemcheckbox", { name: "High" }),
     );
@@ -662,7 +665,7 @@ describe("TasksPage", () => {
 
     expect(hookMocks.filters).toHaveBeenLastCalledWith({
       statuses: ["To do", "Underway"],
-      priorities: ["High", "Critical"],
+      priorities: ["Critical", "High"],
     });
 
     closeFilter("Critical");
@@ -752,7 +755,7 @@ describe("TasksPage", () => {
     await waitFor(() =>
       expect(hookMocks.filters).toHaveBeenLastCalledWith({
         statuses: ["To do", "Waiting"],
-        priorities: ["High", "Critical"],
+        priorities: ["Critical", "High"],
       }),
     );
 
@@ -761,7 +764,7 @@ describe("TasksPage", () => {
     ).toHaveTextContent("Status: To do, Waiting");
     expect(
       screen.getByRole("button", { name: /^Filter by priorities/ }),
-    ).toHaveTextContent("Priority: High, Critical");
+    ).toHaveTextContent("Priority: Critical, High");
   });
   it("preserves server matches when the linked paper is outside the loaded paper page", async () => {
     store.setTasks(
@@ -846,6 +849,17 @@ describe("TasksPage", () => {
 
     expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
+  it("describes Priority sorting with Low first in ascending order", () => {
+    renderTasks();
+
+    const sort = screen.getByRole("button", { name: "Sort by Priority" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Low first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Critical first")).toBeVisible();
+    expect(screen.queryByText("Low first")).not.toBeInTheDocument();
+  });
+
   it("shows the due date in the table and new-task form", () => {
     render(
       <MemoryRouter>

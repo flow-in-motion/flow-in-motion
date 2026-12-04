@@ -525,6 +525,17 @@ describe("ProjectsPage", () => {
     expect(within(projectRow).getByText("2")).toBeInTheDocument();
   });
 
+  it("describes sorting the Papers column by count", () => {
+    renderPage();
+
+    const sort = screen.getByRole("button", { name: "Sort by Papers" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Fewest first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Most first")).toBeVisible();
+    expect(screen.queryByText("Fewest first")).not.toBeInTheDocument();
+  });
+
   it("sorts by column, toggling direction on repeated clicks", () => {
     fixtures.projects = [
       {

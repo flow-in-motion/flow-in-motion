@@ -27,19 +27,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { paperDisplayTitle } from "@/lib/paper-title";
+import { getSortHint } from "@/lib/sort-hints";
 
 const FUNDING_COLUMNS = [
-  { id: "fundingBody", label: "Funding Body", width: "minmax(220px,1.5fr)" },
-  { id: "scheme", label: "Scheme", width: "minmax(180px,1.2fr)" },
-  { id: "partners", label: "Partners", width: "minmax(180px,1.2fr)" },
-  { id: "amount", label: "Amount", width: "130px" },
-  { id: "deadline", label: "Deadline", width: "140px" },
-  { id: "followUpDate", label: "Follow-up", width: "140px" },
-  { id: "status", label: "Status", width: "130px" },
+  { id: "fundingBody", label: "Funding Body", width: "minmax(220px,1.5fr)", hintKind: "text" },
+  { id: "scheme", label: "Scheme", width: "minmax(180px,1.2fr)", hintKind: "text" },
+  { id: "partners", label: "Partners", width: "minmax(180px,1.2fr)", hintKind: "text" },
+  { id: "amount", label: "Amount", width: "130px", hintKind: "number" },
+  { id: "deadline", label: "Deadline", width: "140px", hintKind: "due" },
+  { id: "followUpDate", label: "Follow-up", width: "140px", hintKind: "due" },
+  { id: "status", label: "Status", width: "130px", hintKind: "text" },
   {
     id: "links",
     label: "Linked Projects/Papers",
     width: "minmax(220px,1.4fr)",
+    hintKind: "count",
   },
 ] as const;
 
@@ -291,6 +293,7 @@ export default function FundingPage() {
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, sortDirection)}
               />
             ))}
           </div>

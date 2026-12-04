@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  Pencil,
-  Presentation,
-  Trash2,
-} from "lucide-react";
+import { Pencil, Presentation, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { useConferenceFilters } from "@/hooks/use-conference-filters";
@@ -31,6 +24,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { SearchInput } from "@/components/shared/search-input";
+import { SortableHeader } from "@/components/shared/sortable-header";
 import { PageHeading } from "@/components/typography/heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,62 +41,27 @@ import {
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
+import { getSortHint } from "@/lib/sort-hints";
 import { ConferenceNotesPreview } from "@/components/dashboard/conference-notes-preview";
 import { EventCountdown } from "@/components/conferences/event-countdown";
 
 const CONFERENCE_COLUMNS = [
-  { id: "conference", label: "Conference", width: "minmax(260px,2fr)" },
-  { id: "eventType", label: "Event", width: "150px" },
-  { id: "submissionDue", label: "Submission Due", width: "150px" },
-  { id: "conferenceDates", label: "Event Dates", width: "180px" },
-  { id: "type", label: "Type", width: "120px" },
-  { id: "intent", label: "Intent", width: "150px" },
+  { id: "conference", label: "Conference", width: "minmax(260px,2fr)", hintKind: "text" },
+  { id: "eventType", label: "Event", width: "150px", hintKind: "text" },
+  { id: "submissionDue", label: "Submission Due", width: "150px", hintKind: "due" },
+  { id: "conferenceDates", label: "Event Dates", width: "180px", hintKind: "due" },
+  { id: "type", label: "Type", width: "120px", hintKind: "text" },
+  { id: "intent", label: "Intent", width: "150px", hintKind: "text" },
   {
     id: "linkedProjects",
     label: "Linked Projects/Papers",
     width: "minmax(200px,1.3fr)",
+    hintKind: "count",
   },
 ] as const;
 
 type SortColumn = (typeof CONFERENCE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
-
-interface SortableHeaderProps {
-  label: string;
-  column: SortColumn;
-  sortColumn: SortColumn;
-  sortDirection: SortDirection;
-  onSort: (column: SortColumn) => void;
-}
-
-function SortableHeader({
-  label,
-  column,
-  sortColumn,
-  sortDirection,
-  onSort,
-}: SortableHeaderProps) {
-  const active = column === sortColumn;
-  const Icon = active
-    ? sortDirection === "asc"
-      ? ArrowUp
-      : ArrowDown
-    : ArrowUpDown;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(column)}
-      aria-label={`Sort by ${label}`}
-      className={cn(
-        "flex items-center gap-1 text-left transition-colors",
-        active ? "text-foreground" : "hover:text-foreground",
-      )}
-    >
-      {label}
-      <Icon className={cn("h-3 w-3", active ? "text-primary" : "opacity-30")} />
-    </button>
-  );
-}
 
 export default function ConferencesPage() {
   const workspace = useCurrentWorkspace();
@@ -414,6 +373,7 @@ export default function ConferencesPage() {
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, sortDirection)}
               />
             ))}
           </div>

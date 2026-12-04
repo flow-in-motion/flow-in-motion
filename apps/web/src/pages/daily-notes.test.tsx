@@ -302,6 +302,17 @@ describe("DailyNotesPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("describes Follow-up sorting by date", () => {
+    renderPage();
+
+    const sort = screen.getByRole("button", { name: "Sort by Follow-up" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Soonest first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Latest first")).toBeVisible();
+    expect(screen.queryByText("Soonest first")).not.toBeInTheDocument();
+  });
+
   it("shows note content in its own column, without needing to expand", () => {
     renderPage();
 
