@@ -334,18 +334,17 @@ describe("PriorityTasksTable", () => {
         </MemoryRouter>,
       );
 
+      const dueFilter = () => screen.getByRole("combobox", { name: "Filter by due date" });
       const choose = (label: string) => {
-        fireEvent.click(
-          screen.getByRole("combobox", {
-            name: "Filter items by due date",
-          }),
-        );
+        fireEvent.click(dueFilter());
         fireEvent.click(screen.getByRole("option", { name: label }));
       };
 
+      expect(dueFilter()).toHaveTextContent(/^All open items$/);
       expect(screen.getByText("9 to do")).toBeInTheDocument();
 
       choose("Next 7 days");
+      expect(dueFilter()).toHaveTextContent(/^Due: Next 7 days$/);
       expect(screen.getByText("2 of 9 to do")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "day-6" })).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "day-7" })).not.toBeInTheDocument();
@@ -357,12 +356,16 @@ describe("PriorityTasksTable", () => {
       expect(screen.getByText("6 of 9 to do")).toBeInTheDocument();
 
       choose("Overdue");
+      expect(dueFilter()).toHaveTextContent(/^Due: Overdue$/);
+      expect(screen.getByText("1 of 9 to do")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "overdue" })).toBeInTheDocument();
 
       choose("No due date");
+      expect(dueFilter()).toHaveTextContent(/^Due: No due date$/);
       expect(screen.getByRole("link", { name: "undated" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(dueFilter()).toHaveTextContent(/^All open items$/);
       expect(screen.getByText("9 to do")).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "completed" })).not.toBeInTheDocument();
     } finally {

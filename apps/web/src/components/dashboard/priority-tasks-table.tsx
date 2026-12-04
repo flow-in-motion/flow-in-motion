@@ -136,6 +136,7 @@ export function PriorityTasksTable() {
     "dashboard-tasks:due-horizon",
     "all",
   );
+  const dueHorizonLabel = DUE_HORIZON_OPTIONS.find((option) => option.value === dueHorizon)?.label;
 
   const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
     me.data?.id,
@@ -410,9 +411,11 @@ function clearFilters() {
           >
             <SelectTrigger
               className="sm:w-44"
-              aria-label="Filter items by due date"
+              aria-label="Filter by due date"
             >
-              <SelectValue />
+              <SelectValue>
+                {dueHorizonLabel && dueHorizon !== "all" ? `Due: ${dueHorizonLabel}` : dueHorizonLabel}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {DUE_HORIZON_OPTIONS.map((option) => (
