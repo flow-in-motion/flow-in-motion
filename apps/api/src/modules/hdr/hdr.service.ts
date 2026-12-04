@@ -65,6 +65,7 @@ export class HdrService {
         name,
         type: dto.type ?? 'PhD',
         category: dto.category ?? 'Current',
+        studentClassification: dto.studentClassification ?? null,
         email: dto.email?.trim() || null,
         researchTopic: dto.researchTopic?.trim() || null,
         supervisionType: dto.supervisionType ?? null,
@@ -127,6 +128,7 @@ export class HdrService {
             ? undefined
             : dto.conferences?.trim() || null,
         category: dto.category,
+        studentClassification: dto.studentClassification,
         email: dto.email === undefined ? undefined : dto.email?.trim() || null,
         researchTopic:
           dto.researchTopic === undefined

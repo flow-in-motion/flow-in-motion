@@ -30,12 +30,9 @@ describe("NavTree", () => {
     );
 
     expect(screen.queryByRole("link", { name: /Account Audit/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Export$/ })).toHaveAttribute(
-      "href",
-      "/export",
-    );
+    expect(screen.queryByRole("link", { name: /^Export$/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Future features" }));
-    expect(screen.getAllByRole("link", { name: /^Export$/ })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /^Export$/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Account Audit/ })).toHaveAttribute(
       "href",
       "/settings/account-audit",

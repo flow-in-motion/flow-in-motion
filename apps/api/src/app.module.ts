@@ -35,6 +35,8 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { RequestContextInterceptor } from './db/request-context.interceptor';
 import { DataExportModule } from './modules/data-export/data-export.module';
 import { HdrModule } from './modules/hdr/hdr.module';
+import { ReportModule } from './modules/progress-report/report.module';
+import { RecordsModule } from './modules/professional-records/records.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
 import { WorkTimeModule } from './modules/work-time/work-time.module';
 @Module({
@@ -115,6 +117,8 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
     DataExportModule,
     HdrModule,
     ReviewsModule,
+    RecordsModule,
+    ReportModule,
     WorkTimeModule,
   ],
   controllers: [AppController],

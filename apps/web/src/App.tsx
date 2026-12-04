@@ -44,6 +44,7 @@ const InvitationPage = lazy(() => import("@/pages/invitation"));
 const TermsPage = lazy(() => import("@/pages/terms"));
 const PrivacyPage = lazy(() => import("@/pages/privacy"));
 const UsagePage = lazy(() => import("@/pages/usage"));
+const ProfessionalRegisterPage = lazy(() => import("@/pages/professional-register"));
 const ExportPage = lazy(() => import("@/pages/export"));
 
 function routePage(page: ReactNode) {
@@ -109,6 +110,8 @@ export default function App() {
               <Route path="daily-notes/:noteId" element={routePage(<DailyNoteDetailPage />)} />
               <Route path="pipeline" element={routePage(<PipelinePage />)} />
               <Route path="settings" element={routePage(<SettingsPage />)} />
+              <Route path="service" element={routePage(<ProfessionalRegisterPage kind="service" />)} />
+              <Route path="ethics" element={routePage(<ProfessionalRegisterPage kind="ethics" />)} />
               <Route path="export" element={routePage(<ExportPage />)} />
               <Route
                 path="future/export"

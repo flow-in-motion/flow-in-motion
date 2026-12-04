@@ -612,4 +612,17 @@ describe("CollaboratorRoster", () => {
       screen.queryByRole("button", { name: /Remove/ }),
     ).not.toBeInTheDocument();
   });
+  it.each(["button", "enter"])("adds collaborators inside a paper editor without submitting the paper: %s", async action => {
+    const savePaper=vi.fn(event=>event.preventDefault());
+    const view=render(<form onSubmit={savePaper}><CollaboratorRoster embedded target="module" tenantId="tenant-1" entityId="paper-1" entityTitle="Paper" members={[]} collaborators={[]} onRemoveCollaborator={vi.fn()} canManage /></form>);
+    expect(view.container.querySelectorAll("form")).toHaveLength(1);
+    const name=screen.getByLabelText("Collaborator name");
+    fireEvent.change(name,{target:{value:"Sample collaborator"}});
+    if(action==="button") fireEvent.click(screen.getByRole("button",{name:"Add collaborator"}));
+    else fireEvent.keyDown(name,{key:"Enter"});
+    await waitFor(()=>expect(createDraftMutate).toHaveBeenCalled());
+    expect(savePaper).not.toHaveBeenCalled();
+    expect(sendInvitationMutate).not.toHaveBeenCalled();
+  });
+
 });

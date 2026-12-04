@@ -413,6 +413,7 @@ describe("ModuleDetailPage", () => {
     fixtures.notes.forEach((note) => {
       note.modulePinned = false;
     });
+    fixtures.module.title = "Literature synthesis";
     fixtures.module.dueDate = "2026-09-15";
     fixtures.module.workingDate = null;
     fixtures.module.plannedHours = null;
@@ -903,6 +904,27 @@ describe("ModuleDetailPage", () => {
     );
   });
 
+
+  it("groups Edit Paper into six collapsible sections without losing hidden field values", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name:"Edit Paper" }));
+    const form = document.getElementById("edit-module-details-form")!;
+    const sections = Array.from(form.querySelectorAll("details"));
+    expect(sections).toHaveLength(6);
+    expect(sections.map(section=>section.querySelector("h3")?.textContent)).toEqual(["Paper details","Status and planning","Publication targets","Collaborators","Links and files","Connect to existing work"]);
+    expect(sections.slice(0,2).every(section=>section.open)).toBe(true);
+    expect(sections.slice(2).every(section=>!section.open)).toBe(true);
+    const files=sections[4]!;
+    fireEvent.click(files.querySelector("summary")!);
+    fireEvent.change(screen.getByLabelText("Manuscript URL (optional)"),{target:{value:"https://example.org/paper"}});
+    fireEvent.click(files.querySelector("summary")!);
+    fireEvent.change(screen.getByLabelText("Formal title"),{target:{value:"Updated title"}});
+    expect(files).not.toHaveAttribute("open");
+    expect(screen.getByLabelText("Manuscript URL (optional)")).toHaveValue("https://example.org/paper");
+    expect(form.querySelector("form")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Save Changes"}));
+    await waitFor(()=>expect(fixtures.updateModule).toHaveBeenCalledWith(expect.objectContaining({input:expect.objectContaining({manuscriptUrl:"https://example.org/paper",title:"Updated title"})})));
+  });
   it("also offers collaborator management inside Edit Paper", () => {
     renderPage();
 

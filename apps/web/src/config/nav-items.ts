@@ -1,6 +1,7 @@
 import type { LucideIcon} from "lucide-react";
 import {
   BarChart3,
+  BriefcaseBusiness,
   BookOpen,
   Calendar,
   ClipboardCheck,
@@ -18,10 +19,8 @@ import {
   NotebookPen,
   Presentation,
   ShieldCheck,
-  Trash2,
   Users,
   Workflow,
-  Download,
 } from "lucide-react";
 
 export interface NavLeaf {
@@ -60,6 +59,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { label: "Calendar", to: "/calendar", icon: Calendar },
       { label: "Conferences/Events", to: "/conferences", icon: Presentation },
+      { label: "Ethics management", to: "/ethics", icon: ShieldCheck },
       { label: "Funding", to: "/funding", icon: DollarSign },
       {
         label: "HDR students",
@@ -73,14 +73,7 @@ export const navGroups: NavGroup[] = [
         to: "/future/reviews-hdr-examinations",
         icon: ClipboardCheck,
       },
-    ],
-  },
-  {
-    label: "Account",
-    items: [
-      { label: "Usage", to: "/usage", icon: BarChart3 },
-      { label: "Export", to: "/export", icon: Download},
-      { label: "Trash", to: "/projects/archive", icon: Trash2 },
+      { label: "Service", to: "/service", icon: BriefcaseBusiness },
     ],
   },
   {

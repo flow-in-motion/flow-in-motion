@@ -1,5 +1,6 @@
+import { PaperFormSection } from "@/components/modules/paper-form-section";
 import { formatEstimate } from "@/lib/time-format";
-import { PaperReferenceFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
+import { PaperFileFields, PaperPlanningFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { paperReferenceInput, journalPublisherFor, safePaperUrl, type PaperReferenceForm } from "@/lib/paper-references";
 import {
   lazy,
@@ -1489,276 +1490,362 @@ async function saveHeaderField(input: HeaderUpdateInput) {
               id="edit-module-details-form"
               onSubmit={(event) => void handleSave(event)}
             >
-              <div className="grid gap-5 sm:grid-cols-2">
-                <FormField
-                  label="Short title"
-                  htmlFor="edit-module-short-title"
+              <div className="grid gap-6">
+                <PaperFormSection
+                  number={1}
+                  title="Paper details"
+                  collapsible
+                  initiallyOpen
                 >
-                  <Input
-                    id="edit-module-short-title"
-                    value={form.shortTitle}
-                    onChange={(event) =>
-                      setForm({ ...form, shortTitle: event.target.value })
-                    }
-                    placeholder="The working name you'll refer to this paper by"
-                    required
-                    autoFocus
-                  />
-                </FormField>
-                <FormField label="Formal title" htmlFor="edit-module-title">
-                  <Input
-                    id="edit-module-title"
-                    value={form.title}
-                    onChange={(event) =>
-                      setForm({ ...form, title: event.target.value })
-                    }
-                    placeholder="Add once the paper has a formal title"
-                  />
-                </FormField>
-                <FormField
-                  label="Description"
-                  htmlFor="edit-module-description"
-                  className="sm:col-span-2"
+                  <FormField
+                    label="Short title"
+                    htmlFor="edit-module-short-title"
+                  >
+                    <Input
+                      id="edit-module-short-title"
+                      value={form.shortTitle}
+                      onChange={(event) =>
+                        setForm({ ...form, shortTitle: event.target.value })
+                      }
+                      placeholder="The working name you'll refer to this paper by"
+                      required
+                      autoFocus
+                    />
+                  </FormField>
+                  <FormField label="Formal title" htmlFor="edit-module-title">
+                    <Input
+                      id="edit-module-title"
+                      value={form.title}
+                      onChange={(event) =>
+                        setForm({ ...form, title: event.target.value })
+                      }
+                      placeholder="Add once the paper has a formal title"
+                    />
+                  </FormField>
+                  <FormField
+                    label="Description"
+                    htmlFor="edit-module-description"
+                  >
+                    <Textarea
+                      id="edit-module-description"
+                      value={form.description}
+                      onChange={(event) =>
+                        setForm({ ...form, description: event.target.value })
+                      }
+                      rows={3}
+                    />
+                  </FormField>
+                  <FormField label="Abstract" htmlFor="edit-module-abstract">
+                    <Textarea
+                      id="edit-module-abstract"
+                      value={form.abstract}
+                      onChange={(event) =>
+                        setForm({ ...form, abstract: event.target.value })
+                      }
+                      placeholder="Add the paper's academic abstract"
+                      rows={3}
+                    />
+                  </FormField>
+                </PaperFormSection>
+                <PaperFormSection
+                  number={2}
+                  title="Status and planning"
+                  collapsible
+                  initiallyOpen
                 >
-                  <Textarea
-                    id="edit-module-description"
-                    value={form.description}
-                    onChange={(event) =>
-                      setForm({ ...form, description: event.target.value })
-                    }
-                    rows={3}
-                  />
-                </FormField>
-                <FormField
-                  label="Linked project"
-                  htmlFor="edit-module-project"
-                  className="sm:col-span-2"
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <FormField
+                      label="Pipeline stage"
+                      htmlFor="edit-module-stage"
+                    >
+                      <Select
+                        value={form.pipelineStage}
+                        onValueChange={(value) => {
+                          if (
+                            sameTenant &&
+                            !pendingSubmission &&
+                            enteredSubmittedUnderReview(
+                              module.pipelineStage,
+                              value,
+                            )
+                          ) {
+                            // Ask for the submission first; the stage only
+                            // changes once it's filled in.
+                            setIsStageSubmissionOpen(true);
+                            return;
+                          }
+                          if (value !== SUBMITTED_UNDER_REVIEW_STAGE) {
+                            setPendingSubmission(null);
+                          }
+                          setForm({ ...form, pipelineStage: value });
+                        }}
+                      >
+                        <SelectTrigger id="edit-module-stage">
+                          <SelectValue placeholder="Select a stage" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(stagesQuery.data ?? [])
+                            .filter((stage) => !stage.hidden)
+                            .map((stage: { id: string; value: string }) => (
+                              <SelectItem key={stage.id} value={stage.value}>
+                                {stage.value}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <FormField label="Status" htmlFor="edit-module-status">
+                      <Select
+                        value={form.status}
+                        onValueChange={(value) =>
+                          setForm({ ...form, status: value })
+                        }
+                      >
+                        <SelectTrigger id="edit-module-status">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PAPER_STATUSES.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {value}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <FormField
+                      label="Currently With"
+                      htmlFor="edit-module-currently-with"
+                    >
+                      <PaperCurrentlyWithSelect
+                        id="edit-module-currently-with"
+                        currentlyWithType={form.currentlyWithType}
+                        assignedToUserId={form.assignedToUserId || null}
+                        assignedToInvitationId={
+                          form.assignedToInvitationId || null
+                        }
+                        currentUserId={me.data?.id}
+                        collaborators={paperCollaborators}
+                        onChange={(
+                          currentlyWithType,
+                          assignedToUserId,
+                          assignedToInvitationId,
+                        ) =>
+                          setForm({
+                            ...form,
+                            currentlyWithType,
+                            assignedToUserId: assignedToUserId ?? "",
+                            assignedToInvitationId:
+                              assignedToInvitationId ?? "",
+                          })
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Priority" htmlFor="edit-module-priority">
+                      <Select
+                        value={form.priority}
+                        onValueChange={(value) =>
+                          setForm({ ...form, priority: value })
+                        }
+                      >
+                        <SelectTrigger id="edit-module-priority">
+                          <SelectValue placeholder="Select a priority" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PAPER_PRIORITIES.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {value}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <FormField
+                      label="Next Action Date"
+                      htmlFor="edit-module-due"
+                    >
+                      <DatePickerInput
+                        id="edit-module-due"
+                        label="Next Action Date"
+                        value={form.dueDate}
+                        onChange={(value) =>
+                          setForm({ ...form, dueDate: value })
+                        }
+                      />
+                    </FormField>
+                    <PaperPlanningFields
+                      id="edit-module"
+                      value={form}
+                      onChange={(patch) => setForm({ ...form, ...patch })}
+                    />
+                  </div>
+                </PaperFormSection>
+                <PaperFormSection
+                  number={3}
+                  title="Publication targets"
+                  collapsible
+                  optional
                 >
-                  <LinkExistingField
-                    id="edit-module-project"
-                    placeholder="Search projects by title"
-                    options={editProjectOptions}
-                    selected={
-                      form.projectId
-                        ? [
-                            editProjectOptions.find(
-                              (project) => project.id === form.projectId,
-                            ) ?? {
-                              id: form.projectId,
-                              label:
-                                linkedProjectQuery.data?.title ??
-                                "Linked project",
-                            },
-                          ]
-                        : []
-                    }
-                    onAdd={(project) =>
-                      setForm({ ...form, projectId: project.id })
-                    }
-                    onRemove={() => setForm({ ...form, projectId: "" })}
-                    emptyMessage={
-                      editProjectsQuery.isPending
-                        ? "Loading projects…"
-                        : "No matching projects."
-                    }
-                  />
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div className="grid content-start gap-4">
+                      <h4 className="text-sm font-semibold">Journals</h4>
+                      <FormField
+                        label="Target journals"
+                        htmlFor="edit-module-target-journal"
+                      >
+                        <TagInput
+                          id="edit-module-target-journal"
+                          value={form.targetJournal}
+                          onChange={(value) =>
+                            setForm({ ...form, targetJournal: value })
+                          }
+                          placeholder="e.g. Nature Communications"
+                          suggestions={venueSuggestions.data?.journals}
+                        />
+                      </FormField>
+                      <FormField
+                        label="Backup journals"
+                        htmlFor="edit-module-backup-journal"
+                      >
+                        <TagInput
+                          id="edit-module-backup-journal"
+                          value={form.backupJournal}
+                          onChange={(value) =>
+                            setForm({ ...form, backupJournal: value })
+                          }
+                          placeholder="e.g. Scientific Reports"
+                          suggestions={venueSuggestions.data?.journals}
+                        />
+                      </FormField>
+                      <JournalPublisherFields
+                        id="edit-module-journal-publisher"
+                        target={form.targetJournal}
+                        backup={form.backupJournal}
+                        value={form.journalPublishers}
+                        onChange={(journalPublishers) =>
+                          setForm({ ...form, journalPublishers })
+                        }
+                      />
+                    </div>
+                    <div className="grid content-start gap-4">
+                      <h4 className="text-sm font-semibold">Conferences</h4>
+                      <FormField
+                        label="Target conferences"
+                        htmlFor="edit-module-target-conference"
+                      >
+                        <TagInput
+                          id="edit-module-target-conference"
+                          value={form.targetConference}
+                          onChange={(value) =>
+                            setForm({ ...form, targetConference: value })
+                          }
+                          placeholder="e.g. NeurIPS"
+                          suggestions={venueSuggestions.data?.conferences}
+                        />
+                      </FormField>
+                      <FormField
+                        label="Backup conferences"
+                        htmlFor="edit-module-backup-conference"
+                      >
+                        <TagInput
+                          id="edit-module-backup-conference"
+                          value={form.backupConference}
+                          onChange={(value) =>
+                            setForm({ ...form, backupConference: value })
+                          }
+                          placeholder="e.g. ICLR Workshop"
+                          suggestions={venueSuggestions.data?.conferences}
+                        />
+                      </FormField>
+                    </div>
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    Optional. Leave empty for an independent paper with no
-                    project.
+                    Type a name and press Enter to add it — you can add multiple
+                    journals or conferences.
                   </p>
-                </FormField>
-                <FormField
-                  label="Abstract"
-                  htmlFor="edit-module-abstract"
-                  className="sm:col-span-2"
+                </PaperFormSection>
+                <PaperFormSection
+                  number={4}
+                  title="Collaborators"
+                  collapsible
+                  optional
                 >
-                  <Textarea
-                    id="edit-module-abstract"
-                    value={form.abstract}
-                    onChange={(event) =>
-                      setForm({ ...form, abstract: event.target.value })
-                    }
-                    placeholder="Add the paper's academic abstract"
-                    rows={6}
-                  />
-                </FormField>
-                <PaperReferenceFields
-                  id="edit-module"
-                  value={form}
-                  onChange={(patch) => setForm({ ...form, ...patch })}
-                />
-                <FormField
-                  label="Target journals"
-                  htmlFor="edit-module-target-journal"
+                  {" "}
+                  {sameTenant ? (
+                    <ModuleCollaboratorsManager
+                      tenantId={tenantId}
+                      moduleId={module.id}
+                      embedded
+                      moduleTitle={paperDisplayTitle(module)}
+                      members={members}
+                      projectOwnerUserId={linkedProjectQuery.data?.userId}
+                    />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      This paper was shared from another workspace. Collaborator
+                      management here is available in its workspace to the paper
+                      owner or project owner.
+                    </p>
+                  )}
+                </PaperFormSection>
+                <PaperFormSection
+                  number={5}
+                  title="Links and files"
+                  collapsible
+                  optional
                 >
-                  <TagInput
-                    id="edit-module-target-journal"
-                    value={form.targetJournal}
-                    onChange={(value) =>
-                      setForm({ ...form, targetJournal: value })
-                    }
-                    placeholder="e.g. Nature Communications"
-                    suggestions={venueSuggestions.data?.journals}
-                  />
-                </FormField>
-                <FormField
-                  label="Backup journals"
-                  htmlFor="edit-module-backup-journal"
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <PaperFileFields
+                      id="edit-module"
+                      value={form}
+                      onChange={(patch) => setForm({ ...form, ...patch })}
+                    />
+                  </div>
+                </PaperFormSection>
+                <PaperFormSection
+                  number={6}
+                  title="Connect to existing work"
+                  collapsible
+                  optional
                 >
-                  <TagInput
-                    id="edit-module-backup-journal"
-                    value={form.backupJournal}
-                    onChange={(value) =>
-                      setForm({ ...form, backupJournal: value })
-                    }
-                    placeholder="e.g. Scientific Reports"
-                    suggestions={venueSuggestions.data?.journals}
-                  />
-                </FormField>
-                <JournalPublisherFields
-                  id="edit-module-journal-publisher"
-                  target={form.targetJournal}
-                  backup={form.backupJournal}
-                  value={form.journalPublishers}
-                  onChange={(journalPublishers) => setForm({ ...form, journalPublishers })}
-                />
-                <FormField
-                  label="Target conferences"
-                  htmlFor="edit-module-target-conference"
-                >
-                  <TagInput
-                    id="edit-module-target-conference"
-                    value={form.targetConference}
-                    onChange={(value) =>
-                      setForm({ ...form, targetConference: value })
-                    }
-                    placeholder="e.g. NeurIPS"
-                    suggestions={venueSuggestions.data?.conferences}
-                  />
-                </FormField>
-                <FormField
-                  label="Backup conferences"
-                  htmlFor="edit-module-backup-conference"
-                >
-                  <TagInput
-                    id="edit-module-backup-conference"
-                    value={form.backupConference}
-                    onChange={(value) =>
-                      setForm({ ...form, backupConference: value })
-                    }
-                    placeholder="e.g. ICLR Workshop"
-                    suggestions={venueSuggestions.data?.conferences}
-                  />
-                </FormField>
-                <p className="text-xs text-muted-foreground sm:col-span-2">
-                  Type a name and press Enter to add it — you can add multiple
-                  journals or conferences.
-                </p>
-                <FormField label="Status" htmlFor="edit-module-status">
-                  <Select
-                    value={form.status}
-                    onValueChange={(value) =>
-                      setForm({ ...form, status: value })
-                    }
+                  <FormField
+                    label="Linked project"
+                    htmlFor="edit-module-project"
                   >
-                    <SelectTrigger id="edit-module-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PAPER_STATUSES.map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField label="Priority" htmlFor="edit-module-priority">
-                  <Select
-                    value={form.priority}
-                    onValueChange={(value) =>
-                      setForm({ ...form, priority: value })
-                    }
-                  >
-                    <SelectTrigger id="edit-module-priority">
-                      <SelectValue placeholder="Select a priority" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PAPER_PRIORITIES.map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField label="Pipeline stage" htmlFor="edit-module-stage">
-                  <Select
-                    value={form.pipelineStage}
-                    onValueChange={(value) => {
-                      if (
-                        sameTenant &&
-                        !pendingSubmission &&
-                        enteredSubmittedUnderReview(module.pipelineStage, value)
-                      ) {
-                        // Ask for the submission first; the stage only
-                        // changes once it's filled in.
-                        setIsStageSubmissionOpen(true);
-                        return;
+                    <LinkExistingField
+                      id="edit-module-project"
+                      placeholder="Search projects by title"
+                      options={editProjectOptions}
+                      selected={
+                        form.projectId
+                          ? [
+                              editProjectOptions.find(
+                                (project) => project.id === form.projectId,
+                              ) ?? {
+                                id: form.projectId,
+                                label:
+                                  linkedProjectQuery.data?.title ??
+                                  "Linked project",
+                              },
+                            ]
+                          : []
                       }
-                      if (value !== SUBMITTED_UNDER_REVIEW_STAGE) {
-                        setPendingSubmission(null);
+                      onAdd={(project) =>
+                        setForm({ ...form, projectId: project.id })
                       }
-                      setForm({ ...form, pipelineStage: value });
-                    }}
-                  >
-                    <SelectTrigger id="edit-module-stage">
-                      <SelectValue placeholder="Select a stage" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(stagesQuery.data ?? [])
-                        .filter((stage) => !stage.hidden)
-                        .map((stage: { id: string; value: string }) => (
-                          <SelectItem key={stage.id} value={stage.value}>
-                            {stage.value}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField label="Next Action Date" htmlFor="edit-module-due">
-                  <DatePickerInput
-                    id="edit-module-due"
-                    label="Next Action Date"
-                    value={form.dueDate}
-                    onChange={(value) => setForm({ ...form, dueDate: value })}
-                  />
-                </FormField>
-                <FormField
-                  label="Currently With"
-                  htmlFor="edit-module-currently-with"
-                >
-                  <PaperCurrentlyWithSelect
-                    id="edit-module-currently-with"
-                    currentlyWithType={form.currentlyWithType}
-                    assignedToUserId={form.assignedToUserId || null}
-                    assignedToInvitationId={form.assignedToInvitationId || null}
-                    currentUserId={me.data?.id}
-                    collaborators={paperCollaborators}
-                    onChange={(
-                      currentlyWithType,
-                      assignedToUserId,
-                      assignedToInvitationId,
-                    ) =>
-                      setForm({
-                        ...form,
-                        currentlyWithType,
-                        assignedToUserId: assignedToUserId ?? "",
-                        assignedToInvitationId: assignedToInvitationId ?? "",
-                      })
-                    }
-                  />
-                </FormField>
+                      onRemove={() => setForm({ ...form, projectId: "" })}
+                      emptyMessage={
+                        editProjectsQuery.isPending
+                          ? "Loading projects…"
+                          : "No matching projects."
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Optional. Leave empty for an independent paper with no
+                      project.
+                    </p>
+                  </FormField>
+                </PaperFormSection>
               </div>
               {updateModule.isError ? (
                 <p role="alert" className="mt-6 text-sm text-destructive">
@@ -1766,25 +1853,6 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 </p>
               ) : null}
             </form>
-            <div className="border-t pt-5">
-              <h3 className="mb-3 text-sm font-semibold">Collaborators</h3>
-              {sameTenant ? (
-                <ModuleCollaboratorsManager
-                  tenantId={tenantId}
-                  moduleId={module.id}
-                  moduleTitle={paperDisplayTitle(module)}
-                  members={members}
-                  projectOwnerUserId={linkedProjectQuery.data?.userId}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  This paper was shared from another workspace. Collaborator
-                  management here is available in its workspace to the paper
-                  owner or project owner.
-                </p>
-              )}
-            </div>
-
           </CardContent>
         </Card>
       ) : null}

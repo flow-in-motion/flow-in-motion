@@ -6,6 +6,7 @@ import { HdrDiscussionNotesPanel } from "./hdr-discussion-notes-panel";
 import type {
   SupervisionType,
   HdrCategory,
+  HdrStudentClassification,
   HdrInput,
   HdrPerson,
   HdrType,
@@ -44,6 +45,9 @@ export function HdrPersonDialog({
   const [category, setCategory] = useState<HdrCategory>(
     person?.category ?? "Current",
   );
+  const [studentClassification, setStudentClassification] = useState<
+    HdrStudentClassification | ""
+  >(person?.studentClassification ?? "");
   const [email, setEmail] = useState(person?.email ?? "");
   const [researchTopic, setResearchTopic] = useState(
     person?.researchTopic ?? "",
@@ -78,6 +82,7 @@ export function HdrPersonDialog({
         name: name.trim(),
         type,
         category,
+        studentClassification: studentClassification || null,
         email: email.trim() || null,
         researchTopic: researchTopic.trim() || null,
         supervisionType: supervisionType || null,
@@ -132,12 +137,23 @@ export function HdrPersonDialog({
             record. Only a name is needed to start.
           </DialogDescription>
         </DialogHeader>
-        {person ? <WorkTimerControls kind="hdr" targetId={person.id} title={person.name} variant="button" /> : null}
+        {person ? (
+          <WorkTimerControls
+            kind="hdr"
+            targetId={person.id}
+            title={person.name}
+            variant="button"
+          />
+        ) : null}
         {person?.createdAt ? (
           <p className="text-sm text-muted-foreground">
             Date added:{" "}
             <time dateTime={person.createdAt}>
-              {new Date(person.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })}
+              {new Date(person.createdAt).toLocaleDateString("en-GB", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+              })}
             </time>
           </p>
         ) : null}
@@ -186,8 +202,31 @@ export function HdrPersonDialog({
                 >
                   <option>Current</option>
                   <option>Potential</option>
+                  <option>Did not proceed</option>
                 </select>
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="hdr-student-classification"
+                className="text-sm font-medium"
+              >
+                Domestic / international (optional)
+              </label>
+              <select
+                id="hdr-student-classification"
+                value={studentClassification}
+                onChange={(event) =>
+                  setStudentClassification(
+                    event.target.value as HdrStudentClassification | "",
+                  )
+                }
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Not specified</option>
+                <option>Domestic</option>
+                <option>International</option>
+              </select>
             </div>
             <div className="space-y-1.5">
               <label
@@ -325,7 +364,9 @@ export function HdrPersonDialog({
         {person ? (
           <HdrDiscussionNotesPanel tenantId={tenantId} personId={person.id} />
         ) : null}
-        {person ? <WorkTimeCard key={person.id} kind="hdr" targetId={person.id} /> : null}
+        {person ? (
+          <WorkTimeCard key={person.id} kind="hdr" targetId={person.id} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

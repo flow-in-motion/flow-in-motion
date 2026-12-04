@@ -6,12 +6,16 @@ export function PaperFormSection({
   title,
   description,
   optional = false,
+  collapsible = optional,
+  initiallyOpen = false,
   children,
 }: {
   number: number;
   title: string;
   description?: string;
   optional?: boolean;
+  collapsible?: boolean;
+  initiallyOpen?: boolean;
   children: ReactNode;
 }) {
   const headingId = useId();
@@ -29,9 +33,10 @@ export function PaperFormSection({
     </>
   );
 
-  if (optional) {
+  if (collapsible) {
     return (
       <details
+        open={initiallyOpen || undefined}
         className="group/paper-section rounded-lg border"
         aria-labelledby={headingId}
         onInvalidCapture={(event) => {
@@ -40,9 +45,13 @@ export function PaperFormSection({
       >
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 rounded-lg bg-muted/30 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           {heading}
-          <span className="ml-auto rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-            Optional
-          </span>
+          {optional ? (
+            <span className="ml-auto rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+              Optional
+            </span>
+          ) : (
+            <span className="ml-auto" />
+          )}
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open/paper-section:rotate-180" />
         </summary>
         <div className="grid gap-4 p-4">{children}</div>
