@@ -56,7 +56,7 @@ import { TaskTimerButton } from "@/components/time-tracking/task-timer-button";
 
 const STATUS_OPTIONS = ["To do", "Underway", "Waiting", "Complete"] as const;
 const ACTIVE_STATUS_OPTIONS = ["To do", "Underway", "Waiting"] as const;
-const PRIORITY_OPTIONS = ["Low", "Medium", "High", "Critical"] as const;
+const PRIORITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const;
 
 type SortColumn =
   | "task"
