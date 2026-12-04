@@ -57,32 +57,24 @@ import {
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
+import { getSortHint } from "@/lib/sort-hints";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { SearchInput } from "@/components/shared/search-input";
-import { SortableHeader } from "@/components/shared/sortable-header";
+import { SORT_HINT_CLASS, SortableHeader } from "@/components/shared/sortable-header";
 import { ConferenceNotesPreview } from "@/components/dashboard/conference-notes-preview";
 import { EventCountdown } from "@/components/conferences/event-countdown";
 
 const CONFERENCE_COLUMNS = [
-  { id: "conference", label: "Event" },
-  { id: "submissionDue", label: "Submission Due" },
-  { id: "conferenceDates", label: "Event Dates" },
-  { id: "type", label: "Type" },
-  { id: "intent", label: "Intent" },
-  { id: "linkedProjects", label: "Linked Projects or Papers" },
+  { id: "conference", label: "Event", hintKind: "text" },
+  { id: "submissionDue", label: "Submission Due", hintKind: "due" },
+  { id: "conferenceDates", label: "Event Dates", hintKind: "due" },
+  { id: "type", label: "Type", hintKind: "text" },
+  { id: "intent", label: "Intent", hintKind: "conferenceOrder" },
+  { id: "linkedProjects", label: "Linked Projects or Papers", hintKind: "text" },
 ] as const;
 
 type SortColumn = (typeof CONFERENCE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
-const SORT_HINTS: Record<SortColumn, Record<SortDirection, string>> = {
-  conference: { asc: "A–Z", desc: "Z–A" },
-  submissionDue: { asc: "Soonest first", desc: "Latest first" },
-  conferenceDates: { asc: "Soonest first", desc: "Latest first" },
-  type: { asc: "A–Z", desc: "Z–A" },
-  intent: { asc: "Conference order*", desc: "Reverse order*" },
-  linkedProjects: { asc: "A–Z", desc: "Z–A" },
-};
-const SORT_HINT_CLASS = "whitespace-nowrap text-[10px] font-normal normal-case text-muted-foreground";
 const DEFAULT_SORT_COLUMN: SortColumn = "submissionDue";
 const ACTIONS_COLUMN = { id: "actions", label: "Actions" } as const;
 const textOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -103,7 +95,7 @@ function IntentSortHint({ direction }: { direction: SortDirection }) {
             "cursor-help rounded-sm underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           )}
         >
-          {SORT_HINTS.intent[direction]}
+          {getSortHint("conferenceOrder", direction)}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" aria-describedby={orderId} className="max-w-xs">
@@ -460,7 +452,7 @@ export function ConferenceSubmissionsTable({
         <Table>
           <TableHeader>
             <TableRow>
-              {CONFERENCE_COLUMNS.filter(({ id }) => columns.isColumnVisible(id)).map(({ id, label }) => (
+              {CONFERENCE_COLUMNS.filter(({ id }) => columns.isColumnVisible(id)).map(({ id, label, hintKind }) => (
                 <TableHead
                   key={id}
                   aria-label={label}
@@ -468,22 +460,20 @@ export function ConferenceSubmissionsTable({
                     ? sortDirection === "asc" ? "ascending" : "descending"
                     : "none"}
                 >
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <SortableHeader
-                      column={id}
-                      label={label}
-                      sortColumn={sortColumn}
-                      sortDirection={sortDirection}
-                      onSort={handleSort}
-                    />
-                    {id === sortColumn && (
-                      id === "intent" ? (
+                  <SortableHeader
+                    column={id}
+                    label={label}
+                    sortColumn={sortColumn}
+                    sortDirection={sortDirection}
+                    onSort={handleSort}
+                    hint={
+                      hintKind === "conferenceOrder" ? (
                         <IntentSortHint direction={sortDirection} />
                       ) : (
-                        <span className={SORT_HINT_CLASS}>{SORT_HINTS[id][sortDirection]}</span>
+                        getSortHint(hintKind, sortDirection)
                       )
-                    )}
-                  </div>
+                    }
+                  />
                 </TableHead>
               ))}
               {columns.isColumnVisible("actions") ? (
