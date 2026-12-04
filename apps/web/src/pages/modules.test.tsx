@@ -781,6 +781,21 @@ describe("ModulesPage", () => {
     }
   });
 
+  it("describes Stage sorting alphabetically", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    const sort = screen.getByRole("button", { name: "Sort by Stage" });
+    fireEvent.click(sort);
+    expect(screen.getByText("A–Z")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Z–A")).toBeVisible();
+    expect(screen.queryByText("A–Z")).not.toBeInTheDocument();
+  });
+
   it("labels the paper date column as Next Action Date", () => {
     render(
       <MemoryRouter>

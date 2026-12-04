@@ -48,6 +48,7 @@ import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { TASK_NOTE_SHARING_ENABLED } from "@/lib/feature-flags";
+import { getSortHint } from "@/lib/sort-hints";
 
 const VISIBILITY_FILTERS = ["All", "Private", "Shared"] as const;
 type VisibilityFilter = (typeof VISIBILITY_FILTERS)[number];
@@ -57,12 +58,12 @@ type SortColumn =
 type SortDirection = "asc" | "desc";
 
 const NOTE_COLUMNS = [
-  { id: "note", label: "Note", width: "minmax(220px,1.5fr)" },
-  { id: "linkedTo", label: "Linked to", width: "170px" },
-  { id: "content", label: "Content", width: "minmax(260px,2fr)" },
-  { id: "visibility", label: "Visibility", width: "110px" },
-  { id: "followUp", label: "Follow-up", width: "120px" },
-  { id: "created", label: "Created", width: "150px" },
+  { id: "note", label: "Note", width: "minmax(220px,1.5fr)", hintKind: "text" },
+  { id: "linkedTo", label: "Linked to", width: "170px", hintKind: "text" },
+  { id: "content", label: "Content", width: "minmax(260px,2fr)", hintKind: "text" },
+  { id: "visibility", label: "Visibility", width: "110px", hintKind: "text" },
+  { id: "followUp", label: "Follow-up", width: "120px", hintKind: "due" },
+  { id: "created", label: "Created", width: "150px", hintKind: "created" },
 ] as const;
 const availableNoteColumns = NOTE_COLUMNS.filter(
   (column) => TASK_NOTE_SHARING_ENABLED || column.id !== "visibility",
@@ -476,6 +477,7 @@ export default function DailyNotesPage() {
                 sortColumn={effectiveSortColumn}
                 sortDirection={effectiveSortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, effectiveSortDirection)}
               />
             ))}
           </div>

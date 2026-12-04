@@ -846,6 +846,17 @@ describe("TasksPage", () => {
 
     expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
+  it("describes Priority sorting with Low first in ascending order", () => {
+    renderTasks();
+
+    const sort = screen.getByRole("button", { name: "Sort by Priority" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Low first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Critical first")).toBeVisible();
+    expect(screen.queryByText("Low first")).not.toBeInTheDocument();
+  });
+
   it("shows the due date in the table and new-task form", () => {
     render(
       <MemoryRouter>

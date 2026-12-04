@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/table";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
+import { getSortHint } from "@/lib/sort-hints";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import {
@@ -73,12 +74,12 @@ function localDateKey(date: Date) {
   return `${year}-${month}-${day}`;
 }
 const TASK_COLUMNS = [
-  { id: "task", label: "Item" },
-  { id: "project", label: "Project/paper" },
-  { id: "est", label: "Est. hours" },
-  { id: "logged", label: "Logged" },
-  { id: "due", label: "Due" },
-  { id: "priority", label: "Priority" },
+  { id: "task", label: "Item", hintKind: "text" },
+  { id: "project", label: "Project/paper", hintKind: "text" },
+  { id: "est", label: "Est. hours", hintKind: "number" },
+  { id: "logged", label: "Logged", hintKind: "number" },
+  { id: "due", label: "Due", hintKind: "due" },
+  { id: "priority", label: "Priority", hintKind: "priorityCriticalFirst" },
 ] as const;
 const PRIORITY_ORDER: Record<string, number> = {
   Critical: 0,
@@ -472,6 +473,7 @@ function clearFilters() {
                     sortColumn={sortColumn}
                     sortDirection={sortDirection}
                     onSort={handleSort}
+                    hint={getSortHint(column.hintKind, sortDirection)}
                   />
                 </TableHead>
               ))}

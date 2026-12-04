@@ -61,20 +61,21 @@ import { priorityPillClass, statusPillClass } from "@/lib/tones";
 import { PaperTimerButton } from "@/components/time-tracking/paper-timer-button";
 import { PaperLoggedTime } from "@/components/time-tracking/paper-logged-time";
 import { PAPER_STATUSES } from "@/lib/paper-status";
+import { getSortHint } from "@/lib/sort-hints";
 
 const PRIORITY_OPTIONS = ["Low", "Medium", "High", "Critical"] as const;
 
 const MODULE_COLUMNS = [
-  { id: "module", label: "Paper", width: "minmax(230px,2fr)" },
-  { id: "project", label: "Project", width: "minmax(120px,1fr)" },
-  { id: "status", label: "Status", width: "100px" },
-  { id: "priority", label: "Priority", width: "100px" },
-  { id: "progress", label: "Progress", width: "110px" },
-  { id: "stage", label: "Stage", width: "minmax(140px,1fr)" },
-  { id: "submittedTo", label: "Submitted to", width: "minmax(150px,1fr)" },
-  { id: "logged", label: "Logged", width: "80px" },
-  { id: "due", label: "Next Action Date", width: "minmax(150px,1fr)" },
-  { id: "assignee", label: "Currently With", width: "minmax(140px,1fr)" },
+  { id: "module", label: "Paper", width: "minmax(230px,2fr)", hintKind: "text" },
+  { id: "project", label: "Project", width: "minmax(120px,1fr)", hintKind: "text" },
+  { id: "status", label: "Status", width: "100px", hintKind: "order" },
+  { id: "priority", label: "Priority", width: "100px", hintKind: "priorityLowFirst" },
+  { id: "progress", label: "Progress", width: "110px", hintKind: "number" },
+  { id: "stage", label: "Stage", width: "minmax(140px,1fr)", hintKind: "text" },
+  { id: "submittedTo", label: "Submitted to", width: "minmax(150px,1fr)", hintKind: "text" },
+  { id: "logged", label: "Logged", width: "80px", hintKind: "number" },
+  { id: "due", label: "Next Action Date", width: "minmax(150px,1fr)", hintKind: "due" },
+  { id: "assignee", label: "Currently With", width: "minmax(140px,1fr)", hintKind: "text" },
 ] as const;
 
 type SortColumn = (typeof MODULE_COLUMNS)[number]["id"];
@@ -656,6 +657,7 @@ export default function ModulesPage() {
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, sortDirection)}
               />
             ))}
           </div>

@@ -47,6 +47,7 @@ import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { rolePillClass, statusPillClass } from "@/lib/tones";
+import { getSortHint } from "@/lib/sort-hints";
 
 const STATUS_OPTIONS = PAPER_STATUSES;
 const ROLE_OPTIONS = ["Owner", "Collaborator", "Supervisor", "Lead"] as const;
@@ -59,13 +60,13 @@ function toggleFilterValue(selected: Set<string>, value: string) {
 }
 
 const PROJECT_COLUMNS = [
-  { id: "project", label: "Project", width: "minmax(240px,360px)" },
-  { id: "role", label: "My Role", width: "110px" },
-  { id: "status", label: "Status", width: "110px" },
-  { id: "papers", label: "Papers", width: "80px" },
-  { id: "notes", label: "Notes", width: "80px" },
-  { id: "scheduled", label: "Scheduled For", width: "130px" },
-  { id: "due", label: "Due Date", width: "110px" },
+  { id: "project", label: "Project", width: "minmax(240px,360px)", hintKind: "text" },
+  { id: "role", label: "My Role", width: "110px", hintKind: "text" },
+  { id: "status", label: "Status", width: "110px", hintKind: "order" },
+  { id: "papers", label: "Papers", width: "80px", hintKind: "count" },
+  { id: "notes", label: "Notes", width: "80px", hintKind: "count" },
+  { id: "scheduled", label: "Scheduled For", width: "130px", hintKind: "due" },
+  { id: "due", label: "Due Date", width: "110px", hintKind: "due" },
 ] as const;
 
 type SortColumn = (typeof PROJECT_COLUMNS)[number]["id"];
@@ -440,6 +441,7 @@ export default function ProjectsPage() {
                 sortColumn={sortColumn}
                 sortDirection={sortDirection}
                 onSort={handleSort}
+                hint={getSortHint(column.hintKind, sortDirection)}
               />
             ))}
           </div>

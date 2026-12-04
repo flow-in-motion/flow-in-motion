@@ -216,6 +216,17 @@ describe("ConferencesPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("describes sorting linked projects and papers by count", () => {
+    renderPage();
+
+    const sort = screen.getByRole("button", { name: "Sort by Linked Projects/Papers" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Fewest first")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Most first")).toBeVisible();
+    expect(screen.queryByText("Fewest first")).not.toBeInTheDocument();
+  });
+
   it("only shows edit/delete controls for conferences the current user owns", () => {
     renderPage();
 

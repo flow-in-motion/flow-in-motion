@@ -79,6 +79,17 @@ describe("project paper table", () => {
     expect(papers[0].title).toBe("Paper 26");
     expect(actions.onUnlinkModule).not.toHaveBeenCalled();
   });
+  it("describes Status sorting by workflow order", () => {
+    show([makePaper("paper-1", "Alpha")]);
+
+    const sort = screen.getByRole("button", { name: "Sort by Status" });
+    fireEvent.click(sort);
+    expect(screen.getByText("Workflow order")).toBeVisible();
+    fireEvent.click(sort);
+    expect(screen.getByText("Reverse order")).toBeVisible();
+    expect(screen.queryByText("Workflow order")).not.toBeInTheDocument();
+  });
+
   it("shows the existing paper metadata and progress from the selected stages", () => {
     show([
       makePaper("a", "Alpha", {
