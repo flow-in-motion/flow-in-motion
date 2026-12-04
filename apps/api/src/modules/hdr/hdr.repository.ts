@@ -29,6 +29,7 @@ type PersonUpdate = Partial<
     | 'name'
     | 'type'
     | 'category'
+    | 'studentClassification'
     | 'email'
     | 'researchTopic'
     | 'supervisionType'
@@ -77,7 +78,7 @@ export class HdrRepository {
       .select({
         currentStudents: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} <> 'Visiting scholar' AND ${hdrPeople.category} = 'Current')::int`,
         potentialStudents: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} <> 'Visiting scholar' AND ${hdrPeople.category} = 'Potential')::int`,
-        visitingScholars: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} = 'Visiting scholar')::int`,
+        visitingScholars: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} = 'Visiting scholar' AND ${hdrPeople.category} IN ('Current', 'Potential'))::int`,
       })
       .from(hdrPeople)
       .where(this.owned(tenantId, userId));
@@ -108,7 +109,7 @@ export class HdrRepository {
         totalItems: sql<number>`count(*) FILTER (WHERE ${filters ?? sql`true`})::int`,
         currentStudents: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} <> 'Visiting scholar' AND ${hdrPeople.category} = 'Current')::int`,
         potentialStudents: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} <> 'Visiting scholar' AND ${hdrPeople.category} = 'Potential')::int`,
-        visitingScholars: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} = 'Visiting scholar')::int`,
+        visitingScholars: sql<number>`count(*) FILTER (WHERE ${hdrPeople.type} = 'Visiting scholar' AND ${hdrPeople.category} IN ('Current', 'Potential'))::int`,
       })
       .from(hdrPeople)
       .where(this.owned(tenantId, userId));

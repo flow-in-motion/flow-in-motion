@@ -40,6 +40,35 @@ describe('HDR records', () => {
     };
     service = new HdrService(repo as unknown as HdrRepository);
   });
+  it('saves and clears optional classification without changing existing linked work', async () => {
+    await service.update('w', 'person', 'u', {
+      studentClassification: 'International',
+      category: 'Did not proceed',
+    });
+    expect(repo.update).toHaveBeenLastCalledWith(
+      'w',
+      'person',
+      'u',
+      expect.objectContaining({
+        studentClassification: 'International',
+        category: 'Did not proceed',
+      }),
+      undefined,
+      undefined,
+    );
+    await service.update('w', 'person', 'u', { studentClassification: null });
+    expect(repo.update).toHaveBeenLastCalledWith(
+      'w',
+      'person',
+      'u',
+      expect.objectContaining({
+        studentClassification: null,
+        category: undefined,
+      }),
+      undefined,
+      undefined,
+    );
+  });
   it('creates a name-only record owned by the caller with no invitation or existing work writes', async () => {
     await service.create('workspace', 'supervisor', {
       name: '  Sample student  ',
@@ -51,6 +80,7 @@ describe('HDR records', () => {
         name: 'Sample student',
         type: 'PhD',
         category: 'Current',
+        studentClassification: null,
         email: null,
         researchTopic: null,
         supervisionType: null,

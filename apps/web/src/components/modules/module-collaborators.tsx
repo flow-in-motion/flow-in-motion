@@ -14,6 +14,7 @@ interface ModuleCollaboratorsManagerProps {
   moduleTitle: string;
   members: Membership[];
   projectOwnerUserId?: string | null;
+  embedded?: boolean;
 }
 
 interface ModuleCollaboratorsSummaryProps {
@@ -58,6 +59,7 @@ export function ModuleCollaboratorsManager({
   moduleTitle,
   members,
   projectOwnerUserId,
+  embedded = false,
 }: ModuleCollaboratorsManagerProps) {
   const collaboratorsQuery = useModuleCollaborators(tenantId, moduleId);
   const removeCollaborator = useRemoveModuleCollaborator(tenantId, moduleId);
@@ -95,6 +97,7 @@ export function ModuleCollaboratorsManager({
   return (
     <CollaboratorRoster
       target="module"
+      embedded={embedded}
       tenantId={tenantId}
       entityId={moduleId}
       entityTitle={moduleTitle}

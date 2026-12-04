@@ -26,7 +26,11 @@ export const HDR_SUPERVISION_TYPES = [
   'Panel',
   'Other',
 ] as const;
-export const HDR_CATEGORIES = ['Current', 'Potential'] as const;
+export const HDR_CATEGORIES = [
+  'Current',
+  'Potential',
+  'Did not proceed',
+] as const;
 
 export class HdrPersonFieldsDto {
   @ApiProperty()
@@ -43,6 +47,11 @@ export class HdrPersonFieldsDto {
   @ValidateIf((_o, v: unknown) => v !== undefined)
   @IsIn(HDR_CATEGORIES)
   category?: (typeof HDR_CATEGORIES)[number];
+
+  @ApiPropertyOptional({ enum: ['Domestic', 'International'], nullable: true })
+  @IsOptional()
+  @IsIn(['Domestic', 'International'])
+  studentClassification?: 'Domestic' | 'International' | null;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()

@@ -659,6 +659,20 @@
       "when": 1796016566186,
       "tag": "0109_conference_preparation_event_types",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796338325314,
+      "tag": "0110_hdr_student_classification_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796339182811,
+      "tag": "0111_service_ethics_registers",
+      "breakpoints": true
     }
   ]
 }

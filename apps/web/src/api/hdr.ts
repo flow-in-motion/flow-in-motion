@@ -4,7 +4,8 @@ import { authenticatedJson } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 
 export type HdrType = "PhD" | "MRes" | "Visiting scholar";
-export type HdrCategory = "Current" | "Potential";
+export type HdrCategory = "Current" | "Potential" | "Did not proceed";
+export type HdrStudentClassification = "Domestic" | "International";
 export interface HdrProject {
   id: string;
   title: string;
@@ -18,6 +19,7 @@ export interface HdrPaper {
 export type SupervisionType =
   "Primary" | "Associate" | "Co-supervisor" | "Panel" | "Other";
 interface SupervisionFields {
+  studentClassification?: HdrStudentClassification | null;
   supervisionType?: SupervisionType | null;
   startDate?: string | null;
   submissionDueDate?: string | null;

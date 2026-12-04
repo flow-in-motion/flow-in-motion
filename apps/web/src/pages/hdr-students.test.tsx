@@ -157,6 +157,7 @@ describe("HDR basics", () => {
           name: "New student",
           type: "PhD",
           category: "Current",
+          studentClassification: null,
           email: null,
           researchTopic: null,
           supervisionType: null,
@@ -474,6 +475,16 @@ describe("HDR basics", () => {
     expect(screen.getByLabelText("New note")).toHaveValue("Keep my discussion");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+  it("keeps classification optional and saves Did not proceed without changing linked work", async () => {
+    showPage();
+    fireEvent.click(screen.getByRole("button", { name:"Sample Student" }));
+    expect(screen.getByLabelText(/Domestic \/ international/)).toHaveValue("");
+    fireEvent.change(screen.getByLabelText(/Domestic \/ international/),{target:{value:"International"}});
+    fireEvent.change(screen.getByLabelText("Category"),{target:{value:"Did not proceed"}});
+    fireEvent.click(screen.getByRole("button",{name:"Save changes"}));
+    await waitFor(()=>expect(fixture.save).toHaveBeenCalledWith(expect.objectContaining({input:expect.objectContaining({studentClassification:"International",category:"Did not proceed",projectIds:["project"],paperIds:["paper"]})})));
+  });
+
 });
 
 vi.mock("@/components/time-tracking/work-timer-controls", () => ({

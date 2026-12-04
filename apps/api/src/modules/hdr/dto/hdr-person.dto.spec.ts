@@ -8,6 +8,33 @@ import {
 } from './hdr-person.dto';
 
 describe('HDR input validation', () => {
+  it.each(['Domestic', 'International', null, undefined])(
+    'accepts optional classification: %s',
+    async (studentClassification) => {
+      const dto = plainToInstance(CreateHdrPersonDto, {
+        name: 'Student',
+        studentClassification,
+        category: 'Did not proceed',
+      });
+      expect(await validate(dto)).toHaveLength(0);
+    },
+  );
+  it('validates the new category in filters and rejects unsupported classification', async () => {
+    expect(
+      await validate(
+        plainToInstance(ListHdrPeopleDto, { category: 'Did not proceed' }),
+      ),
+    ).toHaveLength(0);
+    expect(
+      (
+        await validate(
+          plainToInstance(UpdateHdrPersonDto, {
+            studentClassification: 'Other',
+          }),
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
   it('accepts extended research topics without requiring any new field', async () => {
     expect(
       await validate(

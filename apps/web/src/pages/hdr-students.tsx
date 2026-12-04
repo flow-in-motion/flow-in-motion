@@ -155,6 +155,7 @@ function HdrList({ tenantId, userId }: { tenantId: string; userId: string }) {
           <option value="">All categories</option>
           <option>Current</option>
           <option>Potential</option>
+          <option>Did not proceed</option>
         </select>
       </div>
       {error ? (
@@ -210,7 +211,10 @@ function HdrList({ tenantId, userId }: { tenantId: string; userId: string }) {
                         </p>
                       ) : null}
                     </TableCell>
-                    <TableCell>{person.type}</TableCell>
+                    <TableCell>
+                      {person.type}
+                      {person.studentClassification ? <p className="text-xs text-muted-foreground">{person.studentClassification}</p> : null}
+                    </TableCell>
                     <TableCell>
                       <Badge variant="secondary">{person.category}</Badge>
                     </TableCell>

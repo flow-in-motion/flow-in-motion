@@ -6,6 +6,9 @@ import {
   LogOut,
   Settings,
   MessageSquareText,
+  BarChart3,
+  Download,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/auth/auth-provider";
 import { Link } from "react-router-dom";
@@ -156,23 +159,18 @@ export function UserMenu({ compact = false }: UserMenuProps) {
             </Link>
           </DropdownMenuItem>
 
-          <DropdownMenuSeparator />
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+          {[
+            { label: "Usage", to: "/usage", icon: BarChart3 },
+            { label: "Export", to: "/export", icon: Download },
+            { label: "Trash", to: "/projects/archive", icon: Trash2 },
+          ].map(({ label, to, icon: Icon }) => (
+            <DropdownMenuItem key={to} asChild>
+              <Link to={to}>
+                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="flex-1">{label}</span>
+              </Link>
+            </DropdownMenuItem>
+          ))}
           <DropdownMenuSeparator />
 
           <DropdownMenuItem onSelect={() => void signOut()}>

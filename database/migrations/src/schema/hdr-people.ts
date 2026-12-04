@@ -29,6 +29,7 @@ export const hdrPeople = pgTable(
     name: text("name").notNull(),
     type: text("type").notNull().default("PhD"),
     category: text("category").notNull().default("Current"),
+    studentClassification: text("student_classification"),
     email: text("email"),
     researchTopic: text("research_topic"),
     supervisionType: text("supervision_type"),
@@ -66,8 +67,12 @@ export const hdrPeople = pgTable(
       sql`${t.type} IN ('PhD', 'MRes', 'Visiting scholar')`,
     ),
     check(
+      "hdr_people_student_classification_check",
+      sql`${t.studentClassification} IS NULL OR ${t.studentClassification} IN ('Domestic', 'International')`,
+    ),
+    check(
       "hdr_people_category_check",
-      sql`${t.category} IN ('Current', 'Potential')`,
+      sql`${t.category} IN ('Current', 'Potential', 'Did not proceed')`,
     ),
   ],
 );

@@ -41,3 +41,4 @@ export * from './paper-time-entries';
 export * from './hdr-people';
 export * from './academic-reviews';
 export * from './work-time-entries';
+export * from './professional-records';

@@ -47,6 +47,7 @@ interface CollaboratorRosterProps {
    */
   showInvitations?: boolean;
   noCollaboratorsMessage?: string;
+  embedded?: boolean;
 }
 
 /** Builds a mailto: link pre-filled with a sample invite message, so the
@@ -119,10 +120,12 @@ export function CollaboratorRoster({
   collaborators,
   onRemoveCollaborator,
   isRemoving = false,
+  embedded = false,
   canManage,
   showInvitations = canManage,
   noCollaboratorsMessage = "No additional collaborators yet.",
 }: CollaboratorRosterProps) {
+  const AddForm = embedded ? "div" : "form";
   const me = useMe();
   const invitationsQuery = useCollaboratorInvitations(
     target,
@@ -262,7 +265,7 @@ export function CollaboratorRoster({
     setAddError(null);
   }
 
-  async function handleAddDraft(event: FormEvent<HTMLFormElement>) {
+  async function handleAddDraft(event: Pick<FormEvent, "preventDefault">) {
     event.preventDefault();
     // A name on its own is enough; email and affiliation can be added later.
     if (!name.trim() && !email.trim()) return;
@@ -509,8 +512,15 @@ export function CollaboratorRoster({
       </div>
 
       {canManage ? (
-        <form
-          onSubmit={(event) => void handleAddDraft(event)}
+        <AddForm
+          onSubmit={embedded ? undefined : (event) => void handleAddDraft(event)}
+          onKeyDown={embedded ? (event) => {
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              void handleAddDraft(event);
+            }
+          } : undefined}
           className="grid gap-3 border-t border-border/70 pt-4"
         >
           <div>
@@ -600,7 +610,8 @@ export function CollaboratorRoster({
             />
           </div>
           <Button
-            type="submit"
+            type={embedded ? "button" : "submit"}
+            onClick={embedded ? (event) => void handleAddDraft(event) : undefined}
             size="sm"
             className="w-fit"
             disabled={createDraft.isPending || (!name.trim() && !email.trim())}
@@ -626,7 +637,7 @@ export function CollaboratorRoster({
               {revokeInvitation.error.message}
             </p>
           ) : null}
-        </form>
+        </AddForm>
       ) : null}
     </div>
   );
