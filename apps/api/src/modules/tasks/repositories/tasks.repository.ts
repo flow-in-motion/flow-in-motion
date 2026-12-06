@@ -26,6 +26,7 @@ import {
 } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { getRequestContext } from '../../../db/request-context';
+import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
 import type { TaskListOrderOptions } from '../dto/task-list-query.dto';
 
 const linkedToLabel = sql<string>`case
@@ -311,19 +312,18 @@ export class TasksRepository {
           and(
             eq(modules.id, tasks.moduleId),
             eq(modules.tenantId, tasks.tenantId),
-            sql`public.check_module_access(${modules.tenantId}, ${modules.id}, ${callerUserId}::uuid)`,
+            paperListAccess(this.drizzle.db, callerUserId),
           ),
         )
         .leftJoin(
           projects,
+          // Like the Projects list (including General), let row-level security
+          // decide which projects this request can read.
           and(
             isNull(tasks.moduleId),
             eq(projects.id, tasks.projectId),
             eq(projects.tenantId, tasks.tenantId),
-            or(
-              eq(projects.userId, callerUserId),
-              sql`public.is_project_collaborator(${projects.id}, ${callerUserId}::uuid)`,
-            ),
+            isNull(projects.archivedAt),
           ),
         )
         .where(whereCondition)

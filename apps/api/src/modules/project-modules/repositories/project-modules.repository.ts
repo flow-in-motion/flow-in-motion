@@ -32,6 +32,7 @@ import type {
   SortDirection,
 } from '../dto/list-modules-query.dto';
 import type { CurrentlyWithType } from '../dto/create-module.dto';
+import { paperListAccess } from './paper-list-access';
 
 @Injectable()
 export class ProjectModulesRepository {
@@ -418,33 +419,6 @@ export class ProjectModulesRepository {
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
   ) {
-    const visibilityCondition = or(
-      exists(
-        this.drizzle.db
-          .select({ id: moduleCollaborators.id })
-          .from(moduleCollaborators)
-          .where(
-            and(
-              eq(moduleCollaborators.tenantId, modules.tenantId),
-              eq(moduleCollaborators.moduleId, modules.id),
-              eq(moduleCollaborators.userId, callerUserId),
-            ),
-          ),
-      ),
-      exists(
-        this.drizzle.db
-          .select({ id: projects.id })
-          .from(projects)
-          .where(
-            and(
-              eq(projects.tenantId, modules.tenantId),
-              eq(projects.id, modules.projectId),
-              eq(projects.userId, callerUserId),
-            ),
-          ),
-      ),
-    );
-
     const conditions = [
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
@@ -462,7 +436,7 @@ export class ProjectModulesRepository {
             ),
         ),
       ),
-      visibilityCondition,
+      paperListAccess(this.drizzle.db, callerUserId),
     ];
 
     if (projectId) {

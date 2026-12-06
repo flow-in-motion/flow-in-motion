@@ -1,3 +1,5 @@
+import { tasks } from '@research-tracker/migrations';
+import { getTableColumns } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import type { DrizzleService } from '../../../db/drizzle.service';
 import type { TaskListOrderOptions } from '../dto/task-list-query.dto';
@@ -5,15 +7,20 @@ import { TasksRepository } from './tasks.repository';
 
 const defaultOrder = '"tasks"."created_at" desc, "tasks"."id" desc';
 
-async function listTasks(options?: TaskListOrderOptions) {
+async function listTasks(
+  options?: TaskListOrderOptions,
+  taskRows: unknown[][] = [],
+) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const db = drizzle((query, params) => {
     queries.push({ sql: query.replace(/\s+/g, ' '), params });
-    return Promise.resolve({ rows: [] });
+    return Promise.resolve({
+      rows: query.includes('left join "projects"') ? taskRows : [],
+    });
   });
   const repository = new TasksRepository({ db } as unknown as DrizzleService);
 
-  await repository.findVisibleByTenant(
+  const result = await repository.findVisibleByTenant(
     'tenant-1',
     'user-1',
     20,
@@ -27,7 +34,7 @@ async function listTasks(options?: TaskListOrderOptions) {
     options,
   );
   expect(queries).toHaveLength(2);
-  return { rows: queries[0]!, totals: queries[1]! };
+  return { rows: queries[0]!, totals: queries[1]!, result };
 }
 
 function taskWhere(query: string) {
@@ -97,13 +104,47 @@ describe('TasksRepository list ordering and due filters', () => {
     );
     expect(label).toContain("else 'General'");
     expect(rows.sql).toContain(`order by lower(${label}) asc nulls last`);
-    expect(rows.sql).toContain(
-      '"modules"."tenant_id" = "tasks"."tenant_id" and public.check_module_access(',
+    const paperJoin = rows.sql.match(
+      /left join "modules" on (.+?) left join "projects"/,
+    )?.[1];
+    expect(paperJoin).toContain('"modules"."tenant_id" = "tasks"."tenant_id"');
+    expect(paperJoin).toContain(
+      '"module_collaborators"."module_id" = "modules"."id"',
     );
-    expect(rows.sql).toContain(
-      '"projects"."tenant_id" = "tasks"."tenant_id" and ("projects"."user_id" =',
+    expect(paperJoin).toContain('"module_collaborators"."user_id" =');
+    expect(paperJoin).toContain(
+      '"projects"."id" = "modules"."project_id" and "projects"."user_id" =',
     );
-    expect(rows.sql).toContain('or public.is_project_collaborator(');
+    expect(paperJoin).not.toContain('check_module_access');
+    expect(paperJoin).not.toContain('"modules"."created_by"');
+  });
+
+  it('uses the database-visible General title for a non-owner member', async () => {
+    const general = {
+      id: 'general-project',
+      ownerId: 'workspace-owner',
+      title: 'General',
+    };
+    const task: Record<string, unknown> = {
+      id: 'task-1',
+      projectId: general.id,
+      createdBy: 'user-1',
+    };
+    expect(task.createdBy).not.toBe(general.ownerId);
+    // Simulate General being visible through the request's row policy.
+    const columns = Object.keys(getTableColumns(tasks)).map(
+      (key) => task[key] ?? null,
+    );
+    const { rows, result } = await listTasks(undefined, [
+      [...columns, general.title],
+    ]);
+    expect(rows.sql).toContain(
+      'left join "projects" on ("tasks"."module_id" is null and "projects"."id" = "tasks"."project_id" and "projects"."tenant_id" = "tasks"."tenant_id" and "projects"."archived_at" is null) where',
+    );
+    expect(result.data[0]).toMatchObject({
+      projectId: general.id,
+      linkedToLabel: 'General',
+    });
   });
 
   it.each([
