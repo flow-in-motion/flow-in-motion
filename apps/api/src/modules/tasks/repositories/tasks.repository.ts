@@ -6,21 +6,68 @@ import {
   projects,
   taskDescriptionEntries,
   taskMembers,
+  taskTimeEntries,
   tasks,
 } from '@research-tracker/migrations';
 import {
   and,
+  between,
   desc,
   eq,
   exists,
+  getTableColumns,
   ilike,
   inArray,
   isNull,
+  lt,
   or,
   sql,
+  type SQLWrapper,
 } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { getRequestContext } from '../../../db/request-context';
+import type { TaskListOrderOptions } from '../dto/task-list-query.dto';
+
+const linkedToLabel = sql<string>`case
+    when ${tasks.moduleId} is not null then
+      case when ${modules.id} is null then 'Unknown module'
+        else coalesce(nullif(btrim(${modules.shortTitle}), ''),
+          nullif(btrim(${modules.title}), ''), 'Untitled paper')
+      end
+    when ${tasks.projectId} is not null then coalesce(${projects.title}, 'Unknown project')
+    else 'General'
+  end`;
+
+function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
+  const defaultOrder = [desc(tasks.createdAt), desc(tasks.id)];
+  if (!sortBy) return defaultOrder;
+
+  const statusRank = sql`case (select ${enumTable.value} from ${enumTable}
+      where ${enumTable.id} = ${tasks.statusId} and ${enumTable.category} = 'task_status')
+    when 'To do' then 1 when 'Underway' then 2 when 'Waiting' then 3 when 'Complete' then 4 end`;
+  const priorityRank = sql`case (select ${enumTable.value} from ${enumTable}
+      where ${enumTable.id} = ${tasks.priorityId} and ${enumTable.category} = 'importance')
+    when 'Critical' then 1 when 'High' then 2 when 'Medium' then 3 when 'Low' then 4 end`;
+  const title = sql`lower(${tasks.title})`;
+  const sortKeys = {
+    task: title,
+    description: sql`case when btrim(${tasks.description}) <> '' then lower(${tasks.description}) end`,
+    linkedTo: sql`lower(${linkedToLabel})`,
+    status: statusRank,
+    priority: priorityRank,
+    due: tasks.dueDate,
+    est: tasks.estimatedHours,
+    logged: sql`coalesce((select sum(${taskTimeEntries.durationSeconds})
+      from ${taskTimeEntries} where ${taskTimeEntries.taskId} = ${tasks.id}), 0)`,
+    created: tasks.createdAt,
+  } satisfies Record<typeof sortBy, SQLWrapper>;
+  const direction = sortDirection === 'desc' ? sql`desc` : sql`asc`;
+  const primary = sql`${sortKeys[sortBy]} ${direction} nulls last`;
+  return sortBy === 'due'
+    ? [primary, sql`${priorityRank} asc nulls last`, sql`${title} asc`, ...defaultOrder]
+    : [primary, ...defaultOrder];
+}
+
 type TasksWriteDatabase = Pick<
   DrizzleService['db'],
   'select' | 'insert' | 'update' | 'delete'
@@ -139,6 +186,7 @@ export class TasksRepository {
     statuses?: string[],
     priorities?: string[],
     moduleId?: string,
+    options: TaskListOrderOptions = {},
   ) {
     const accessCondition = or(
       eq(tasks.createdBy, callerUserId),
@@ -236,14 +284,50 @@ export class TasksRepository {
         ),
       );
     }
+
+    const { due, today } = options;
+    if (due === 'none') {
+      conditions.push(isNull(tasks.dueDate));
+    } else if (due && today) {
+      const localDate = sql`${today}::date`;
+      conditions.push(
+        due === 'overdue'
+          ? lt(tasks.dueDate, localDate)
+          : between(
+              tasks.dueDate,
+              localDate,
+              sql`${localDate} + ${Number(due) - 1}::integer`,
+            ),
+      );
+    }
     const whereCondition = and(...conditions);
 
     const [data, countResult] = await Promise.all([
       this.drizzle.db
-        .select()
+        .select({ ...getTableColumns(tasks), linkedToLabel })
         .from(tasks)
+        .leftJoin(
+          modules,
+          and(
+            eq(modules.id, tasks.moduleId),
+            eq(modules.tenantId, tasks.tenantId),
+            sql`public.check_module_access(${modules.tenantId}, ${modules.id}, ${callerUserId}::uuid)`,
+          ),
+        )
+        .leftJoin(
+          projects,
+          and(
+            isNull(tasks.moduleId),
+            eq(projects.id, tasks.projectId),
+            eq(projects.tenantId, tasks.tenantId),
+            or(
+              eq(projects.userId, callerUserId),
+              sql`public.is_project_collaborator(${projects.id}, ${callerUserId}::uuid)`,
+            ),
+          ),
+        )
         .where(whereCondition)
-        .orderBy(desc(tasks.createdAt), desc(tasks.id))
+        .orderBy(...taskListOrder(options))
         .limit(limit)
         .offset(offset),
 

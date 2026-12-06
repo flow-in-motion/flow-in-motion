@@ -511,6 +511,7 @@ describe('TasksService', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
       expect(result.data.map((task) => task.id)).toEqual(['task-21']);
       expect(result.meta).toEqual({
@@ -540,6 +541,7 @@ describe('TasksService', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
       expect(result.data).toEqual([]);
       expect(result.meta).toEqual({
@@ -550,11 +552,12 @@ describe('TasksService', () => {
       });
     });
 
-    it('passes multiple filters to the repository and preserves filtered pagination totals', async () => {
+    it('passes sorting and filters through and preserves labels and filtered totals', async () => {
       repository.findVisibleByTenant.mockResolvedValue({
         data: [
           {
             id: 'task-21',
+            linkedToLabel: 'Paper 24',
             createdBy: 'user-1',
             statusId: null,
             priorityId: null,
@@ -567,6 +570,12 @@ describe('TasksService', () => {
 
       const statuses = ['To do', 'Underway', 'Waiting'];
       const priorities = ['High', 'Critical'];
+      const options = {
+        sortBy: 'linkedTo',
+        sortDirection: 'desc',
+        due: '7',
+        today: '2026-12-07',
+      } as const;
 
       const result = await service.list(
         'tenant-1',
@@ -579,6 +588,7 @@ describe('TasksService', () => {
         statuses,
         priorities,
         'paper-24',
+        options,
       );
 
       expect(repository.findVisibleByTenant).toHaveBeenCalledWith(
@@ -592,7 +602,9 @@ describe('TasksService', () => {
         statuses,
         priorities,
         'paper-24',
+        options,
       );
+      expect(result.data[0]?.linkedToLabel).toBe('Paper 24');
       expect(result.meta).toEqual({
         page: 2,
         pageSize: 20,

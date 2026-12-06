@@ -69,6 +69,12 @@ export class TasksController {
       query.statuses,
       query.priorities,
       query.moduleId,
+      {
+        sortBy: query.sortBy,
+        sortDirection: query.sortDirection,
+        due: query.due,
+        today: query.today,
+      },
     );
   }
 
