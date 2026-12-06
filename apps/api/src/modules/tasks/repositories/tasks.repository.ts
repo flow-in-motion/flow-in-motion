@@ -65,7 +65,12 @@ function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
   const direction = sortDirection === 'desc' ? sql`desc` : sql`asc`;
   const primary = sql`${sortKeys[sortBy]} ${direction} nulls last`;
   return sortBy === 'due'
-    ? [primary, sql`${priorityRank} asc nulls last`, sql`${title} asc`, ...defaultOrder]
+    ? [
+        primary,
+        sql`${priorityRank} asc nulls last`,
+        sql`${title} asc`,
+        ...defaultOrder,
+      ]
     : [primary, ...defaultOrder];
 }
 
