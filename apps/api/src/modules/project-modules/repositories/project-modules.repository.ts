@@ -23,6 +23,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   sql,
 } from 'drizzle-orm';
@@ -33,6 +34,12 @@ import type {
 } from '../dto/list-modules-query.dto';
 import type { CurrentlyWithType } from '../dto/create-module.dto';
 import { paperListAccess } from './paper-list-access';
+
+export const UNASSIGNED_STAGE_FILTER = 'Unassigned';
+import {
+  ACTIVE_SUBMISSION_STAGES,
+  ACTIVE_SUBMISSION_STATUSES,
+} from '../active-paper-submission';
 
 @Injectable()
 export class ProjectModulesRepository {
@@ -404,6 +411,82 @@ export class ProjectModulesRepository {
       .orderBy(desc(modules.archivedAt), desc(modules.id));
   }
 
+  private paperSortExpression(sortBy: ModuleSortField) {
+    switch (sortBy) {
+      case 'project':
+        return sql`(
+          select lower(nullif(btrim(${projects.title}), ''))
+          from ${projects}
+          where ${projects.id} = ${modules.projectId}
+            and ${projects.tenantId} = ${modules.tenantId}
+            and ${projects.archivedAt} is null
+        )`;
+      case 'status':
+        return sql`case (select ${enumTable.value} from ${enumTable}
+          where ${enumTable.id} = ${modules.statusId})
+          when 'Proposed' then 0 when 'Active' then 1 when 'Review' then 1
+          when 'Stalled' then 2 when 'Complete' then 3 when 'Parked' then 4
+          when 'Closed' then 5 end`;
+      case 'priority':
+        return sql`case (select ${enumTable.value} from ${enumTable}
+          where ${enumTable.id} = ${modules.priorityId})
+          when 'Critical' then 0 when 'High' then 1
+          when 'Medium' then 2 when 'Low' then 3 end`;
+      case 'stage':
+        return sql`(select lower(nullif(btrim(${enumTable.value}), ''))
+          from ${enumTable} where ${enumTable.id} = ${modules.pipelineStageId})`;
+      case 'submittedTo':
+        // Choose the latest submission before checking whether it is active.
+        return sql`(
+          select case when ${inArray(moduleSubmissions.status, [...ACTIVE_SUBMISSION_STATUSES])}
+            then lower(nullif(btrim(${moduleSubmissions.journalName}), '')) end
+          from ${moduleSubmissions}
+          where ${moduleSubmissions.moduleId} = ${modules.id}
+            and ${moduleSubmissions.tenantId} = ${modules.tenantId}
+            and exists (
+              select 1 from ${enumTable} where ${enumTable.id} = ${modules.pipelineStageId}
+                and ${inArray(enumTable.value, [...ACTIVE_SUBMISSION_STAGES])}
+            )
+          order by ${moduleSubmissions.submittedDate} desc,
+            ${moduleSubmissions.createdAt} desc, ${moduleSubmissions.id} desc
+          limit 1
+        )`;
+      case 'logged':
+        return sql`coalesce((select sum(${taskTimeEntries.durationSeconds})
+          from ${taskTimeEntries} where ${taskTimeEntries.moduleId} = ${modules.id}), 0)`;
+      case 'due':
+        return modules.dueDate;
+      case 'currentlyWith':
+        return sql`lower(nullif(btrim(case
+          when ${modules.currentlyWithType} = 'journal' then 'Journal'
+          when ${modules.currentlyWithType} = 'friendly_reviewer' then 'Friendly reviewer'
+          when ${modules.currentlyWithType} = 'me' then 'Me'
+          when ${modules.assignedToUserId} is not null or ${modules.assignedToInvitationId} is not null
+            then coalesce(${users.displayName}, ${moduleInvitations.name}, 'Collaborator/Coauthor')
+          when ${modules.currentlyWithType} = 'collaborator' then 'Collaborator/Author'
+          when ${modules.currentlyWithType} = 'others' then 'Others'
+          end), ''))`;
+      default:
+        return undefined;
+    }
+  }
+
+  async findActiveProjectTitles(tenantId: string, projectIds: string[]) {
+    const ids = [...new Set(projectIds)];
+    if (!ids.length) return new Map<string, string>();
+    const rows = await this.drizzle.db
+      .select({ id: projects.id, title: projects.title })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.tenantId, tenantId),
+          isNull(projects.archivedAt),
+          inArray(projects.id, ids),
+        ),
+      );
+    return new Map(rows.map(({ id, title }) => [id, title]));
+  }
+
   async findVisibleActiveByTenant(
     tenantId: string,
     callerUserId: string,
@@ -418,6 +501,7 @@ export class ProjectModulesRepository {
     currentlyWithTypes?: CurrentlyWithType[],
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
+    visibleStageValues: string[] = [],
   ) {
     const conditions = [
       eq(modules.tenantId, tenantId),
@@ -481,7 +565,10 @@ export class ProjectModulesRepository {
       );
     }
     if (stages?.length) {
-      conditions.push(
+      const namedStages = stages.filter(
+        (stage) => stage !== UNASSIGNED_STAGE_FILTER,
+      );
+      const stageIs = (values: string[]) =>
         exists(
           this.drizzle.db
             .select({ id: enumTable.id })
@@ -490,11 +577,23 @@ export class ProjectModulesRepository {
               and(
                 eq(enumTable.id, modules.pipelineStageId),
                 eq(enumTable.category, 'module_pipeline_stage'),
-                inArray(enumTable.value, stages),
+                inArray(enumTable.value, values),
               ),
             ),
-        ),
+        );
+      // Like the dashboard pipeline: no stage, or a stage the workspace no
+      // longer shows (hidden or not in its stage list), counts as Unassigned.
+      const unassigned = or(
+        isNull(modules.pipelineStageId),
+        ...(visibleStageValues.length
+          ? [not(stageIs(visibleStageValues))]
+          : []),
       );
+      const stageConditions = [
+        ...(namedStages.length ? [stageIs(namedStages)] : []),
+        ...(stages.includes(UNASSIGNED_STAGE_FILTER) ? [unassigned] : []),
+      ];
+      conditions.push(or(...stageConditions));
     }
     const collaboratorAssigneeFilters = [
       ...(currentlyWithUserIds?.length
@@ -556,6 +655,14 @@ export class ProjectModulesRepository {
               direction(modules.id),
             ]
           : [direction(modules.createdAt), direction(modules.id)];
+    const sortExpression = this.paperSortExpression(sortBy);
+    const order = sortExpression
+      ? [
+          sql`${sortExpression} ${sortDirection === 'asc' ? sql`asc` : sql`desc`} nulls last`,
+          desc(modules.createdAt),
+          desc(modules.id),
+        ]
+      : orderBy;
 
     const [data, countResult] = await Promise.all([
       this.drizzle.db
@@ -572,7 +679,7 @@ export class ProjectModulesRepository {
           eq(moduleInvitations.id, modules.assignedToInvitationId),
         )
         .where(whereCondition)
-        .orderBy(...orderBy)
+        .orderBy(...order)
         .limit(limit)
         .offset(offset),
 

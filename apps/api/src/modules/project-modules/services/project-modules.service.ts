@@ -9,7 +9,10 @@ import { EnumRepository } from '../../enum/repositories/enum.repository';
 import { ModuleCollaboratorsRepository } from '../../module-collaborators/repositories/module-collaborators.repository';
 import { ProjectCollaboratorsRepository } from '../../project-collaborators/repositories/project-collaborators.repository';
 import { TenantSequencesRepository } from '../../tenant-sequences/repositories/tenant-sequences.repository';
-import { ProjectModulesRepository } from '../repositories/project-modules.repository';
+import {
+  ProjectModulesRepository,
+  UNASSIGNED_STAGE_FILTER,
+} from '../repositories/project-modules.repository';
 import { ProjectsRepository } from '../../projects/repositories/projects.repository';
 import {
   assertAllFits,
@@ -26,21 +29,15 @@ import {
   type CurrentlyWithType,
 } from '../dto/create-module.dto';
 import type { ModuleArchiveMode } from '../dto/archive-module.dto';
+import {
+  ACTIVE_SUBMISSION_STAGES,
+  ACTIVE_SUBMISSION_STATUSES,
+} from '../active-paper-submission';
 const ARCHIVE_RETENTION_DAYS = 14;
 // Papers no longer use the "Review" status (being under review is a pipeline
 // stage, not a status). Older clients may still send it, so treat it as Active.
 const RETIRED_PAPER_STATUS = 'Review';
 const DEFAULT_PAPER_STATUS = 'Active';
-const ACTIVE_SUBMISSION_STAGES = new Set([
-  'Submitted, Under Review',
-  'Revisions',
-]);
-const ACTIVE_SUBMISSION_STATUSES = new Set([
-  'Submitted',
-  'Under review',
-  'Revision requested',
-  'Resubmitted',
-]);
 
 function paperStatus(status: string | undefined) {
   return status === RETIRED_PAPER_STATUS ? DEFAULT_PAPER_STATUS : status;
@@ -212,6 +209,12 @@ export class ProjectModulesService {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
     const offset = paginationOffset(requestedPage, limit);
+    // Only the Unassigned filter needs the workspace's visible stage list.
+    const visibleStageValues = stages?.includes(UNASSIGNED_STAGE_FILTER)
+      ? (await this.enumRepository.findEffectiveModuleStages(tenantId))
+          .filter((stage) => !stage.hidden)
+          .map((stage) => stage.value)
+      : [];
 
     const { data, totalItems, summary } =
       await this.repository.findVisibleActiveByTenant(
@@ -228,17 +231,26 @@ export class ProjectModulesService {
         currentlyWithTypes,
         currentlyWithUserIds,
         currentlyWithInvitationIds,
+        visibleStageValues,
       );
 
     assertAllFits(pageSize, totalItems);
 
-    const modulesWithDisplayValues = await this.withDisplayValues(
-      data,
-      callerUserId,
-    );
+    const [modulesWithDisplayValues, projectTitles] = await Promise.all([
+      this.withDisplayValues(data, callerUserId),
+      this.repository.findActiveProjectTitles(
+        tenantId,
+        data.flatMap((paper) => (paper.projectId ? [paper.projectId] : [])),
+      ),
+    ]);
 
     return {
-      data: modulesWithDisplayValues,
+      data: modulesWithDisplayValues.map((paper) => ({
+        ...paper,
+        projectLabel: paper.projectId
+          ? (projectTitles.get(paper.projectId) ?? 'Unknown project')
+          : 'Independent paper',
+      })),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };

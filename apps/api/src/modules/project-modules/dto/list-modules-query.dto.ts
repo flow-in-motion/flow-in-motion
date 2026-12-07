@@ -18,6 +18,14 @@ export const MODULE_SORT_FIELDS = [
   'dateAdded',
   'alphabetical',
   'progress',
+  'project',
+  'status',
+  'priority',
+  'stage',
+  'submittedTo',
+  'logged',
+  'due',
+  'currentlyWith',
 ] as const;
 export const SORT_DIRECTIONS = ['asc', 'desc'] as const;
 

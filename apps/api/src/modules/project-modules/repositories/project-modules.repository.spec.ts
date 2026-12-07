@@ -1,23 +1,27 @@
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import { DrizzleService } from '../../../db/drizzle.service';
+import type {
+  ModuleSortField,
+  SortDirection,
+} from '../dto/list-modules-query.dto';
 import { ProjectModulesRepository } from './project-modules.repository';
 
+function setup() {
+  const queries: { sql: string; params: unknown[] }[] = [];
+  const db = drizzle((sql, params) => {
+    queries.push({ sql, params });
+    return Promise.resolve({ rows: [] });
+  });
+
+  return {
+    queries,
+    repository: new ProjectModulesRepository({
+      db,
+    } as unknown as DrizzleService),
+  };
+}
+
 describe('ProjectModulesRepository submitted journals', () => {
-  function setup() {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    const db = drizzle((sql, params) => {
-      queries.push({ sql, params });
-      return Promise.resolve({ rows: [] });
-    });
-
-    return {
-      queries,
-      repository: new ProjectModulesRepository({
-        db,
-      } as unknown as DrizzleService),
-    };
-  }
-
   it('selects the latest submission for each requested paper in one query', async () => {
     const { queries, repository } = setup();
     const moduleIds = [
@@ -61,5 +65,114 @@ describe('ProjectModulesRepository submitted journals', () => {
 
     expect(await repository.findLatestSubmissionsForModules([])).toEqual([]);
     expect(queries).toHaveLength(0);
+  });
+});
+
+describe('ProjectModulesRepository list order', () => {
+  it.each([
+    [undefined, undefined],
+    ['alphabetical', 'asc'],
+    ['progress', 'desc'],
+  ] as const)(
+    'keeps the main SQL and parameters for %s %s',
+    async (field, direction) => {
+      const { queries, repository } = setup();
+      await repository.findVisibleActiveByTenant(
+        'tenant-1',
+        'user-1',
+        0,
+        20,
+        undefined,
+        undefined,
+        field,
+        direction,
+      );
+      expect(queries).toMatchSnapshot();
+    },
+  );
+
+  it.each([
+    ['project', '"projects"."title"'],
+    ['status', "when 'Proposed' then 0 when 'Active' then 1"],
+    ['priority', "when 'Critical' then 0 when 'High' then 1"],
+    ['stage', 'select lower(nullif(btrim("enum"."value"), \'\'))'],
+    ['submittedTo', '"module_submissions"."submitted_date" desc'],
+    ['logged', 'coalesce((select sum("task_time_entries"."duration_seconds")'],
+    ['due', '"modules"."due_date"'],
+    [
+      'currentlyWith',
+      'coalesce("users"."display_name", "module_invitations"."name"',
+    ],
+  ] satisfies [ModuleSortField, string][])(
+    'orders %s with blanks last and stable ties',
+    async (field, expression) => {
+      for (const direction of ['asc', 'desc'] satisfies SortDirection[]) {
+        const { queries, repository } = setup();
+        await repository.findVisibleActiveByTenant(
+          'tenant-1',
+          'user-1',
+          0,
+          20,
+          undefined,
+          undefined,
+          field,
+          direction,
+        );
+        expect(queries).toHaveLength(2);
+        const sql = queries[0]!.sql;
+        expect(sql.slice(sql.indexOf(' order by '))).toContain(expression);
+        expect(sql).toContain(
+          `${direction} nulls last, "modules"."created_at" desc, "modules"."id" desc limit`,
+        );
+        expect(queries[1]!.sql).not.toContain('order by');
+      }
+    },
+  );
+});
+
+describe('ProjectModulesRepository Unassigned stage filter', () => {
+  async function stageQuery(stages: string[], visibleStageValues: string[]) {
+    const { queries, repository } = setup();
+    await repository.findVisibleActiveByTenant(
+      'tenant-1',
+      'user-1',
+      0,
+      20,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      stages,
+      undefined,
+      undefined,
+      undefined,
+      visibleStageValues,
+    );
+    return queries;
+  }
+
+  it('matches papers with no stage or a stage the workspace no longer shows', async () => {
+    const [list, count] = await stageQuery(['Unassigned'], ['Drafting']);
+    for (const query of [list!, count!]) {
+      expect(query.sql).toContain('"modules"."pipeline_stage_id" is null');
+      expect(query.sql).toContain('not exists');
+      expect(query.params).toContain('Drafting');
+      expect(query.params).not.toContain('Unassigned');
+    }
+  });
+
+  it('combines Unassigned with named stages', async () => {
+    const [list] = await stageQuery(['Unassigned', 'Drafting'], ['Drafting']);
+    expect(list!.sql).toContain('"modules"."pipeline_stage_id" is null');
+    expect(list!.params.filter((param) => param === 'Drafting')).toHaveLength(
+      2,
+    );
+  });
+
+  it('keeps the named-stage filter unchanged without Unassigned', async () => {
+    const [list] = await stageQuery(['Drafting'], []);
+    expect(list!.sql).not.toContain('"modules"."pipeline_stage_id" is null');
+    expect(list!.sql).not.toContain('not exists');
   });
 });
