@@ -12,6 +12,13 @@ describe("NavTree", () => {
     render(<MemoryRouter><NavTree /></MemoryRouter>);
     expect(screen.getByRole("link", { name: "Reviews, HDR examinations" })).toHaveAttribute("href", "/future/reviews-hdr-examinations");
   });
+  it("lists Media as a future feature", () => {
+    expect(
+      navGroups.find((group) => group.label === "Future features")?.items,
+    ).toContainEqual(
+      expect.objectContaining({ label: "Media", to: "/future/media" }),
+    );
+  });
   it("does not list Settings (moved to the account menu at the bottom of the sidebar)", () => {
     render(
       <MemoryRouter>

@@ -14,6 +14,7 @@ const featureNames: Record<string, string> = {
   "hdr-students": "HDR students",
   "journal-rankings-research-lists": "Journal rankings & research lists",
   "log-real-time-activity": "Log real time activity",
+  media: "Media",
   "reviews-hdr-examinations": "Reviews, HDR examinations",
   teaching: "Teaching",
   impact: "Impact, Engagement",
