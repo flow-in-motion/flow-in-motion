@@ -29,11 +29,13 @@ import { getRequestContext } from '../../../db/request-context';
 import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
 import type { TaskListOrderOptions } from '../dto/task-list-query.dto';
 
-const linkedToLabel = sql<string>`case
+const trimmedPaperTitle = sql<string | null>`btrim(${modules.title})`;
+const trimmedPaperShortTitle = sql<string | null>`btrim(${modules.shortTitle})`;
+const linkedToSortLabel = sql<string>`case
     when ${tasks.moduleId} is not null then
       case when ${modules.id} is null then 'Unknown module'
-        else coalesce(nullif(btrim(${modules.shortTitle}), ''),
-          nullif(btrim(${modules.title}), ''), 'Untitled paper')
+        else coalesce(nullif(${trimmedPaperShortTitle}, ''),
+          nullif(${trimmedPaperTitle}, ''), 'Untitled paper')
       end
     when ${tasks.projectId} is not null then coalesce(${projects.title}, 'Unknown project')
     else 'General'
@@ -53,7 +55,7 @@ function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
   const sortKeys = {
     task: title,
     description: sql`case when btrim(${tasks.description}) <> '' then lower(${tasks.description}) end`,
-    linkedTo: sql`lower(${linkedToLabel})`,
+    linkedTo: sql`lower(${linkedToSortLabel})`,
     status: statusRank,
     priority: priorityRank,
     due: tasks.dueDate,
@@ -78,6 +80,9 @@ type TasksWriteDatabase = Pick<
   DrizzleService['db'],
   'select' | 'insert' | 'update' | 'delete'
 >;
+
+type TaskLink = Pick<typeof tasks.$inferSelect, 'moduleId' | 'projectId'>;
+
 @Injectable()
 export class TasksRepository {
   constructor(private readonly drizzle: DrizzleService) {}
@@ -92,6 +97,23 @@ export class TasksRepository {
     }
 
     return this.drizzle.db.transaction((tx) => operation(tx));
+  }
+
+  private activePaperParent() {
+    return or(
+      isNull(modules.projectId),
+      exists(
+        this.drizzle.db
+          .select({ id: projects.id })
+          .from(projects)
+          .where(
+            and(
+              eq(projects.id, modules.projectId),
+              isNull(projects.archivedAt),
+            ),
+          ),
+      ),
+    );
   }
 
   private activeParentCondition() {
@@ -120,20 +142,7 @@ export class TasksRepository {
               and(
                 eq(modules.id, tasks.moduleId),
                 isNull(modules.archivedAt),
-                or(
-                  isNull(modules.projectId),
-                  exists(
-                    this.drizzle.db
-                      .select({ id: projects.id })
-                      .from(projects)
-                      .where(
-                        and(
-                          eq(projects.id, modules.projectId),
-                          isNull(projects.archivedAt),
-                        ),
-                      ),
-                  ),
-                ),
+                this.activePaperParent(),
               ),
             ),
         ),
@@ -308,29 +317,31 @@ export class TasksRepository {
     }
     const whereCondition = and(...conditions);
 
+    const taskRows = this.drizzle.db.select(getTableColumns(tasks)).from(tasks);
+    const orderedRows =
+      options.sortBy === 'linkedTo'
+        ? taskRows
+            .leftJoin(
+              modules,
+              and(
+                eq(modules.id, tasks.moduleId),
+                eq(modules.tenantId, tasks.tenantId),
+                paperListAccess(this.drizzle.db, callerUserId),
+              ),
+            )
+            .leftJoin(
+              projects,
+              and(
+                isNull(tasks.moduleId),
+                eq(projects.id, tasks.projectId),
+                eq(projects.tenantId, tasks.tenantId),
+                isNull(projects.archivedAt),
+              ),
+            )
+        : taskRows;
+
     const [data, countResult] = await Promise.all([
-      this.drizzle.db
-        .select({ ...getTableColumns(tasks), linkedToLabel })
-        .from(tasks)
-        .leftJoin(
-          modules,
-          and(
-            eq(modules.id, tasks.moduleId),
-            eq(modules.tenantId, tasks.tenantId),
-            paperListAccess(this.drizzle.db, callerUserId),
-          ),
-        )
-        .leftJoin(
-          projects,
-          // Like the Projects list (including General), let row-level security
-          // decide which projects this request can read.
-          and(
-            isNull(tasks.moduleId),
-            eq(projects.id, tasks.projectId),
-            eq(projects.tenantId, tasks.tenantId),
-            isNull(projects.archivedAt),
-          ),
-        )
+      orderedRows
         .where(whereCondition)
         .orderBy(...taskListOrder(options))
         .limit(limit)
@@ -350,6 +361,73 @@ export class TasksRepository {
       totalItems: countResult[0]?.count ?? 0,
       summary: { open: countResult[0]?.open ?? 0 },
     };
+  }
+
+  async findLinkedLabels(
+    tenantId: string,
+    callerUserId: string,
+    links: TaskLink[],
+  ) {
+    const moduleIds = new Set<string>();
+    const projectIds = new Set<string>();
+    for (const { moduleId, projectId } of links) {
+      if (moduleId) moduleIds.add(moduleId);
+      else if (projectId) projectIds.add(projectId);
+    }
+
+    const labels = {
+      papers: new Map<string, string>(),
+      projects: new Map<string, string>(),
+    };
+    if (!moduleIds.size && !projectIds.size) return labels;
+
+    const paperNames = this.drizzle.db
+      .select({
+        id: modules.id,
+        kind: sql<'paper' | 'project'>`'paper'`,
+        title: trimmedPaperTitle,
+        shortTitle: trimmedPaperShortTitle,
+      })
+      .from(modules)
+      .where(
+        and(
+          inArray(modules.id, [...moduleIds]),
+          eq(modules.tenantId, tenantId),
+          isNull(modules.archivedAt),
+          this.activePaperParent(),
+          paperListAccess(this.drizzle.db, callerUserId),
+        ),
+      );
+    // The Projects list relies on the request's row rules, including for General.
+    const projectNames = this.drizzle.db
+      .select({
+        id: projects.id,
+        kind: sql<'paper' | 'project'>`'project'`,
+        title: projects.title,
+        shortTitle: sql<string | null>`null::text`,
+      })
+      .from(projects)
+      .where(
+        and(
+          inArray(projects.id, [...projectIds]),
+          eq(projects.tenantId, tenantId),
+          isNull(projects.archivedAt),
+        ),
+      );
+
+    const names = await (moduleIds.size && projectIds.size
+      ? paperNames.unionAll(projectNames)
+      : moduleIds.size
+        ? paperNames
+        : projectNames);
+    for (const { id, kind, title, shortTitle } of names) {
+      if (kind === 'paper') {
+        labels.papers.set(id, shortTitle || title || 'Untitled paper');
+      } else if (title !== null) {
+        labels.projects.set(id, title);
+      }
+    }
+    return labels;
   }
 
   async create(values: {

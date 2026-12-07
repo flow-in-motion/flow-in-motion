@@ -121,13 +121,21 @@ export class TasksService {
 
     assertAllFits(pageSize, totalItems);
 
-    const shaped = await this.withLoggedTime(
-      await this.withDisplayValues(rows),
-      callerUserId,
-    );
+    const [displayRows, labels] = await Promise.all([
+      this.withDisplayValues(rows),
+      this.repository.findLinkedLabels(tenantId, callerUserId, rows),
+    ]);
+    const shaped = await this.withLoggedTime(displayRows, callerUserId);
 
     return {
-      data: shaped,
+      data: shaped.map((task) => ({
+        ...task,
+        linkedToLabel: task.moduleId
+          ? (labels.papers.get(task.moduleId) ?? 'Unknown module')
+          : task.projectId
+            ? (labels.projects.get(task.projectId) ?? 'Unknown project')
+            : 'General',
+      })),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
