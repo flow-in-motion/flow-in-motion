@@ -106,6 +106,7 @@ export function ModuleCollaboratorsManager({
       onRemoveCollaborator={(userId) => removeCollaborator.mutate(userId)}
       isRemoving={removeCollaborator.isPending}
       canManage={canManage}
+      canRemoveSelf={false}
     />
   );
 }

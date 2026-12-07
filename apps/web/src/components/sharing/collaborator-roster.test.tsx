@@ -683,6 +683,50 @@ describe("CollaboratorRoster", () => {
     expect(screen.queryByText("pending@other.org")).not.toBeInTheDocument();
   });
 
+  it("can hide Remove on the viewer's own row", () => {
+    const collaborators = [
+      {
+        id: "collab-me",
+        userId: "user-owner",
+        displayName: "Me Myself",
+        email: "me@example.com",
+        affiliation: null,
+        role: "Collaborator",
+      },
+      {
+        id: "collab-sam",
+        userId: "user-sam",
+        displayName: "Sam Coauthor",
+        email: "sam@example.com",
+        affiliation: null,
+        role: "Collaborator",
+      },
+    ];
+    const props = {
+      target: "module" as const,
+      tenantId: "tenant-1",
+      entityId: "module-1",
+      entityTitle: "Paper",
+      ownerUserId: "user-paper-owner",
+      members: [],
+      collaborators,
+      onRemoveCollaborator: vi.fn(),
+      canManage: true,
+    };
+
+    const { unmount } = render(<CollaboratorRoster {...props} />);
+    expect(screen.getByRole("button", { name: "Remove Me Myself" })).toBeInTheDocument();
+    unmount();
+
+    render(<CollaboratorRoster {...props} canRemoveSelf={false} />);
+    expect(
+      screen.queryByRole("button", { name: "Remove Me Myself" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove Sam Coauthor" }),
+    ).toBeInTheDocument();
+  });
+
   it("hides the add-collaborator form and management actions when the viewer can't manage", () => {
     invitations.current = [];
 

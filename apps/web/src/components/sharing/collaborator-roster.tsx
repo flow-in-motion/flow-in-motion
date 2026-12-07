@@ -48,6 +48,8 @@ interface CollaboratorRosterProps {
   showInvitations?: boolean;
   noCollaboratorsMessage?: string;
   embedded?: boolean;
+  /** Offer Remove on the viewer's own row. Papers turn this off. */
+  canRemoveSelf?: boolean;
 }
 
 /** Builds a mailto: link pre-filled with a sample invite message, so the
@@ -124,6 +126,7 @@ export function CollaboratorRoster({
   canManage,
   showInvitations = canManage,
   noCollaboratorsMessage = "No additional collaborators yet.",
+  canRemoveSelf = true,
 }: CollaboratorRosterProps) {
   const AddForm = embedded ? "div" : "form";
   const me = useMe();
@@ -411,7 +414,9 @@ export function CollaboratorRoster({
               <Badge variant="outline">
                 {collaborator.role ?? "Collaborator"}
               </Badge>
-              {canManage && collaborator.userId !== ownerUserId ? (
+              {canManage &&
+              collaborator.userId !== ownerUserId &&
+              (canRemoveSelf || collaborator.userId !== me.data?.id) ? (
                 <button
                   type="button"
                   aria-label={`Remove ${collaborator.displayName ?? "collaborator"}`}
