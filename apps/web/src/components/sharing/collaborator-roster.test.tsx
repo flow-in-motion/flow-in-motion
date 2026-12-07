@@ -581,6 +581,108 @@ describe("CollaboratorRoster", () => {
     expect(email).toHaveValue("new@example.com");
   });
 
+  it("shows the collaborator search when only invitations are listed", () => {
+    invitations.current = [
+      {
+        id: "invite-1",
+        taskId: "task-1",
+        email: "jamie@example.com",
+        name: "Jamie Collaborator",
+        affiliation: "Example University",
+        invitedBy: "user-owner",
+        status: "draft",
+        expiresAt: null,
+        ...timestamps,
+      },
+    ];
+
+    render(
+      <CollaboratorRoster
+        target="module"
+        tenantId="tenant-1"
+        entityId="module-1"
+        entityTitle="Paper"
+        members={[]}
+        collaborators={[]}
+        onRemoveCollaborator={vi.fn()}
+        canManage
+      />,
+    );
+
+    expect(
+      screen.getByRole("textbox", {
+        name: "Search collaborators by name, email, or affiliation",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("searches invited people by name, email and affiliation", () => {
+    invitations.current = [
+      {
+        id: "invite-1",
+        taskId: "task-1",
+        email: "jamie@example.com",
+        name: "Jamie Collaborator",
+        affiliation: "Example University",
+        invitedBy: "user-owner",
+        status: "draft",
+        expiresAt: null,
+        ...timestamps,
+      },
+      {
+        id: "invite-2",
+        taskId: "task-1",
+        email: "pending@other.org",
+        name: null,
+        affiliation: "Other Institute",
+        invitedBy: "user-owner",
+        status: "pending",
+        expiresAt: "2026-12-31T00:00:00.000Z",
+        ...timestamps,
+      },
+    ];
+
+    render(
+      <CollaboratorRoster
+        target="module"
+        tenantId="tenant-1"
+        entityId="module-1"
+        entityTitle="Paper"
+        members={[]}
+        collaborators={[
+          {
+            id: "collab-1",
+            userId: "user-sam",
+            displayName: "Sam Coauthor",
+            email: "sam@example.com",
+            affiliation: null,
+            role: "Collaborator",
+          },
+        ]}
+        onRemoveCollaborator={vi.fn()}
+        canManage
+      />,
+    );
+
+    const search = screen.getByRole("textbox", {
+      name: "Search collaborators by name, email, or affiliation",
+    });
+
+    fireEvent.change(search, { target: { value: "jamie" } });
+    expect(screen.getByText("Jamie Collaborator")).toBeInTheDocument();
+    expect(screen.queryByText("pending@other.org")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sam Coauthor")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "other institute" } });
+    expect(screen.getByText("pending@other.org")).toBeInTheDocument();
+    expect(screen.queryByText("Jamie Collaborator")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "example.com" } });
+    expect(screen.getByText("Jamie Collaborator")).toBeInTheDocument();
+    expect(screen.getByText("Sam Coauthor")).toBeInTheDocument();
+    expect(screen.queryByText("pending@other.org")).not.toBeInTheDocument();
+  });
+
   it("hides the add-collaborator form and management actions when the viewer can't manage", () => {
     invitations.current = [];
 

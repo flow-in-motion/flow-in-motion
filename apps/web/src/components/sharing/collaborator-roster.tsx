@@ -172,15 +172,16 @@ export function CollaboratorRoster({
   const showOwnerRow = !ownerIsCollaborator && Boolean(owner);
 
   const trimmedFilterQuery = filterQuery.trim().toLowerCase();
-  const filteredCollaborators = trimmedFilterQuery
-    ? collaborators.filter((collaborator) =>
-        [
-          collaborator.displayName,
-          collaborator.email,
-          collaborator.affiliation,
-        ].some((value) => value?.toLowerCase().includes(trimmedFilterQuery)),
-      )
-    : collaborators;
+  const matchesFilter = (...values: (string | null | undefined)[]) =>
+    !trimmedFilterQuery ||
+    values.some((value) => value?.toLowerCase().includes(trimmedFilterQuery));
+  const filteredCollaborators = collaborators.filter((collaborator) =>
+    matchesFilter(
+      collaborator.displayName,
+      collaborator.email,
+      collaborator.affiliation,
+    ),
+  );
 
   const invitations = showInvitations ? (invitationsQuery.data ?? []) : [];
   const drafts = invitations.filter(
@@ -189,6 +190,13 @@ export function CollaboratorRoster({
   const pending = invitations.filter(
     (invitation) => invitation.status === "pending",
   );
+  // Invited people stay listed until they join, so the search covers them too.
+  const matchesInvitation = (invitation: (typeof invitations)[number]) =>
+    matchesFilter(invitation.name, invitation.email, invitation.affiliation);
+  const filteredDrafts = drafts.filter(matchesInvitation);
+  const filteredPending = pending.filter(matchesInvitation);
+  const hasListedPeople =
+    collaborators.length > 0 || drafts.length > 0 || pending.length > 0;
 
   const collaboratorEmails = new Set(
     collaborators
@@ -254,8 +262,8 @@ export function CollaboratorRoster({
     trimmedFilterQuery.length > 0 &&
     filteredCollaborators.length === 0 &&
     !showOwnerRow &&
-    drafts.length === 0 &&
-    pending.length === 0;
+    filteredDrafts.length === 0 &&
+    filteredPending.length === 0;
 
   function resetForm() {
     setName("");
@@ -374,7 +382,7 @@ export function CollaboratorRoster({
 
   return (
     <div className="flex flex-col gap-4">
-      {collaborators.length > 0 ? (
+      {hasListedPeople ? (
         <SearchInput
           value={filterQuery}
           onChange={(event) => setFilterQuery(event.target.value)}
@@ -418,7 +426,7 @@ export function CollaboratorRoster({
           </div>
         ))}
 
-        {drafts.map((invitation) => (
+        {filteredDrafts.map((invitation) => (
           <div
             key={invitation.id}
             className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border bg-muted/20 p-3"
@@ -467,7 +475,7 @@ export function CollaboratorRoster({
           </div>
         ))}
 
-        {pending.map((invitation) => (
+        {filteredPending.map((invitation) => (
           <div
             key={invitation.id}
             className="flex items-center justify-between gap-3 rounded-md border bg-amber-50/60 p-3 dark:bg-amber-950/10"
