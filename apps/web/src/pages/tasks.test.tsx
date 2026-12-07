@@ -8,12 +8,14 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { SortDirection, TaskSortField } from "@/api/hooks";
 import TasksPage from "@/pages/tasks";
 const hookMocks = vi.hoisted(() => ({
   useTasks: vi.fn(),
   updateTask: vi.fn(),
   search: vi.fn(),
   filters: vi.fn(),
+  sortRequests: vi.fn(),
   completedRequests: vi.fn(),
   activeTasksPending: false,
   pendingStatus: null as string | null,
@@ -29,6 +31,7 @@ type TaskFixture = {
   tenantId: string;
   projectId: string | null;
   moduleId: string | null;
+  linkedToLabel?: string;
   createdBy: string;
   title: string;
   description: string | null;
@@ -154,6 +157,8 @@ vi.mock("@/api/hooks", async () => {
         search?: string;
         statuses?: readonly string[];
         priorities?: readonly string[];
+        sortBy?: TaskSortField;
+        sortDirection?: SortDirection;
       },
     ) => {
       void enabled;
@@ -161,6 +166,10 @@ vi.mock("@/api/hooks", async () => {
       const isCompletedQuery =
         options?.statuses?.length === 1 &&
         options.statuses[0] === "Complete";
+
+      hookMocks.sortRequests({
+        completed: isCompletedQuery, page, sortBy: options?.sortBy, sortDirection: options?.sortDirection,
+      });
 
       if (isCompletedQuery) {
         hookMocks.completedRequests({
@@ -292,6 +301,7 @@ vi.mock("@/api/hooks", async () => {
 describe("TasksPage", () => {
   beforeEach(() => {
     hookMocks.completedRequests.mockClear();
+    hookMocks.sortRequests.mockClear();
     hookMocks.activeTasksPending = false;
     hookMocks.pendingStatus = null;
     fixtures.sharingEnabled = false;
@@ -773,6 +783,7 @@ describe("TasksPage", () => {
         .map((task) => ({
           ...task,
           moduleId: "paper-outside-page",
+          linkedToLabel: "Quantum paper",
           title: "Prepare draft",
         })),
     );
@@ -790,6 +801,9 @@ describe("TasksPage", () => {
     expect(
       screen.getByRole("link", { name: "Prepare draft" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Quantum paper" })).toHaveAttribute(
+      "href", "/modules/paper-outside-page",
+    );
   });
 
   it("returns to page 1 when the search changes", async () => {
@@ -849,15 +863,76 @@ describe("TasksPage", () => {
 
     expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
-  it("describes Priority sorting with Low first in ascending order", () => {
+  it("requests the default sort and starts on page 1 when the sort changes", () => {
+    hookMocks.pagination.totalItems = 21;
+    hookMocks.pagination.totalPages = 2;
+    renderTasks();
+
+    expect(hookMocks.sortRequests).toHaveBeenCalledWith({
+      completed: false, page: 1, sortBy: "due", sortDirection: "asc",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(hookMocks.sortRequests).toHaveBeenCalledWith({
+      completed: false, page: 2, sortBy: "due", sortDirection: "asc",
+    });
+
+    hookMocks.sortRequests.mockClear();
+    const sort = screen.getByRole("button", { name: "Sort by Linked to" });
+    fireEvent.click(sort);
+    expect(hookMocks.sortRequests).toHaveBeenCalledWith({
+      completed: false, page: 1, sortBy: "linkedTo", sortDirection: "asc",
+    });
+    expect(hookMocks.sortRequests).not.toHaveBeenCalledWith(
+      expect.objectContaining({ completed: false, page: 2 }),
+    );
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    fireEvent.click(sort);
+    expect(hookMocks.sortRequests).toHaveBeenCalledWith({
+      completed: false, page: 1, sortBy: "linkedTo", sortDirection: "desc",
+    });
+  });
+
+  it("keeps the server order and label in both lists and leaves Completed unsorted by the page", () => {
+    const base = store.getTasks()[0]!;
+    store.setTasks([
+      { ...base, id: "open-z", title: "Open later", dueDate: "2026-12-15" },
+      { ...base, id: "open-a", title: "Open sooner", dueDate: "2026-12-10" },
+      {
+        ...base, id: "done-newer", title: "Done newer", status: "Complete",
+        projectId: "project-outside-page", linkedToLabel: "Earlier project",
+        createdAt: "2026-12-07T00:00:00.000Z",
+      },
+      { ...base, id: "done-older", title: "Done older", status: "Complete" },
+    ]);
+    renderTasks();
+
+    expect(screen.getAllByRole("link", { name: /^Open (later|sooner)$/ }).map((link) => link.textContent))
+      .toEqual(["Open later", "Open sooner"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Completed tasks/ }));
+    const completed = within(document.getElementById("completed-tasks-content")!);
+    expect(completed.getByText("Earlier project")).toBeVisible();
+    expect(completed.getAllByRole("link", { name: /^Done (newer|older)$/ }).map((link) => link.textContent))
+      .toEqual(["Done newer", "Done older"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Priority" }));
+    const completedRequests = hookMocks.sortRequests.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.completed);
+    expect(completedRequests.length).toBeGreaterThan(0);
+    for (const request of completedRequests) {
+      expect(request.sortBy).toBeUndefined();
+      expect(request.sortDirection).toBeUndefined();
+    }
+  });
+
+  it("describes Priority sorting with Critical first in ascending order", () => {
     renderTasks();
 
     const sort = screen.getByRole("button", { name: "Sort by Priority" });
     fireEvent.click(sort);
-    expect(screen.getByText("Low first")).toBeVisible();
-    fireEvent.click(sort);
     expect(screen.getByText("Critical first")).toBeVisible();
-    expect(screen.queryByText("Low first")).not.toBeInTheDocument();
+    fireEvent.click(sort);
+    expect(screen.getByText("Low first")).toBeVisible();
+    expect(screen.queryByText("Critical first")).not.toBeInTheDocument();
   });
 
   it("shows the due date in the table and new-task form", () => {
@@ -952,6 +1027,7 @@ describe("TasksPage", () => {
         tenantId: fixtures.tenantId,
         projectId: "project-1",
         moduleId: "module-1",
+        linkedToLabel: "Assay optimization",
         createdBy: "user-owner",
         title: "Run inhibition assay",
         description: null,

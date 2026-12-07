@@ -1,5 +1,5 @@
 import { useListSearch } from "@/hooks/use-list-search";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCheck,
   ChevronDown,
@@ -24,6 +24,8 @@ import {
   useProjects,
   useTrackEvent,
   type ApiTask,
+  type SortDirection,
+  type TaskSortField,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
 import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
@@ -45,7 +47,6 @@ import {
 } from "@/components/ui/dialog";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { formatListDate, isOverdue } from "@/lib/list-format";
-import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { priorityPillClass, statusPillClass } from "@/lib/tones";
@@ -58,42 +59,30 @@ const STATUS_OPTIONS = ["To do", "Underway", "Waiting", "Complete"] as const;
 const ACTIVE_STATUS_OPTIONS = ["To do", "Underway", "Waiting"] as const;
 const PRIORITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const;
 
-type SortColumn =
-  | "task"
-  | "description"
-  | "project"
-  | "status"
-  | "priority"
-  | "due"
-  | "est"
-  | "logged"
-  | "created";
-type SortDirection = "asc" | "desc";
+type SortColumn = Exclude<TaskSortField, "linkedTo"> | "project";
+const DEFAULT_TASK_SORT: { column: SortColumn; direction: SortDirection } = {
+  column: "due",
+  direction: "asc",
+};
 
 const TASK_COLUMNS = [
   { id: "task", label: "Task and To Do", width: "minmax(240px,1.5fr)", hintKind: "text" },
   { id: "description", label: "Description", width: "minmax(260px,2fr)", hintKind: "text" },
   { id: "project", label: "Linked to", width: "170px", hintKind: "text" },
   { id: "status", label: "Status", width: "110px", hintKind: "order" },
-  { id: "priority", label: "Priority", width: "110px", hintKind: "priorityLowFirst" },
+  { id: "priority", label: "Priority", width: "110px", hintKind: "priorityCriticalFirst" },
   { id: "due", label: "Due", width: "110px", hintKind: "due" },
   { id: "est", label: "Est.", width: "80px", hintKind: "number" },
   { id: "logged", label: "Logged", width: "90px", hintKind: "number" },
   { id: "created", label: "Created", width: "150px", hintKind: "created" },
 ] as const;
 
-const STATUS_ORDER: Record<string, number> = {
-  "To do": 0,
-  Underway: 1,
-  Waiting: 2,
-  Complete: 3,
-};
-const PRIORITY_ORDER: Record<string, number> = {
-  Low: 0,
-  Medium: 1,
-  High: 2,
-  Critical: 3,
-};
+function linkTargetLabel(task: ApiTask) {
+  if (task.linkedToLabel != null) return task.linkedToLabel;
+  if (task.moduleId) return "Unknown module";
+  if (task.projectId) return "Unknown project";
+  return "General";
+}
 
 export default function TasksPage() {
   const workspace = useCurrentWorkspace();
@@ -138,6 +127,18 @@ const [selectedPriorities, setSelectedPriorities] =
     "tasks:completed-page-size",
     20,
   );
+  const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
+    me.data?.id,
+    tenantId,
+    "tasks:sort-column",
+    DEFAULT_TASK_SORT.column,
+  );
+  const [sortDirection, setSortDirection] = useSessionListState<SortDirection>(
+    me.data?.id,
+    tenantId,
+    "tasks:sort-direction",
+    DEFAULT_TASK_SORT.direction,
+  );
 
   const activeStatuses = ACTIVE_STATUS_OPTIONS.filter((status) =>
     selectedStatuses.has(status),
@@ -147,7 +148,7 @@ const [selectedPriorities, setSelectedPriorities] =
     selectedPriorities.has(priority),
   );
 
-    const tasksQuery = useTasks(tenantId, undefined, page, true, {
+  const tasksQuery = useTasks(tenantId, undefined, page, true, {
     pageSize,
     search: requestSearch,
     statuses:
@@ -155,6 +156,8 @@ const [selectedPriorities, setSelectedPriorities] =
         ? activeStatuses
         : ACTIVE_STATUS_OPTIONS,
     priorities: priorityFilters,
+    sortBy: sortColumn === "project" ? "linkedTo" : sortColumn,
+    sortDirection,
   });
   const hasActiveTaskData = tasksQuery.data !== undefined;
   const [hasLoadedActiveTasks, setHasLoadedActiveTasks] = useState(false);
@@ -180,7 +183,9 @@ const [selectedPriorities, setSelectedPriorities] =
     (task) => task.status === "Complete",
   );
   const completedMeta = completedQuery.data?.meta;
-  const tasks = tasksQuery.data?.data ?? [];
+  const visibleTasks = (tasksQuery.data?.data ?? []).filter(
+    (task) => task.status !== "Complete",
+  );
   const paginationMeta = tasksQuery.data?.meta;
   const projectsQuery = useProjects(tenantId);
   const projects = projectsQuery.data?.data ?? [];
@@ -198,18 +203,6 @@ const [selectedPriorities, setSelectedPriorities] =
   const updateTask = useUpdateTask(tenantId);
   const deleteTask = useDeleteTask(tenantId);
   const trackEvent = useTrackEvent(tenantId);
-  const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
-    me.data?.id,
-    tenantId,
-    "tasks:sort-column",
-    "due",
-  );
-  const [sortDirection, setSortDirection] = useSessionListState<SortDirection>(
-    me.data?.id,
-    tenantId,
-    "tasks:sort-direction",
-    "asc",
-  );
   useEffect(() => {
     setPage(1);
   }, [
@@ -217,8 +210,6 @@ const [selectedPriorities, setSelectedPriorities] =
     tenantId,
     selectedStatuses,
     selectedPriorities,
-    sortColumn,
-    sortDirection,
   ]);
   useEffect(() => {
     setCompletedPage(1);
@@ -237,34 +228,8 @@ const [selectedPriorities, setSelectedPriorities] =
     .map((column) => column.width)
     .join(" ");
 
-  const projectById = useMemo(() => {
-    const map = new Map<string, string>();
-
-    for (const project of projects) {
-      map.set(project.id, project.title);
-    }
-
-    if (generalProject) {
-      map.set(generalProject.id, generalProject.title);
-    }
-
-    return map;
-  }, [projects, generalProject]);
-
-  const moduleById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const module of modules) map.set(module.id, paperDisplayTitle(module));
-    return map;
-  }, [modules]);
-
-  function linkTargetLabel(task: ApiTask) {
-    if (task.moduleId) return moduleById.get(task.moduleId) ?? "Unknown module";
-    if (task.projectId)
-      return projectById.get(task.projectId) ?? "Unknown project";
-    return "General";
-  }
-
   function handleSort(column: SortColumn) {
+    setPage(1);
     if (column === sortColumn) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -272,50 +237,6 @@ const [selectedPriorities, setSelectedPriorities] =
       setSortDirection("asc");
     }
   }
-
-  function compareTasks(a: ApiTask, b: ApiTask, column: SortColumn) {
-    switch (column) {
-      case "task":
-        return a.title.localeCompare(b.title);
-      case "description":
-        return (a.description ?? "").localeCompare(b.description ?? "");
-      case "project":
-        return linkTargetLabel(a).localeCompare(linkTargetLabel(b));
-      case "status":
-        return (
-          (STATUS_ORDER[a.status ?? ""] ?? 99) -
-          (STATUS_ORDER[b.status ?? ""] ?? 99)
-        );
-      case "priority":
-        return (
-          (PRIORITY_ORDER[a.priority ?? ""] ?? 99) -
-          (PRIORITY_ORDER[b.priority ?? ""] ?? 99)
-        );
-      case "due":
-        return (a.dueDate ?? "").localeCompare(b.dueDate ?? "");
-      case "est":
-        return Number(a.estimatedHours ?? 0) - Number(b.estimatedHours ?? 0);
-      case "logged":
-        return (a.loggedSeconds ?? 0) - (b.loggedSeconds ?? 0);
-      case "created":
-        return a.createdAt.localeCompare(b.createdAt);
-    }
-  }
-
-  const visibleTasks = useMemo(() => {
-    return tasks.filter((task) => task.status !== "Complete").sort(
-      (a, b) =>
-        compareTasks(a, b, sortColumn) * (sortDirection === "asc" ? 1 : -1),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    tasks,
-    search,
-    sortColumn,
-    sortDirection,
-    projectById,
-    moduleById,
-  ]);
 
   const hasActiveFilters =
     search !== "" ||

@@ -9,6 +9,7 @@ import { ProjectModulesRepository } from '../../project-modules/repositories/pro
 import { ProjectsRepository } from '../../projects/repositories/projects.repository';
 import { TaskMembersRepository } from '../../task-members/repositories/task-members.repository';
 import { TenantSequencesRepository } from '../../tenant-sequences/repositories/tenant-sequences.repository';
+import type { TaskListOrderOptions } from '../dto/task-list-query.dto';
 import { TaskTimeEntriesRepository } from '../repositories/task-time-entries.repository';
 import { TasksRepository } from '../repositories/tasks.repository';
 import {
@@ -94,6 +95,7 @@ export class TasksService {
     statuses?: string[],
     priorities?: string[],
     moduleId?: string,
+    options?: TaskListOrderOptions,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
@@ -114,17 +116,26 @@ export class TasksService {
       statuses,
       priorities,
       moduleId,
+      options,
     );
 
     assertAllFits(pageSize, totalItems);
 
-    const shaped = await this.withLoggedTime(
-      await this.withDisplayValues(rows),
-      callerUserId,
-    );
+    const [displayRows, labels] = await Promise.all([
+      this.withDisplayValues(rows),
+      this.repository.findLinkedLabels(tenantId, callerUserId, rows),
+    ]);
+    const shaped = await this.withLoggedTime(displayRows, callerUserId);
 
     return {
-      data: shaped,
+      data: shaped.map((task) => ({
+        ...task,
+        linkedToLabel: task.moduleId
+          ? (labels.papers.get(task.moduleId) ?? 'Unknown module')
+          : task.projectId
+            ? (labels.projects.get(task.projectId) ?? 'Unknown project')
+            : 'General',
+      })),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };

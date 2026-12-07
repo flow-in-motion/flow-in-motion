@@ -21,6 +21,7 @@ describe('TasksService', () => {
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
     findVisibleByTenant: jest.Mock;
+    findLinkedLabels: jest.Mock;
     findByCreator: jest.Mock;
     findByIds: jest.Mock;
     create: jest.Mock;
@@ -50,6 +51,10 @@ describe('TasksService', () => {
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
       findVisibleByTenant: jest.fn(),
+      findLinkedLabels: jest.fn().mockResolvedValue({
+        papers: new Map(),
+        projects: new Map(),
+      }),
       findByCreator: jest.fn(),
       findByIds: jest.fn(),
       create: jest.fn(),
@@ -441,6 +446,7 @@ describe('TasksService', () => {
       await expect(
         service.list('tenant-1', 'user-1', 1, 'all'),
       ).rejects.toThrow('All is limited');
+      expect(repository.findLinkedLabels).not.toHaveBeenCalled();
     });
 
     it('returns every matching row in one bounded All response', async () => {
@@ -511,6 +517,7 @@ describe('TasksService', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
       expect(result.data.map((task) => task.id)).toEqual(['task-21']);
       expect(result.meta).toEqual({
@@ -540,6 +547,7 @@ describe('TasksService', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
       expect(result.data).toEqual([]);
       expect(result.meta).toEqual({
@@ -550,23 +558,36 @@ describe('TasksService', () => {
       });
     });
 
-    it('passes multiple filters to the repository and preserves filtered pagination totals', async () => {
+    it('passes sorting and filters through and preserves labels and filtered totals', async () => {
+      const pageRows = [
+        {
+          id: 'task-21',
+          moduleId: 'paper-24',
+          projectId: 'parent-1',
+          createdBy: 'user-1',
+          statusId: null,
+          priorityId: null,
+          visibilityId: null,
+        },
+      ];
       repository.findVisibleByTenant.mockResolvedValue({
-        data: [
-          {
-            id: 'task-21',
-            createdBy: 'user-1',
-            statusId: null,
-            priorityId: null,
-            visibilityId: null,
-          },
-        ],
+        data: pageRows,
         totalItems: 21,
         summary: { open: 21 },
+      });
+      repository.findLinkedLabels.mockResolvedValue({
+        papers: new Map([['paper-24', 'Paper 24']]),
+        projects: new Map([['parent-1', 'Parent project']]),
       });
 
       const statuses = ['To do', 'Underway', 'Waiting'];
       const priorities = ['High', 'Critical'];
+      const options = {
+        sortBy: 'linkedTo',
+        sortDirection: 'desc',
+        due: '7',
+        today: '2026-12-07',
+      } as const;
 
       const result = await service.list(
         'tenant-1',
@@ -579,6 +600,7 @@ describe('TasksService', () => {
         statuses,
         priorities,
         'paper-24',
+        options,
       );
 
       expect(repository.findVisibleByTenant).toHaveBeenCalledWith(
@@ -592,7 +614,15 @@ describe('TasksService', () => {
         statuses,
         priorities,
         'paper-24',
+        options,
       );
+      expect(repository.findLinkedLabels).toHaveBeenCalledTimes(1);
+      expect(repository.findLinkedLabels).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        pageRows,
+      );
+      expect(result.data[0]?.linkedToLabel).toBe('Paper 24');
       expect(result.meta).toEqual({
         page: 2,
         pageSize: 20,
@@ -600,6 +630,37 @@ describe('TasksService', () => {
         totalPages: 2,
       });
       expect(result.summary).toEqual({ open: 21 });
+    });
+
+    it('labels project and General tasks and keeps fallbacks for unreadable links', async () => {
+      const links = [
+        { moduleId: null, projectId: 'visible-project' },
+        { moduleId: 'unreadable-paper', projectId: 'visible-project' },
+        { moduleId: null, projectId: 'unreadable-project' },
+        { moduleId: null, projectId: null },
+      ];
+      repository.findVisibleByTenant.mockResolvedValue({
+        data: links.map((link, i) => ({
+          ...link,
+          id: `task-${i}`,
+          statusId: null,
+          priorityId: null,
+          visibilityId: null,
+        })),
+        totalItems: links.length,
+      });
+      repository.findLinkedLabels.mockResolvedValue({
+        papers: new Map(),
+        projects: new Map([['visible-project', 'Visible project']]),
+      });
+
+      const result = await service.list('tenant-1', 'user-1', 1, 20);
+      expect(result.data.map((row) => row.linkedToLabel)).toEqual([
+        'Visible project',
+        'Unknown module',
+        'Unknown project',
+        'General',
+      ]);
     });
   });
 

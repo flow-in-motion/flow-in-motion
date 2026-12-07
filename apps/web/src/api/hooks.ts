@@ -234,6 +234,8 @@ export interface ApiTask {
    */
   loggedSeconds?: number;
   myLoggedSeconds?: number;
+  /** Display label supplied by the workspace task list. */
+  linkedToLabel?: string;
 }
 
 export interface ApiTaskDescriptionEntry {
@@ -2502,12 +2504,30 @@ export type UpdateTaskInput = Omit<
   dueDate?: string | null;
 };
 
+export type TaskSortField =
+  | "task"
+  | "description"
+  | "linkedTo"
+  | "status"
+  | "priority"
+  | "due"
+  | "est"
+  | "logged"
+  | "created";
+
+interface TaskSortAndDueOptions {
+  sortBy?: TaskSortField;
+  sortDirection?: SortDirection;
+  due?: "overdue" | "7" | "14" | "30" | "none";
+  today?: string;
+}
+
 export function useTasks(
   tenantId: string,
   projectId?: string,
   page = 1,
   enabled = true,
-  options?: {
+  options?: TaskSortAndDueOptions & {
     pageSize?: number | "all";
     search?: string;
     projectOnly?: boolean;
@@ -2520,6 +2540,16 @@ export function useTasks(
   const search = options?.search?.trim() ?? "";
   const projectOnly = options?.projectOnly ?? false;
   const moduleId = options?.moduleId;
+  const { sortBy, sortDirection, due, today } = options ?? {};
+  const sortAndDue = {
+    ...(sortBy ? { sortBy } : {}),
+    ...(sortDirection ? { sortDirection } : {}),
+    ...(due ? { due } : {}),
+    ...(today ? { today } : {}),
+  };
+  const sortAndDueKey = Object.keys(sortAndDue).length
+    ? JSON.stringify(sortAndDue)
+    : undefined;
 
   const statuses = [
     ...new Set(
@@ -2544,10 +2574,11 @@ export function useTasks(
       statuses,
       priorities,
       moduleId ?? null,
+      ...(sortAndDueKey === undefined ? [] : [sortAndDueKey]),
     ],
     enabled: Boolean(tenantId) && enabled,
     // Keep previous results during page/search changes, but never
-    // carry them across workspaces, projects, papers, or filter selections.
+    // carry them across workspaces, projects, papers, filters, or sort orders.
     placeholderData: (previousData, previousQuery) => {
       const previousKey = previousQuery?.queryKey;
 
@@ -2557,7 +2588,8 @@ export function useTasks(
         previousKey?.[8] !== projectOnly ||
         previousKey?.[9] !== statuses ||
         previousKey?.[10] !== priorities ||
-        previousKey?.[11] !== (moduleId ?? null)
+        previousKey?.[11] !== (moduleId ?? null) ||
+        previousKey?.[12] !== sortAndDueKey
       ) {
         return undefined;
       }
@@ -2579,6 +2611,7 @@ export function useTasks(
               ...(projectOnly ? { projectOnly: true } : {}),
               ...(statuses ? { statuses } : {}),
               ...(priorities ? { priorities } : {}),
+              ...sortAndDue,
             } as {
               projectId: string;
               moduleId?: string;
@@ -2588,7 +2621,7 @@ export function useTasks(
               projectOnly?: boolean;
               statuses?: string;
               priorities?: string;
-            },
+            } & TaskSortAndDueOptions,
           },
         }),
       ),

@@ -50,7 +50,7 @@ describe('TasksController', () => {
   } as any;
 
   describe('list', () => {
-    it('passes selected statuses and priorities with the authenticated caller', async () => {
+    it('passes sorting and filters with the authenticated caller', async () => {
       usersService.findByExternalAuthId.mockResolvedValue({
         id: 'user-1',
       });
@@ -62,6 +62,10 @@ describe('TasksController', () => {
         statuses: ['To do', 'Underway', 'Waiting'],
         priorities: ['High', 'Critical'],
         moduleId: 'paper-24',
+        sortBy: 'linkedTo',
+        sortDirection: 'desc',
+        due: '7',
+        today: '2026-12-07',
       });
 
       expect(tasksService.list).toHaveBeenCalledWith(
@@ -75,6 +79,12 @@ describe('TasksController', () => {
         ['To do', 'Underway', 'Waiting'],
         ['High', 'Critical'],
         'paper-24',
+        {
+          sortBy: 'linkedTo',
+          sortDirection: 'desc',
+          due: '7',
+          today: '2026-12-07',
+        },
       );
     });
     it('passes the page and configured page size to the service', async () => {
@@ -112,6 +122,7 @@ describe('TasksController', () => {
         undefined,
         undefined,
         undefined,
+        {},
       );
 
       expect(result).toBe(tasks);
@@ -145,6 +156,7 @@ describe('TasksController', () => {
         undefined,
         undefined,
         undefined,
+        {},
       );
     });
   });
