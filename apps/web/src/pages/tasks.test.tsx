@@ -16,6 +16,7 @@ const hookMocks = vi.hoisted(() => ({
   search: vi.fn(),
   filters: vi.fn(),
   sortRequests: vi.fn(),
+  dueRequests: vi.fn(),
   completedRequests: vi.fn(),
   activeTasksPending: false,
   pendingStatus: null as string | null,
@@ -159,6 +160,8 @@ vi.mock("@/api/hooks", async () => {
         priorities?: readonly string[];
         sortBy?: TaskSortField;
         sortDirection?: SortDirection;
+        due?: string;
+        today?: string;
       },
     ) => {
       void enabled;
@@ -169,6 +172,12 @@ vi.mock("@/api/hooks", async () => {
 
       hookMocks.sortRequests({
         completed: isCompletedQuery, page, sortBy: options?.sortBy, sortDirection: options?.sortDirection,
+      });
+      hookMocks.dueRequests({
+        completed: isCompletedQuery,
+        page,
+        due: options?.due,
+        today: options?.today,
       });
 
       if (isCompletedQuery) {
@@ -302,6 +311,7 @@ describe("TasksPage", () => {
   beforeEach(() => {
     hookMocks.completedRequests.mockClear();
     hookMocks.sortRequests.mockClear();
+    hookMocks.dueRequests.mockClear();
     hookMocks.activeTasksPending = false;
     hookMocks.pendingStatus = null;
     fixtures.sharingEnabled = false;
@@ -890,6 +900,65 @@ describe("TasksPage", () => {
     expect(hookMocks.sortRequests).toHaveBeenCalledWith({
       completed: false, page: 1, sortBy: "linkedTo", sortDirection: "desc",
     });
+  });
+
+  it("filters open tasks by due date, resets to page 1, and clears the filter", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 23, 30));
+    try {
+      hookMocks.pagination.totalItems = 21;
+      hookMocks.pagination.totalPages = 2;
+      renderTasks();
+      const trigger = screen.getByRole("combobox", { name: "Filter by due date" });
+      expect(trigger).toHaveTextContent(/^All open items$/);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByText("Page 2 of 2")).toBeVisible();
+
+      hookMocks.dueRequests.mockClear();
+      fireEvent.click(trigger);
+      expect(screen.getAllByRole("option").map((item) => item.textContent)).toEqual([
+        "All open items", "Overdue", "Next 7 days", "Next 14 days", "Next 30 days", "No due date",
+      ]);
+      fireEvent.click(screen.getByRole("option", { name: "Next 7 days" }));
+      expect(trigger).toHaveTextContent(/^Due: Next 7 days$/);
+      expect(screen.getByText("Page 1 of 2")).toBeVisible();
+      expect(hookMocks.dueRequests).toHaveBeenCalledWith({
+        completed: false, page: 1, due: "7", today: "2026-12-07",
+      });
+      expect(hookMocks.dueRequests).not.toHaveBeenCalledWith(
+        expect.objectContaining({ completed: false, page: 2, due: "7" }),
+      );
+      for (const [request] of hookMocks.dueRequests.mock.calls) {
+        if (request.completed) {
+          expect(request.due).toBeUndefined();
+          expect(request.today).toBeUndefined();
+        }
+      }
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(trigger).toHaveTextContent(/^All open items$/);
+      expect(hookMocks.dueRequests).toHaveBeenCalledWith({
+        completed: false, page: 1, due: undefined, today: undefined,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores the saved Due choice in this tab and sends the API value for No due date", () => {
+    const first = renderTasks();
+    const trigger = screen.getByRole("combobox", { name: "Filter by due date" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: "No due date" }));
+    first.unmount();
+
+    hookMocks.dueRequests.mockClear();
+    renderTasks();
+    expect(screen.getByRole("combobox", { name: "Filter by due date" }))
+      .toHaveTextContent(/^Due: No due date$/);
+    expect(hookMocks.dueRequests).toHaveBeenCalledWith(
+      expect.objectContaining({ completed: false, page: 1, due: "none" }),
+    );
   });
 
   it("keeps the server order and label in both lists and leaves Completed unsorted by the page", () => {

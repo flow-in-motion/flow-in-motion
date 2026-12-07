@@ -37,6 +37,7 @@ import { PageHeading } from "@/components/typography/heading";
 import { SortableHeader } from "@/components/shared/sortable-header";
 import { TaskDialog, type TaskFormInput } from "@/components/tasks/task-dialog";
 import { TaskMembersManager } from "@/components/tasks/task-members";
+import { TaskDueFilter } from "@/components/tasks/task-due-filter";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -53,6 +54,7 @@ import { priorityPillClass, statusPillClass } from "@/lib/tones";
 import { LoggedTime } from "@/components/time-tracking/logged-time";
 import { formatEstimate } from "@/lib/time-format";
 import { getSortHint } from "@/lib/sort-hints";
+import { localDateKey, type DueHorizon } from "@/lib/task-due-filter";
 import { TaskTimerButton } from "@/components/time-tracking/task-timer-button";
 
 const STATUS_OPTIONS = ["To do", "Underway", "Waiting", "Complete"] as const;
@@ -118,6 +120,12 @@ const [selectedPriorities, setSelectedPriorities] =
     () => new Set<string>(),
   );
 
+  const [dueHorizon, setDueHorizon] = useSessionListState<DueHorizon>(
+    me.data?.id,
+    tenantId,
+    "tasks:due",
+    "all",
+  );
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
   const [completedPage, setCompletedPage] = useState(1);
   const [completedPageSize, setCompletedPageSize] =
@@ -158,6 +166,10 @@ const [selectedPriorities, setSelectedPriorities] =
     priorities: priorityFilters,
     sortBy: sortColumn === "project" ? "linkedTo" : sortColumn,
     sortDirection,
+    ...(dueHorizon !== "all" && {
+      due: dueHorizon === "no-date" ? "none" : dueHorizon,
+      today: localDateKey(new Date()),
+    }),
   });
   const hasActiveTaskData = tasksQuery.data !== undefined;
   const [hasLoadedActiveTasks, setHasLoadedActiveTasks] = useState(false);
@@ -241,12 +253,15 @@ const [selectedPriorities, setSelectedPriorities] =
   const hasActiveFilters =
     search !== "" ||
     selectedStatuses.size > 0 ||
-    selectedPriorities.size > 0;
+    selectedPriorities.size > 0 ||
+    dueHorizon !== "all";
 
   function clearFilters() {
+    setPage(1);
     setSearch("");
     setSelectedStatuses(new Set<string>());
     setSelectedPriorities(new Set<string>());
+    setDueHorizon("all");
   }
 
   function toggleStatus(value: string) {
@@ -400,6 +415,13 @@ const [selectedPriorities, setSelectedPriorities] =
           triggerClassName="sm:min-w-40"
           onToggle={togglePriority}
           onClear={() => setSelectedPriorities(new Set<string>())}
+        />
+        <TaskDueFilter
+          value={dueHorizon}
+          onChange={(value) => {
+            setPage(1);
+            setDueHorizon(value);
+          }}
         />
         <ColumnVisibilityMenu
           columns={TASK_COLUMNS}
