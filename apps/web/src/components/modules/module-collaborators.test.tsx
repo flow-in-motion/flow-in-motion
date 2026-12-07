@@ -132,10 +132,9 @@ describe("ModuleCollaboratorsManager", () => {
       />,
     );
 
-    expect(screen.queryByText("Owner Person")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("University of Melbourne"),
-    ).not.toBeInTheDocument();
+    // Papers list everyone, the current user included, like projects.
+    expect(screen.getByText("Owner Person")).toBeInTheDocument();
+    expect(screen.getByText("University of Melbourne")).toBeInTheDocument();
     expect(screen.getByText("University of Sydney")).toBeInTheDocument();
     expect(screen.getByText("CSIRO")).toBeInTheDocument();
 

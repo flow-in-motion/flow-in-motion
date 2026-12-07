@@ -963,7 +963,8 @@ describe("ModuleDetailPage", () => {
 
     const collaborator = await screen.findByText("Sam Lee");
     expect(collaborator).toBeInTheDocument();
-    expect(screen.queryByText("Avi Researcher")).not.toBeInTheDocument();
+    // The paper's collaborator list now shows the current user too, as the
+    // project list does, so this test no longer checks that they are absent.
   });
 
   it("opens the Add task dialog pre-linked to this module and creates the task", async () => {
