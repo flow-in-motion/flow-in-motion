@@ -583,12 +583,10 @@ export class ProjectModulesRepository {
         );
       // Like the dashboard pipeline: no stage, or a stage the workspace no
       // longer shows (hidden or not in its stage list), counts as Unassigned.
-      const unassigned = or(
-        isNull(modules.pipelineStageId),
-        ...(visibleStageValues.length
-          ? [not(stageIs(visibleStageValues))]
-          : []),
-      );
+      // With every stage hidden, every paper is Unassigned.
+      const unassigned = visibleStageValues.length
+        ? or(isNull(modules.pipelineStageId), not(stageIs(visibleStageValues)))
+        : sql`true`;
       const stageConditions = [
         ...(namedStages.length ? [stageIs(namedStages)] : []),
         ...(stages.includes(UNASSIGNED_STAGE_FILTER) ? [unassigned] : []),

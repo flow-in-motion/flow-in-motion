@@ -170,6 +170,12 @@ describe('ProjectModulesRepository Unassigned stage filter', () => {
     );
   });
 
+  it('treats every paper as Unassigned when every stage is hidden', async () => {
+    const [list] = await stageQuery(['Unassigned'], []);
+    expect(list!.sql).toContain('true');
+    expect(list!.sql).not.toContain('not exists');
+  });
+
   it('keeps the named-stage filter unchanged without Unassigned', async () => {
     const [list] = await stageQuery(['Drafting'], []);
     expect(list!.sql).not.toContain('"modules"."pipeline_stage_id" is null');
