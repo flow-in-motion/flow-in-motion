@@ -1,7 +1,6 @@
 import { paperReferenceInput } from "@/lib/paper-references";
 import { useListSearch } from "@/hooks/use-list-search";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -25,6 +24,7 @@ import {
   useTrackEvent,
   useUpdateModule,
   type ApiModule,
+  type ModuleSortField,
   type PaperCurrentlyWithType,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
@@ -42,7 +42,6 @@ import { SubmissionDialog } from "@/components/modules/submission-dialog";
 import { hasActiveSubmissionStage } from "@/components/modules/submission-stage";
 import { PaperCurrentlyWithSelect } from "@/components/modules/paper-currently-with-select";
 import { paperDisplayTitle } from "@/lib/paper-title";
-import { paperCurrentlyWithLabel } from "@/lib/paper-currently-with";
 import { buildPaperProgressByStage } from "@/lib/paper-progress";
 import { ErrorState } from "@/components/shared/error-state";
 import { InlineFieldSelect } from "@/components/shared/inline-field-select";
@@ -69,7 +68,7 @@ const MODULE_COLUMNS = [
   { id: "module", label: "Paper", width: "minmax(230px,2fr)", hintKind: "text" },
   { id: "project", label: "Project", width: "minmax(120px,1fr)", hintKind: "text" },
   { id: "status", label: "Status", width: "100px", hintKind: "order" },
-  { id: "priority", label: "Priority", width: "100px", hintKind: "priorityLowFirst" },
+  { id: "priority", label: "Priority", width: "100px", hintKind: "priorityCriticalFirst" },
   { id: "progress", label: "Progress", width: "110px", hintKind: "number" },
   { id: "stage", label: "Stage", width: "minmax(140px,1fr)", hintKind: "text" },
   { id: "submittedTo", label: "Submitted to", width: "minmax(150px,1fr)", hintKind: "text" },
@@ -81,21 +80,19 @@ const MODULE_COLUMNS = [
 type SortColumn = (typeof MODULE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
 
-const MODULE_STATUS_ORDER: Record<string, number> = {
-  Proposed: 0,
-  Active: 1,
-  Review: 1, // Compatibility with older records.
-  Stalled: 2,
-  Complete: 3,
-  Parked: 4,
-  Closed: 5,
+const SERVER_SORT_FIELD: Record<SortColumn, ModuleSortField> = {
+  module: "alphabetical",
+  project: "project",
+  status: "status",
+  priority: "priority",
+  progress: "progress",
+  stage: "stage",
+  submittedTo: "submittedTo",
+  logged: "logged",
+  due: "due",
+  assignee: "currentlyWith",
 };
-const PAPER_PRIORITY_ORDER: Record<string, number> = {
-  Low: 0,
-  Medium: 1,
-  High: 2,
-  Critical: 3,
-};
+const UNASSIGNED_STAGE = "Unassigned";
 
 function ProgressCell({ percent }: { percent: number }) {
   return (
@@ -217,6 +214,19 @@ export default function ModulesPage() {
     (contact) => contact.invitationIds,
   );
 
+  const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
+    me.data?.id,
+    tenantId,
+    "papers:sort-column",
+    "module",
+  );
+
+  const [sortDirection, setSortDirection] = useSessionListState<SortDirection>(
+    me.data?.id,
+    tenantId,
+    "papers:sort-direction",
+    "asc",
+  );
   const modulesQuery = useModules(tenantId, undefined, page, true, {
     pageSize,
     search: requestSearch,
@@ -225,6 +235,8 @@ export default function ModulesPage() {
     currentlyWithTypes: [...selectedCurrentlyWith] as PaperCurrentlyWithType[],
     currentlyWithUserIds: selectedCurrentlyWithUserIds,
     currentlyWithInvitationIds: selectedCurrentlyWithInvitationIds,
+    sortBy: SERVER_SORT_FIELD[sortColumn],
+    sortDirection,
   });
   const modules = modulesQuery.data?.data ?? [];
   const paginationMeta = modulesQuery.data?.meta;
@@ -265,19 +277,6 @@ export default function ModulesPage() {
   const trackEvent = useTrackEvent(tenantId);
   const [archiveTarget, setArchiveTarget] = useState<ApiModule | null>(null);
 
-  const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
-    me.data?.id,
-    tenantId,
-    "papers:sort-column",
-    "module",
-  );
-
-  const [sortDirection, setSortDirection] = useSessionListState<SortDirection>(
-    me.data?.id,
-    tenantId,
-    "papers:sort-direction",
-    "asc",
-  );
   useEffect(() => {
     setPage(1);
   }, [
@@ -300,44 +299,15 @@ export default function ModulesPage() {
     .map((column) => column.width)
     .join(" ");
 
-  const projectById = useMemo(() => {
-    const map = new Map<string, string>();
-
-    for (const project of projects) {
-      map.set(project.id, project.title);
-    }
-
-    if (generalProject) {
-      map.set(generalProject.id, generalProject.title);
-    }
-
-    return map;
-  }, [projects, generalProject]);
-
-  const memberById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const member of members) map.set(member.userId, member.displayName);
-    return map;
-  }, [members]);
-
   const progressByStage = useMemo(
     () => buildPaperProgressByStage(visibleStages),
     [visibleStages],
   );
 
-  const projectName = useCallback(
-    (projectId: string | null) => {
-      if (!projectId) return "Independent paper";
-      return projectById.get(projectId) ?? "Unknown project";
-    },
-    [projectById],
-  );
-
-  const currentlyWithName = useCallback(
-    (module: ApiModule) =>
-      paperCurrentlyWithLabel(module, undefined, memberById),
-    [memberById],
-  );
+  function projectName(module: ApiModule) {
+    if (module.projectLabel) return module.projectLabel;
+    return module.projectId ? "Unknown project" : "Independent paper";
+  }
 
   function handleSort(column: SortColumn) {
     if (column === sortColumn) {
@@ -347,93 +317,6 @@ export default function ModulesPage() {
       setSortDirection("asc");
     }
   }
-
-  function compareModules(a: ApiModule, b: ApiModule, column: SortColumn) {
-    switch (column) {
-      case "module":
-        return paperDisplayTitle(a).localeCompare(paperDisplayTitle(b));
-      case "project":
-        return projectName(a.projectId).localeCompare(projectName(b.projectId));
-      case "status":
-        return (
-          (MODULE_STATUS_ORDER[a.status ?? ""] ?? 99) -
-          (MODULE_STATUS_ORDER[b.status ?? ""] ?? 99)
-        );
-      case "priority":
-        return (
-          (PAPER_PRIORITY_ORDER[a.priority ?? ""] ?? 99) -
-          (PAPER_PRIORITY_ORDER[b.priority ?? ""] ?? 99)
-        );
-      case "progress": {
-        const aPercent = progressByStage.get(a.pipelineStage ?? "") ?? 0;
-        const bPercent = progressByStage.get(b.pipelineStage ?? "") ?? 0;
-        return aPercent - bPercent;
-      }
-      case "stage":
-        return (a.pipelineStage ?? "").localeCompare(b.pipelineStage ?? "");
-      case "submittedTo":
-        return submittedJournal(a).localeCompare(submittedJournal(b));
-      case "logged":
-        return (a.loggedSeconds ?? 0) - (b.loggedSeconds ?? 0);
-      case "due":
-        return (a.dueDate ?? "").localeCompare(b.dueDate ?? "");
-      case "assignee":
-        return currentlyWithName(a).localeCompare(currentlyWithName(b));
-    }
-  }
-
-  const visibleModules = useMemo(() => {
-    const filtered = modules.filter((module) => {
-      if (
-        selectedStatuses.size > 0 &&
-        !selectedStatuses.has(module.status ?? "")
-      ) {
-        return false;
-      }
-      if (
-        selectedStages.size > 0 &&
-        !selectedStages.has(module.pipelineStage ?? "")
-      ) {
-        return false;
-      }
-      if (
-        (selectedCurrentlyWith.size > 0 ||
-          selectedCurrentlyWithContacts.size > 0) &&
-        !selectedCurrentlyWith.has(module.currentlyWithType ?? "") &&
-        !(
-          module.currentlyWithType === "collaborator" &&
-          ((module.assignedToUserId &&
-            selectedCurrentlyWithUserIds.includes(module.assignedToUserId)) ||
-            (module.assignedToInvitationId &&
-              selectedCurrentlyWithInvitationIds.includes(
-                module.assignedToInvitationId,
-              )))
-        )
-      ) {
-        return false;
-      }
-      return true;
-    });
-    return [...filtered].sort(
-      (a, b) =>
-        compareModules(a, b, sortColumn) * (sortDirection === "asc" ? 1 : -1),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    modules,
-    search,
-    selectedStatuses,
-    selectedStages,
-    selectedCurrentlyWith,
-    selectedCurrentlyWithContacts,
-    selectedCurrentlyWithUserIds,
-    selectedCurrentlyWithInvitationIds,
-    projectName,
-    currentlyWithName,
-    progressByStage,
-    sortColumn,
-    sortDirection,
-  ]);
 
   const hasActiveFilters =
     search !== "" ||
@@ -570,7 +453,10 @@ export default function ModulesPage() {
           onClear={() => setSelectedStatuses(new Set())}
         />
         <MultiSelectFilter
-          options={visibleStages.map((stageValue) => stageValue.value)}
+          options={[
+            UNASSIGNED_STAGE,
+            ...visibleStages.map((stageValue) => stageValue.value),
+          ]}
           selected={selectedStages}
           label="Stage"
           pluralLabel="stages"
@@ -663,12 +549,12 @@ export default function ModulesPage() {
           </div>
 
           <div className="flex flex-col gap-1">
-            {visibleModules.length === 0 ? (
+            {modules.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                 No papers match the current filters.
               </div>
             ) : (
-              visibleModules.map((module) => (
+              modules.map((module) => (
                 <div
                   key={module.id}
                   className="grid items-center gap-4 rounded-md border border-transparent bg-card px-4 py-3.5 transition-colors hover:bg-muted/45"
@@ -728,7 +614,7 @@ export default function ModulesPage() {
                         to={`/projects/${module.projectId}`}
                         className="max-w-56 text-sm font-medium text-primary hover:underline"
                       >
-                        {projectName(module.projectId)}
+                        {projectName(module)}
                       </Link>
                     ) : (
                       <span className="max-w-56 text-sm text-muted-foreground">
