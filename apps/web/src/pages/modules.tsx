@@ -286,8 +286,6 @@ export default function ModulesPage() {
     selectedStages,
     selectedCurrentlyWith,
     selectedCurrentlyWithContacts,
-    sortColumn,
-    sortDirection,
   ]);
   const columns = useColumnVisibility(
     MODULE_COLUMNS.map((column) => column.id),
@@ -310,6 +308,8 @@ export default function ModulesPage() {
   }
 
   function handleSort(column: SortColumn) {
+    // Reset the page in the same update, so only one request goes out.
+    setPage(1);
     if (column === sortColumn) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
