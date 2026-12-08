@@ -953,7 +953,7 @@ describe("ModuleDetailPage", () => {
     expect(details).toHaveAttribute("open");
   });
 
-  it("shows Tasks and Notes inside Connect to existing work while editing", () => {
+  it("opens the linked Tasks dialog from the edit card without saving the paper", async () => {
     renderPage();
 
     expect(screen.getAllByRole("heading", { name: /^Tasks \(/ })).toHaveLength(1);
@@ -963,6 +963,8 @@ describe("ModuleDetailPage", () => {
     const connect = screen
       .getByRole("heading", { name: "Connect to existing work" })
       .closest("details")!;
+    fireEvent.click(connect.querySelector("summary")!);
+    expect(connect).toHaveAttribute("open");
     const tasksHeadings = screen.getAllByRole("heading", { name: /^Tasks \(/ });
     expect(tasksHeadings).toHaveLength(1);
     expect(connect.contains(tasksHeadings[0]!)).toBe(true);
@@ -972,6 +974,14 @@ describe("ModuleDetailPage", () => {
     expect(
       document.getElementById("edit-module-details-form")!.contains(connect),
     ).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("Formal title"), {
+      target: { value: "Unsaved title" },
+    });
+    fireEvent.click(within(connect).getAllByRole("button", { name: "Link existing" })[0]!);
+
+    expect(await screen.findByRole("dialog", { name: "Link existing tasks" })).toBeVisible();
+    expect(fixtures.updateModule).not.toHaveBeenCalled();
   });
 
   it("also offers collaborator management inside Edit Paper", () => {
