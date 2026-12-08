@@ -247,7 +247,9 @@ describe("SettingsPage", () => {
       "Workspaces",
       "Paper stages",
       "Account & security",
+      "Account Audit",
     ]);
+    expect(within(menu).getByRole("link", { name: "Account Audit" })).toHaveAttribute("href", "/settings/account-audit");
     // This user hasn't finished their profile, so the menu flags it.
     expect(
       within(menu).getByRole("link", { name: "Profile Needs your details" }),

@@ -106,6 +106,10 @@ describe("PriorityTasksTable", () => {
     render(<MemoryRouter><PriorityTasksTable /></MemoryRouter>);
     expect(screen.getByRole("link", { name: "Edit Middle task" })).toHaveAttribute("href", "/tasks/task-critical?edit=true");
     expect(screen.getByRole("link", { name: "Middle task" })).toHaveAttribute("href", "/tasks/task-critical");
+    expect(within(screen.getByRole("link", { name: "Middle task" }).closest("td")!).getByRole("img", { name: "Task" })).toHaveAttribute("title", "Task");
+    expect(within(screen.getByRole("link", { name: "Review to edit" }).closest("td")!).getByRole("img", { name: "Journal review" })).toHaveAttribute("title", "Journal review");
+    expect(within(screen.getByRole("link", { name: "Examination to edit" }).closest("td")!).getByRole("img", { name: "HDR examination" })).toHaveAttribute("title", "HDR examination");
+    expect(screen.getAllByRole("row")).toHaveLength(7);
     expect(screen.getByRole("link", { name: "Edit Review to edit" })).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=journal&record=review-edit&edit=true");
     expect(screen.getByRole("link", { name: "Edit Examination to edit" })).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=examination&record=exam-edit&edit=true");
   });
@@ -218,6 +222,27 @@ describe("PriorityTasksTable", () => {
       screen.queryByRole("link", { name: "Review 1" }),
     ).not.toBeInTheDocument();
   });
+  it("marks linked paper/project names without changing the entry type or destinations", () => {
+    fixtures.modules = [{ id: "paper-icon", shortTitle: "Linked paper", title: "Full title" }];
+    const original = [...fixtures.tasks];
+    fixtures.tasks = [{ ...original[0], id: "linked-task", title: "Task for paper", moduleId: "paper-icon" }, original[1]];
+    try {
+      render(<MemoryRouter><PriorityTasksTable /></MemoryRouter>);
+      const task = screen.getByRole("link", { name: "Task for paper" });
+      expect(task).toHaveAttribute("href", "/tasks/linked-task");
+      expect(within(task.closest("td")!).getByRole("img", { name: "Task" })).toBeInTheDocument();
+      const paper = screen.getByRole("link", { name: "Paper Linked paper" });
+      expect(paper).toHaveAttribute("href", "/modules/paper-icon");
+      expect(within(paper).getByRole("img", { name: "Paper" })).toHaveAttribute("title", "Paper");
+      const project = screen.getByRole("link", { name: "Project Alpha Project" });
+      expect(project).toHaveAttribute("href", "/projects/project-alpha");
+      expect(within(project).getByRole("img", { name: "Project" })).toHaveAttribute("title", "Project");
+    } finally {
+      fixtures.tasks = original;
+      fixtures.modules = [];
+    }
+  });
+
   it("searches a paper's working title, formal title, and project", () => {
     const originalTasks = fixtures.tasks;
     fixtures.modules = [{
