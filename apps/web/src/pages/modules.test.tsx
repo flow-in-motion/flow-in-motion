@@ -1578,6 +1578,111 @@ describe("ModulesPage", () => {
     );
   });
 
+  it("walks through the new paper steps with Next and Back", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    expect(
+      screen.getByRole("heading", { name: "Paper details" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create Paper" }),
+    ).not.toBeInTheDocument();
+
+    // The short title is required, so Next stays on the first step without it.
+    const shortTitle = screen.getByRole("textbox", { name: /Short title/ });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      screen.getByRole("heading", { name: "Paper details" }),
+    ).toBeInTheDocument();
+    expect(shortTitle).toBeInvalid();
+
+    fireEvent.change(shortTitle, { target: { value: "Stepped paper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      screen.getByRole("heading", { name: "Status and planning" }),
+    ).toHaveFocus();
+    expect(
+      within(screen.getByRole("list", { name: "Progress" })).getAllByRole(
+        "listitem",
+      )[1],
+    ).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create Paper" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cancel" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      screen.getByRole("textbox", { name: /Short title/ }),
+    ).toHaveValue("Stepped paper");
+
+    goToPaperStep("Connect to existing work");
+    expect(
+      screen.getByRole("button", { name: "Create Paper" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Next" }),
+    ).not.toBeInTheDocument();
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+  });
+
+  it("moves to the next step when Enter is pressed in a text field", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    const shortTitle = screen.getByRole("textbox", { name: /Short title/ });
+    fireEvent.change(shortTitle, { target: { value: "Enter paper" } });
+    fireEvent.keyDown(shortTitle, { key: "Enter" });
+
+    expect(
+      screen.getByRole("heading", { name: "Status and planning" }),
+    ).toBeInTheDocument();
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+  });
+
+  it("starts a new paper from the first step each time the modal opens", async () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Abandoned paper" },
+    });
+    goToPaperStep("Publication targets");
+    fireEvent.keyDown(
+      screen.getByRole("heading", { name: "Publication targets" }),
+      { key: "Escape" },
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    expect(
+      screen.getByRole("heading", { name: "Paper details" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /Short title/ }),
+    ).toHaveValue("");
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+  });
+
   it("updates Currently With directly from the paper list", async () => {
     render(
       <MemoryRouter>
