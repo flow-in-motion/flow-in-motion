@@ -909,8 +909,18 @@ describe("ModuleDetailPage", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name:"Edit Paper" }));
     const form = document.getElementById("edit-module-details-form")!;
-    const sections = Array.from(form.querySelectorAll("details"));
+    // Section 6 sits just after the form so its Tasks and Notes buttons never
+    // submit it; count the six sections across the whole edit card.
+    const sections = Array.from(
+      form.parentElement!.querySelectorAll<HTMLDetailsElement>(
+        'details[class*="group/paper-section"]',
+      ),
+    );
     expect(sections).toHaveLength(6);
+    expect(form.contains(sections[5]!)).toBe(false);
+    expect(sections[0]!.querySelector("details")?.textContent).toContain(
+      "More details",
+    );
     expect(sections.map(section=>section.querySelector("h3")?.textContent)).toEqual(["Paper details","Status and planning","Publication targets","Collaborators","Links and files","Connect to existing work"]);
     expect(sections.slice(0,2).every(section=>section.open)).toBe(true);
     expect(sections.slice(2).every(section=>!section.open)).toBe(true);
@@ -925,6 +935,27 @@ describe("ModuleDetailPage", () => {
     fireEvent.click(screen.getByRole("button",{name:"Save Changes"}));
     await waitFor(()=>expect(fixtures.updateModule).toHaveBeenCalledWith(expect.objectContaining({input:expect.objectContaining({manuscriptUrl:"https://example.org/paper",title:"Updated title"})})));
   });
+  it("shows Tasks and Notes inside Connect to existing work while editing", () => {
+    renderPage();
+
+    expect(screen.getAllByRole("heading", { name: /^Tasks \(/ })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+
+    const connect = screen
+      .getByRole("heading", { name: "Connect to existing work" })
+      .closest("details")!;
+    const tasksHeadings = screen.getAllByRole("heading", { name: /^Tasks \(/ });
+    expect(tasksHeadings).toHaveLength(1);
+    expect(connect.contains(tasksHeadings[0]!)).toBe(true);
+    const notesHeadings = screen.getAllByRole("heading", { name: /^Notes \(/ });
+    expect(notesHeadings).toHaveLength(1);
+    expect(connect.contains(notesHeadings[0]!)).toBe(true);
+    expect(
+      document.getElementById("edit-module-details-form")!.contains(connect),
+    ).toBe(false);
+  });
+
   it("also offers collaborator management inside Edit Paper", () => {
     renderPage();
 

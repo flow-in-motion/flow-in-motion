@@ -1,4 +1,7 @@
-import { PaperFormSection } from "@/components/modules/paper-form-section";
+import {
+  PaperFormSection,
+  PaperMoreDetails,
+} from "@/components/modules/paper-form-section";
 import { formatEstimate } from "@/lib/time-format";
 import { PaperFileFields, PaperPlanningFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { paperReferenceInput, journalPublisherFor, safePaperUrl, type PaperReferenceForm } from "@/lib/paper-references";
@@ -989,6 +992,46 @@ async function saveHeaderField(input: HeaderUpdateInput) {
       sublabel: note.moduleId ? "Linked to another paper" : "Unlinked",
     }));
 
+  const linkedWorkPanels = (
+    <>
+      <ModuleTasksDetails
+        tasks={moduleTasks}
+        visible={isTasksVisible}
+        onToggleVisible={() => setIsTasksVisible((visible) => !visible)}
+        onAddTask={sameTenant ? () => setIsAddTaskOpen(true) : undefined}
+        onLinkExisting={
+          sameTenant ? () => setIsLinkTasksOpen(true) : undefined
+        }
+        onUnlinkTask={
+          sameTenant ? (task) => void handleUnlinkTask(task) : undefined
+        }
+      />
+
+      <ModuleNotesDetails
+        notes={moduleNotes}
+        visible={isNotesVisible}
+        onToggleVisible={() => setIsNotesVisible((visible) => !visible)}
+        addNoteHref={
+          sameTenant
+            ? `/daily-notes?moduleId=${module.id}&new=true`
+            : undefined
+        }
+        onLinkExisting={
+          sameTenant ? () => setIsLinkNotesOpen(true) : undefined
+        }
+        onUnlinkNote={
+          sameTenant ? (note) => void handleUnlinkNote(note) : undefined
+        }
+        onTogglePin={
+          sameTenant
+            ? (note) => void handleToggleNotePin(note)
+            : undefined
+        }
+        pinDisabled={isPinSaving || updateNote.isPending}
+      />
+    </>
+  );
+
   return (
     <div className="page-stack">
       <BackButton fallback="/modules" label="Back" />
@@ -1497,6 +1540,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                   collapsible
                   initiallyOpen
                 >
+                  <div className="grid gap-4 sm:grid-cols-2">
                   <FormField
                     label="Short title"
                     htmlFor="edit-module-short-title"
@@ -1522,6 +1566,11 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                       placeholder="Add once the paper has a formal title"
                     />
                   </FormField>
+                  </div>
+                  <PaperMoreDetails
+                    description="Description and abstract"
+                    initiallyOpen={Boolean(form.description || form.abstract)}
+                  >
                   <FormField
                     label="Description"
                     htmlFor="edit-module-description"
@@ -1546,6 +1595,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                       rows={3}
                     />
                   </FormField>
+                  </PaperMoreDetails>
                 </PaperFormSection>
                 <PaperFormSection
                   number={2}
@@ -1802,50 +1852,6 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                     />
                   </div>
                 </PaperFormSection>
-                <PaperFormSection
-                  number={6}
-                  title="Connect to existing work"
-                  collapsible
-                  optional
-                >
-                  <FormField
-                    label="Linked project"
-                    htmlFor="edit-module-project"
-                  >
-                    <LinkExistingField
-                      id="edit-module-project"
-                      placeholder="Search projects by title"
-                      options={editProjectOptions}
-                      selected={
-                        form.projectId
-                          ? [
-                              editProjectOptions.find(
-                                (project) => project.id === form.projectId,
-                              ) ?? {
-                                id: form.projectId,
-                                label:
-                                  linkedProjectQuery.data?.title ??
-                                  "Linked project",
-                              },
-                            ]
-                          : []
-                      }
-                      onAdd={(project) =>
-                        setForm({ ...form, projectId: project.id })
-                      }
-                      onRemove={() => setForm({ ...form, projectId: "" })}
-                      emptyMessage={
-                        editProjectsQuery.isPending
-                          ? "Loading projects…"
-                          : "No matching projects."
-                      }
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Optional. Leave empty for an independent paper with no
-                      project.
-                    </p>
-                  </FormField>
-                </PaperFormSection>
               </div>
               {updateModule.isError ? (
                 <p role="alert" className="mt-6 text-sm text-destructive">
@@ -1853,6 +1859,52 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 </p>
               ) : null}
             </form>
+            <PaperFormSection
+              number={6}
+              title="Connect to existing work"
+              collapsible
+              optional
+            >
+              <FormField
+                label="Linked project"
+                htmlFor="edit-module-project"
+              >
+                <LinkExistingField
+                  id="edit-module-project"
+                  placeholder="Search projects by title"
+                  options={editProjectOptions}
+                  selected={
+                    form.projectId
+                      ? [
+                          editProjectOptions.find(
+                            (project) => project.id === form.projectId,
+                          ) ?? {
+                            id: form.projectId,
+                            label:
+                              linkedProjectQuery.data?.title ??
+                              "Linked project",
+                          },
+                        ]
+                      : []
+                  }
+                  onAdd={(project) =>
+                    setForm({ ...form, projectId: project.id })
+                  }
+                  onRemove={() => setForm({ ...form, projectId: "" })}
+                  emptyMessage={
+                    editProjectsQuery.isPending
+                      ? "Loading projects…"
+                      : "No matching projects."
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Optional. Leave empty for an independent paper with no
+                  project.
+                </p>
+              </FormField>
+              {/* Outside the form, so the panels' buttons never submit it. */}
+              <div className="flex flex-col gap-6">{linkedWorkPanels}</div>
+            </PaperFormSection>
           </CardContent>
         </Card>
       ) : null}
@@ -1957,41 +2009,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
       ) : null}
 
       <div className="flex flex-col gap-6">
-        <ModuleTasksDetails
-          tasks={moduleTasks}
-          visible={isTasksVisible}
-          onToggleVisible={() => setIsTasksVisible((visible) => !visible)}
-          onAddTask={sameTenant ? () => setIsAddTaskOpen(true) : undefined}
-          onLinkExisting={
-            sameTenant ? () => setIsLinkTasksOpen(true) : undefined
-          }
-          onUnlinkTask={
-            sameTenant ? (task) => void handleUnlinkTask(task) : undefined
-          }
-        />
-
-        <ModuleNotesDetails
-          notes={moduleNotes}
-          visible={isNotesVisible}
-          onToggleVisible={() => setIsNotesVisible((visible) => !visible)}
-          addNoteHref={
-            sameTenant
-              ? `/daily-notes?moduleId=${module.id}&new=true`
-              : undefined
-          }
-          onLinkExisting={
-            sameTenant ? () => setIsLinkNotesOpen(true) : undefined
-          }
-          onUnlinkNote={
-            sameTenant ? (note) => void handleUnlinkNote(note) : undefined
-          }
-          onTogglePin={
-            sameTenant
-              ? (note) => void handleToggleNotePin(note)
-              : undefined
-          }
-          pinDisabled={isPinSaving || updateNote.isPending}
-        />
+        {!form ? linkedWorkPanels : null}
 
         <PaperTimeCard key={module.id} paper={{ id: module.id }} />
 
