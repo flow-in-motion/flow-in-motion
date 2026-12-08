@@ -20,6 +20,7 @@ describe('ProjectModulesService', () => {
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
     findVisibleActiveByTenant: jest.Mock;
+    findActiveProjectTitles: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
     archive: jest.Mock;
@@ -35,6 +36,7 @@ describe('ProjectModulesService', () => {
     findByCategoryAndValue: jest.Mock;
     findModuleStageByValueForTenant: jest.Mock;
     findValuesByIds: jest.Mock;
+    findEffectiveModuleStages: jest.Mock;
   };
   let collaboratorsRepository: {
     findByModuleAndUser: jest.Mock;
@@ -50,6 +52,7 @@ describe('ProjectModulesService', () => {
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
       findVisibleActiveByTenant: jest.fn(),
+      findActiveProjectTitles: jest.fn().mockResolvedValue(new Map()),
       create: jest.fn(),
       update: jest.fn(),
       archive: jest.fn(),
@@ -73,6 +76,7 @@ describe('ProjectModulesService', () => {
       findByCategoryAndValue: jest.fn(),
       findModuleStageByValueForTenant: jest.fn(),
       findValuesByIds: jest.fn().mockResolvedValue(new Map()),
+      findEffectiveModuleStages: jest.fn(),
     };
     collaboratorsRepository = {
       findByModuleAndUser: jest.fn().mockResolvedValue(undefined),
@@ -527,6 +531,35 @@ describe('ProjectModulesService', () => {
       await expect(
         service.listActive('tenant-1', 'user-1', 1, 'all'),
       ).rejects.toThrow('All is limited');
+      expect(repository.findActiveProjectTitles).not.toHaveBeenCalled();
+    });
+
+    it('looks up project titles for just the returned paper page', async () => {
+      repository.findVisibleActiveByTenant.mockResolvedValue({
+        data: [
+          { id: 'paper-21', projectId: 'project-34' },
+          { id: 'paper-22', projectId: null },
+        ].map((paper) => ({
+          ...paper,
+          statusId: null,
+          priorityId: null,
+          pipelineStageId: null,
+        })),
+        totalItems: 22,
+      });
+      repository.findActiveProjectTitles.mockResolvedValue(
+        new Map([['project-34', 'Project outside the first list page']]),
+      );
+      const result = await service.listActive('tenant-1', 'user-1', 2, 20);
+      expect(repository.findActiveProjectTitles).toHaveBeenCalledTimes(1);
+      expect(repository.findActiveProjectTitles).toHaveBeenCalledWith(
+        'tenant-1',
+        ['project-34'],
+      );
+      expect(result.data.map((paper) => paper.projectLabel)).toEqual([
+        'Project outside the first list page',
+        'Independent paper',
+      ]);
     });
 
     it('returns every matching row in one bounded All response', async () => {
@@ -600,6 +633,7 @@ describe('ProjectModulesService', () => {
         undefined,
         undefined,
         undefined,
+        [],
       );
 
       expect(result.data.map((module) => module.id)).toEqual([
@@ -651,7 +685,40 @@ describe('ProjectModulesService', () => {
         ['me', 'journal'],
         ['user-2'],
         undefined,
+        [],
       );
+    });
+
+    it('loads the visible stage list only for the Unassigned filter', async () => {
+      repository.findVisibleActiveByTenant.mockResolvedValue({
+        data: [],
+        totalItems: 0,
+        summary: {},
+      });
+      enumRepository.findEffectiveModuleStages.mockResolvedValue([
+        { value: 'Drafting', hidden: false },
+        { value: 'Old stage', hidden: true },
+      ]);
+
+      await service.listActive(
+        'tenant-1',
+        'user-1',
+        1,
+        20,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ['Unassigned', 'Drafting'],
+      );
+
+      expect(enumRepository.findEffectiveModuleStages).toHaveBeenCalledWith(
+        'tenant-1',
+      );
+      const [call] = repository.findVisibleActiveByTenant.mock
+        .calls as unknown[][];
+      expect(call?.at(-1)).toEqual(['Drafting']);
     });
   });
 

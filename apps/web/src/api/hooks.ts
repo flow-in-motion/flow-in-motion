@@ -203,6 +203,8 @@ export interface ApiModule {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Project name supplied by the workspace papers list. */
+  projectLabel?: string;
   /** Saved time logged directly on this paper, excluding linked tasks. */
   loggedSeconds?: number;
   myLoggedSeconds?: number;
@@ -1581,7 +1583,18 @@ type GeneratedModuleUpdateInput = Omit<
   assignedToInvitationId?: string;
   dueDate?: string;
 };
-export type ModuleSortField = "dateAdded" | "alphabetical" | "progress";
+export type ModuleSortField =
+  | "dateAdded"
+  | "alphabetical"
+  | "progress"
+  | "project"
+  | "status"
+  | "priority"
+  | "stage"
+  | "submittedTo"
+  | "logged"
+  | "due"
+  | "currentlyWith";
 export type SortDirection = "asc" | "desc";
 
 export interface PaperVenueSuggestions {

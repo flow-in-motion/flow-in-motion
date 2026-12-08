@@ -267,10 +267,22 @@ vi.mock("@/api/hooks", async () => {
       hookMocks.useModulesOptions(options);
 
       const moduleRows = useStore(store.subscribe, store.getModules);
+      // Like the API, name each paper's project.
+      const projectTitles = new Map<string, string>([
+        ["project-general", "General"],
+        ...fixtures.projects.map(
+          (project): [string, string] => [project.id, project.title],
+        ),
+      ]);
 
       return {
         data: {
-          data: moduleRows,
+          data: moduleRows.map((module) => ({
+            ...module,
+            projectLabel: module.projectId
+              ? (projectTitles.get(module.projectId) ?? "Unknown project")
+              : "Independent paper",
+          })),
           meta: {
             page,
             pageSize: 20,
@@ -1362,14 +1374,6 @@ describe("ModulesPage", () => {
       );
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-      expect(screen.getByText("Literature synthesis")).toBeInTheDocument();
-      expect(screen.getByText("Stalled concept paper")).toBeInTheDocument();
-      expect(
-        screen.queryByText("Review literature paper"),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByText("Stalled submitted paper"),
-      ).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: /^Filter by statuses/ }),
       ).toHaveTextContent("Status: Stalled, Complete");
@@ -1413,7 +1417,7 @@ describe("ModulesPage", () => {
     expect(screen.queryByText("75%")).not.toBeInTheDocument();
   });
 
-  it("sorts by column, toggling direction on repeated clicks", () => {
+  it("asks the server to sort, toggling direction on repeated clicks", () => {
     store.setModules([
       {
         id: "module-1",
@@ -1480,18 +1484,48 @@ describe("ModulesPage", () => {
           ),
         );
 
+    // Rows appear in the order the server returns them; the page no
+    // longer re-sorts the loaded page.
     expect(titleOrder()).toEqual([
+      "Charlie module",
       "Alpha module",
       "Bravo module",
-      "Charlie module",
     ]);
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "alphabetical", sortDirection: "asc" }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Sort by Paper" }));
-    expect(titleOrder()).toEqual([
-      "Charlie module",
-      "Bravo module",
-      "Alpha module",
-    ]);
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "alphabetical", sortDirection: "desc" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Currently With" }));
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "currentlyWith", sortDirection: "asc" }),
+    );
+  });
+
+  it("offers an Unassigned stage and sends it to the server", async () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Filter by stages" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "Unassigned" }),
+    );
+
+    await waitFor(() =>
+      expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ stages: ["Unassigned"] }),
+      ),
+    );
   });
 
   it("offers optional collaborator entry while creating a paper", () => {
@@ -1707,10 +1741,6 @@ describe("ModulesPage", () => {
     );
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Others" }));
 
-    expect(screen.getByText("Literature synthesis")).toBeInTheDocument();
-    expect(screen.getByText("Friendly review paper")).toBeInTheDocument();
-    expect(screen.getByText("Paper with others")).toBeInTheDocument();
-    expect(screen.queryByText("Paper with me")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -1764,10 +1794,6 @@ describe("ModulesPage", () => {
       await screen.findByRole("menuitemcheckbox", { name: /Sam Coauthor/ }),
     );
 
-    expect(screen.getByText("Paper with Sam")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Paper with another collaborator"),
-    ).not.toBeInTheDocument();
     await waitFor(() =>
       expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
         expect.objectContaining({
