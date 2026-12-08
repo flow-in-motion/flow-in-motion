@@ -111,7 +111,7 @@ const fixtures = vi.hoisted(() => ({
     projectId: null as string | null,
     shortTitle: "Literature synthesis",
     title: "Literature synthesis",
-    description: null,
+    description: null as string | null,
     abstract: null as string | null,
     targetJournal: null as string | null,
     backupJournal: null as string | null,
@@ -425,6 +425,7 @@ describe("ModuleDetailPage", () => {
     fixtures.module.pipelineStage = "Concept";
     fixtures.module.priority = "High";
     fixtures.module.projectId = "project-general";
+    fixtures.module.description = null;
     fixtures.module.abstract = null;
     fixtures.module.targetJournal = null;
     fixtures.module.backupJournal = null;
@@ -692,6 +693,30 @@ describe("ModuleDetailPage", () => {
           input: expect.objectContaining({ priority: "Critical" }),
         }),
       ),
+    );
+  });
+
+  it("sends null when saved optional text or the next action date is cleared", async () => {
+    fixtures.module.description = "Saved description";
+    fixtures.module.abstract = "Saved abstract";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    for (const label of ["Formal title", "Description", "Abstract"]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Clear next action date" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(fixtures.updateModule).toHaveBeenCalledWith({
+        moduleId: "module-1",
+        input: expect.objectContaining({
+          title: null,
+          description: null,
+          abstract: null,
+          dueDate: null,
+        }),
+      }),
     );
   });
 

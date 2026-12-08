@@ -5,7 +5,9 @@ import { paperReferenceInput, journalPublisherFor, safePaperUrl, type PaperRefer
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -186,6 +188,10 @@ function editableValues(
         : null),
     projectId: module.projectId ?? "",
   };
+}
+
+function optionalEditValue(value: string, savedValue: string) {
+  return value.trim() || (savedValue.trim() ? null : undefined);
 }
 
 function formatDate(iso: string | null) {
@@ -566,6 +572,12 @@ export default function ModuleDetailPage() {
     null,
   );
   const [form, setForm] = useState<EditableModule | null>(null);
+  const initialForm = useRef<EditableModule | null>(null);
+  const startEditing = useCallback((paper: ApiModule) => {
+    const values = editableValues(paper, me.data?.id);
+    initialForm.current = values;
+    setForm(values);
+  }, [me.data?.id]);
   // Submission details given when the edit form's stage is set to
   // "Submitted, Under Review"; logged once the paper is saved.
   const [pendingSubmission, setPendingSubmission] =
@@ -632,10 +644,10 @@ export default function ModuleDetailPage() {
 
   useEffect(() => {
     if (!openedRequestedEdit && searchParams.get("edit") === "true" && module) {
-      setForm(editableValues(module, me.data?.id));
+      startEditing(module);
       setOpenedRequestedEdit(true);
     }
-  }, [me.data?.id, module, openedRequestedEdit, searchParams]);
+  }, [module, openedRequestedEdit, searchParams, startEditing]);
 
   useEffect(() => {
     setIsAbstractVisible(false);
@@ -724,7 +736,8 @@ async function saveHeaderField(input: HeaderUpdateInput) {
 }
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form || !module) return;
+    const original = initialForm.current;
+    if (!form || !module || !original) return;
 
     const shouldCelebrate = enteredSubmittedUnderReview(
       module.pipelineStage,
@@ -735,9 +748,9 @@ async function saveHeaderField(input: HeaderUpdateInput) {
       moduleId,
       input: {
         shortTitle: form.shortTitle.trim(),
-        title: form.title.trim() || undefined,
-        description: form.description.trim() || undefined,
-        abstract: form.abstract.trim() || undefined,
+        title: optionalEditValue(form.title, original.title),
+        description: optionalEditValue(form.description, original.description),
+        abstract: optionalEditValue(form.abstract, original.abstract),
         // Always sent, so removing the last entry clears the list.
         ...paperReferenceInput(form),
         targetJournal: form.targetJournal.trim(),
@@ -747,7 +760,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
         status: form.status,
         priority: form.priority || undefined,
         pipelineStage: form.pipelineStage,
-        dueDate: form.dueDate || undefined,
+        dueDate: optionalEditValue(form.dueDate, original.dueDate),
         assignedToUserId: form.assignedToUserId || null,
         assignedToInvitationId: form.assignedToInvitationId || null,
         currentlyWithType: form.currentlyWithType || undefined,
@@ -1057,7 +1070,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
             {!form ? (
               <Button
                 type="button"
-                onClick={() => setForm(editableValues(module, me.data?.id))}
+                onClick={() => startEditing(module)}
                 disabled={isHeaderSaving || updateModule.isPending}
               >
                 <Pencil /> Edit Paper
