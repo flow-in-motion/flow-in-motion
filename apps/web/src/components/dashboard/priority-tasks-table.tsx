@@ -6,7 +6,14 @@ import {
   type ReviewDeadline,
 } from "@/api/reviews";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
-import { ListTodo, Pencil } from "lucide-react";
+import {
+  ClipboardCheck,
+  FileStack,
+  FolderKanban,
+  GraduationCap,
+  ListTodo,
+  Pencil,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
@@ -52,6 +59,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+const ENTRY_TYPES = {
+  task: { label: "Task", icon: ListTodo },
+  journal: { label: "Journal review", icon: ClipboardCheck },
+  examination: { label: "HDR examination", icon: GraduationCap },
+  paper: { label: "Paper", icon: FileStack },
+  project: { label: "Project", icon: FolderKanban },
+} as const;
+
+function EntryTypeIcon({ kind }: { kind: keyof typeof ENTRY_TYPES }) {
+  const { label, icon: Icon } = ENTRY_TYPES[kind];
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="inline-flex shrink-0 text-muted-foreground"
+    >
+      <Icon className="h-4 w-4" aria-hidden="true" />
+    </span>
+  );
+}
 
 /** Several can be ticked at once; none ticked shows every priority. */
 const EMPTY_REVIEW_DEADLINES: ReviewDeadline[] = [];
@@ -514,6 +543,7 @@ function clearFilters() {
                             taskTitle={row.task}
                           />
                         )}
+                        <EntryTypeIcon kind={row.reviewKind ?? "task"} />
                         <Link
                           to={
                             row.reviewKind
@@ -542,15 +572,17 @@ function clearFilters() {
                       {row.moduleId ? (
                         <Link
                           to={`/modules/${row.moduleId}`}
-                          className="text-primary hover:underline"
+                          className="inline-flex items-center gap-1.5 text-primary hover:underline"
                         >
+                          <EntryTypeIcon kind="paper" />
                           {row.project}
                         </Link>
                       ) : row.projectId ? (
                         <Link
                           to={`/projects/${row.projectId}`}
-                          className="text-primary hover:underline"
+                          className="inline-flex items-center gap-1.5 text-primary hover:underline"
                         >
+                          <EntryTypeIcon kind="project" />
                           {row.project}
                         </Link>
                       ) : (

@@ -80,11 +80,6 @@ export const navGroups: NavGroup[] = [
     label: "Future features",
     collapsible: true,
     items: [
-      {
-        label: "Account Audit",
-        to: "/settings/account-audit",
-        icon: ShieldCheck,
-      },
       { label: "Collaborators", to: "/future/collaborators", icon: Users },
       { label: "CV Builder", to: "/future/cv-builder", icon: FileText },
       { label: "Dissemination", to: "/future/dissemination", icon: Megaphone },

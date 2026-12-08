@@ -422,6 +422,15 @@ export default function SettingsPage() {
                 </li>
               );
             })}
+            <li className="shrink-0">
+              <Link
+                to="/settings/account-audit"
+                className="flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                Account Audit
+              </Link>
+            </li>
           </ul>
         </nav>
 
