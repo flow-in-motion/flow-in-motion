@@ -128,8 +128,8 @@ const fixtures = vi.hoisted(() => ({
     dataUrl: null as string | null,
     otherFilesUrl: null as string | null,
     journalPublishers: [] as { journalName: string; publisher: string }[],
-    assignedToUserId: null,
-    currentlyWithType: null,
+    assignedToUserId: null as string | null,
+    currentlyWithType: null as "me" | "journal" | null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -427,6 +427,8 @@ describe("ModuleDetailPage", () => {
     fixtures.module.projectId = "project-general";
     fixtures.module.description = null;
     fixtures.module.abstract = null;
+    fixtures.module.assignedToUserId = null;
+    fixtures.module.currentlyWithType = null;
     fixtures.module.targetJournal = null;
     fixtures.module.backupJournal = null;
     fixtures.module.targetConference = null;
@@ -715,6 +717,46 @@ describe("ModuleDetailPage", () => {
           description: null,
           abstract: null,
           dueDate: null,
+        }),
+      }),
+    );
+  });
+
+  it("does not resend an unchanged Me assignment when editing the title", async () => {
+    fixtures.module.assignedToUserId = "user-editor";
+    fixtures.module.currentlyWithType = "me";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    fireEvent.change(screen.getByLabelText("Formal title"), {
+      target: { value: "Revised title" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(fixtures.updateModule).toHaveBeenCalledTimes(1));
+    const { input } = fixtures.updateModule.mock.calls[0]![0];
+    expect(input).toHaveProperty("title", "Revised title");
+    for (const field of ["currentlyWithType", "assignedToUserId", "assignedToInvitationId"]) {
+      expect(input).not.toHaveProperty(field);
+    }
+  });
+
+  it("sends the assignment fields when Currently With is changed to Me", async () => {
+    fixtures.module.currentlyWithType = "journal";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Currently With" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Me" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(fixtures.updateModule).toHaveBeenCalledWith({
+        moduleId: "module-1",
+        input: expect.objectContaining({
+          currentlyWithType: "me",
+          assignedToUserId: "user-owner",
+          assignedToInvitationId: null,
         }),
       }),
     );

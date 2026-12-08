@@ -743,6 +743,10 @@ async function saveHeaderField(input: HeaderUpdateInput) {
       module.pipelineStage,
       form.pipelineStage,
     );
+    const currentlyWithChanged =
+      form.currentlyWithType !== original.currentlyWithType ||
+      form.assignedToUserId !== original.assignedToUserId ||
+      form.assignedToInvitationId !== original.assignedToInvitationId;
 
     await updateModule.mutateAsync({
       moduleId,
@@ -761,9 +765,11 @@ async function saveHeaderField(input: HeaderUpdateInput) {
         priority: form.priority || undefined,
         pipelineStage: form.pipelineStage,
         dueDate: optionalEditValue(form.dueDate, original.dueDate),
-        assignedToUserId: form.assignedToUserId || null,
-        assignedToInvitationId: form.assignedToInvitationId || null,
-        currentlyWithType: form.currentlyWithType || undefined,
+        ...(currentlyWithChanged && {
+          assignedToUserId: form.assignedToUserId || null,
+          assignedToInvitationId: form.assignedToInvitationId || null,
+          currentlyWithType: form.currentlyWithType ?? undefined,
+        }),
         // An empty project means an independent paper (no project).
         projectId:
           (form.projectId || null) !== (module.projectId ?? null)
