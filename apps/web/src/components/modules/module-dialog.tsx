@@ -1,4 +1,7 @@
-import { PaperFormSection } from "@/components/modules/paper-form-section";
+import {
+  PaperFormSection,
+  PaperMoreDetails,
+} from "@/components/modules/paper-form-section";
 import { PaperReferenceFields, PaperPlanningFields, PaperFileFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { savedJournalPublishers, type PaperReferenceForm } from "@/lib/paper-references";
 import {
@@ -483,7 +486,7 @@ export function ModuleDialog({
   );
 
   const pipelineStageField = (
-    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage" required>
+    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage">
       <Select
         value={form.pipelineStage}
         onValueChange={(value) => {
@@ -501,7 +504,6 @@ export function ModuleDialog({
           }
           setForm((current) => ({ ...current, pipelineStage: value }));
         }}
-        required
       >
         <SelectTrigger id="module-pipeline-stage">
           <SelectValue placeholder="Select a stage" />
@@ -618,6 +620,7 @@ export function ModuleDialog({
 
   const paperDetails = (
     <>
+      <div className="grid gap-4 sm:grid-cols-2">
       <FormField label="Short title" htmlFor="module-short-title" required>
         <Input
           id="module-short-title"
@@ -646,6 +649,11 @@ export function ModuleDialog({
           placeholder="Add once the paper has a formal title"
         />
       </FormField>
+      </div>
+      <PaperMoreDetails
+        description="Description and abstract"
+        initiallyOpen={Boolean(module?.description || module?.abstract)}
+      >
       <FormField label="Description" htmlFor="module-description">
         <Textarea
           id="module-description"
@@ -674,6 +682,7 @@ export function ModuleDialog({
           rows={isEditing ? 5 : 3}
         />
       </FormField>
+      </PaperMoreDetails>
     </>
   );
 
@@ -751,7 +760,12 @@ export function ModuleDialog({
                 <PaperFormSection number={1} title="Paper details">
                   {paperDetails}
                 </PaperFormSection>
-                <PaperFormSection number={2} title="Status and planning">
+                <PaperFormSection
+                  number={2}
+                  title="Status and planning"
+                  description="Stage, status, priority and dates"
+                  collapsible
+                >
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {pipelineStageField}
                     {statusField}

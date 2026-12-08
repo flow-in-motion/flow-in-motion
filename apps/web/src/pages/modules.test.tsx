@@ -1020,6 +1020,32 @@ describe("ModulesPage", () => {
     expect(screen.queryByText("Unknown project")).not.toBeInTheDocument();
   });
 
+  it("keeps Add paper short: titles side by side, the rest folded", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+
+    const shortTitle = screen.getByRole("textbox", { name: /Short title/ });
+    const formalTitle = screen.getByRole("textbox", { name: /Formal title/ });
+    expect(shortTitle.closest(".grid")).toBe(formalTitle.closest(".grid"));
+
+    const moreDetails = screen.getByText("More details").closest("details")!;
+    expect(moreDetails).not.toHaveAttribute("open");
+    expect(moreDetails).toHaveTextContent("Description and abstract");
+
+    const statusSection = screen
+      .getByRole("heading", { name: "Status and planning" })
+      .closest("details")!;
+    expect(statusSection).not.toHaveAttribute("open");
+
+    // Only the short title is required; the stage still defaults to the first.
+    expect(screen.getByText("Pipeline stage").parentElement).not.toHaveTextContent("*");
+  });
+
   it("creates an independent module and shows it in the table", async () => {
     render(
       <MemoryRouter>
