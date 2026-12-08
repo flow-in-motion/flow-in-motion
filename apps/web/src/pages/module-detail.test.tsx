@@ -111,7 +111,7 @@ const fixtures = vi.hoisted(() => ({
     projectId: null as string | null,
     shortTitle: "Literature synthesis",
     title: "Literature synthesis",
-    description: null,
+    description: null as string | null,
     abstract: null as string | null,
     targetJournal: null as string | null,
     backupJournal: null as string | null,
@@ -425,6 +425,7 @@ describe("ModuleDetailPage", () => {
     fixtures.module.pipelineStage = "Concept";
     fixtures.module.priority = "High";
     fixtures.module.projectId = "project-general";
+    fixtures.module.description = null;
     fixtures.module.abstract = null;
     fixtures.module.targetJournal = null;
     fixtures.module.backupJournal = null;
@@ -935,6 +936,23 @@ describe("ModuleDetailPage", () => {
     fireEvent.click(screen.getByRole("button",{name:"Save Changes"}));
     await waitFor(()=>expect(fixtures.updateModule).toHaveBeenCalledWith(expect.objectContaining({input:expect.objectContaining({manuscriptUrl:"https://example.org/paper",title:"Updated title"})})));
   });
+  it("keeps More details open when both saved text fields are cleared", () => {
+    fixtures.module.description = "Saved description";
+    fixtures.module.abstract = "Saved abstract";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+
+    const details = screen.getByText("More details").closest("details")!;
+    expect(details).toHaveAttribute("open");
+    fireEvent.change(within(details).getByLabelText("Description"), {
+      target: { value: "" },
+    });
+    fireEvent.change(within(details).getByLabelText("Abstract"), {
+      target: { value: "" },
+    });
+    expect(details).toHaveAttribute("open");
+  });
+
   it("shows Tasks and Notes inside Connect to existing work while editing", () => {
     renderPage();
 

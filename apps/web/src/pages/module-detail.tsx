@@ -1569,7 +1569,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                   </div>
                   <PaperMoreDetails
                     description="Description and abstract"
-                    initiallyOpen={Boolean(form.description || form.abstract)}
+                    initiallyOpen={Boolean(module.description || module.abstract)}
                   >
                   <FormField
                     label="Description"
