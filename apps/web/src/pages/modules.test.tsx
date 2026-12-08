@@ -389,6 +389,18 @@ vi.mock("@/api/hooks", async () => {
   };
 });
 
+/** Clicks Next in the new paper modal until the named step is showing. */
+function goToPaperStep(title: string) {
+  for (
+    let clicks = 0;
+    clicks < 6 && !screen.queryByRole("heading", { name: title });
+    clicks += 1
+  ) {
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  }
+  expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+}
+
 describe("ModulesPage", () => {
   beforeEach(() => {
     hookMocks.archiveModule.mockReset();
@@ -1019,6 +1031,10 @@ describe("ModulesPage", () => {
     expect(
       screen.getByRole("textbox", { name: /Description/ }),
     ).not.toBeRequired();
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Independent literature synthesis" },
+    });
+    goToPaperStep("Status and planning");
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: /Pipeline stage/ }),
@@ -1027,9 +1043,6 @@ describe("ModulesPage", () => {
     expect(
       screen.getByRole("combobox", { name: "Priority" }),
     ).toHaveTextContent("Medium");
-    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
-      target: { value: "Independent literature synthesis" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
 
     await waitFor(() =>
@@ -1045,7 +1058,7 @@ describe("ModulesPage", () => {
     expect(hookMocks.createDraftInvitation).not.toHaveBeenCalled();
   });
 
-  it("keeps optional publication and file data when their sections are collapsed", async () => {
+  it("keeps optional publication and file data when moving between steps", async () => {
     render(
       <MemoryRouter>
         <ModulesPage />
@@ -1055,30 +1068,35 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Grouped paper" },
     });
-    const publication = screen
-      .getByRole("heading", { name: "Publication targets" })
-      .closest("details")!;
-    const links = screen
-      .getByRole("heading", { name: "Links and files" })
-      .closest("details")!;
-    expect(publication).not.toHaveAttribute("open");
-    expect(links).not.toHaveAttribute("open");
-    fireEvent.click(publication.querySelector("summary")!);
-    const journal = screen.getByLabelText("Target journals");
+    goToPaperStep("Publication targets");
+    const journal = screen.getByRole("combobox", { name: "Target journals" });
     fireEvent.change(journal, { target: { value: "Example Journal" } });
     fireEvent.keyDown(journal, { key: "Enter" });
+    // Enter adds the journal; it doesn't move to the next step.
+    expect(
+      screen.getByRole("heading", { name: "Publication targets" }),
+    ).toBeInTheDocument();
     fireEvent.change(
-      screen.getByLabelText("Publisher for Example Journal (optional)"),
+      screen.getByRole("textbox", {
+        name: "Publisher for Example Journal (optional)",
+      }),
       { target: { value: "Example Publisher" } },
     );
-    fireEvent.click(publication.querySelector("summary")!);
-    fireEvent.click(links.querySelector("summary")!);
-    fireEvent.change(screen.getByLabelText("Manuscript URL (optional)"), {
-      target: { value: "https://example.org/manuscript" },
-    });
-    fireEvent.click(links.querySelector("summary")!);
-    expect(publication).not.toHaveAttribute("open");
-    expect(links).not.toHaveAttribute("open");
+    goToPaperStep("Links and files");
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Manuscript URL (optional)" }),
+      { target: { value: "https://example.org/manuscript" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      screen.getByRole("heading", { name: "Publication targets" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Publisher for Example Journal (optional)",
+      }),
+    ).toHaveValue("Example Publisher");
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
     await waitFor(() =>
       expect(hookMocks.createdModuleInput).toHaveBeenCalledWith(
@@ -1104,6 +1122,7 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Scheduled paper" },
     });
+    goToPaperStep("Status and planning");
     const nextAction = screen.getByLabelText("Next Action Date");
     const working = screen.getByLabelText("Working date (optional)");
     expect(nextAction).toHaveAttribute("placeholder", "DD/MM/YYYY");
@@ -1121,7 +1140,7 @@ describe("ModulesPage", () => {
     );
   });
 
-  it("reveals an invalid file URL inside a collapsed section before saving", () => {
+  it("returns to the step with an invalid file URL before saving", async () => {
     render(
       <MemoryRouter>
         <ModulesPage />
@@ -1131,17 +1150,27 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Invalid link paper" },
     });
-    const links = screen
-      .getByRole("heading", { name: "Links and files" })
-      .closest("details")!;
-    fireEvent.click(links.querySelector("summary")!);
-    const url = screen.getByLabelText("Manuscript URL (optional)");
+    goToPaperStep("Links and files");
+    const url = screen.getByRole("textbox", {
+      name: "Manuscript URL (optional)",
+    });
     fireEvent.change(url, { target: { value: "not-a-url" } });
-    fireEvent.click(links.querySelector("summary")!);
-    expect(links).not.toHaveAttribute("open");
+    // Next won't leave a step with an invalid field.
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      screen.getByRole("heading", { name: "Links and files" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      screen.getByRole("heading", { name: "Status and planning" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
     expect(url).toBeInvalid();
-    expect(links).toHaveAttribute("open");
+    expect(
+      await screen.findByRole("heading", { name: "Links and files" }),
+    ).toBeInTheDocument();
     expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
   });
   it("includes an optional Next Action Date in the module form", () => {
@@ -1152,6 +1181,10 @@ describe("ModulesPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Dated paper" },
+    });
+    goToPaperStep("Status and planning");
     const dueDate = screen.getByRole("textbox", {
       name: /^Next action date$/i,
     });
@@ -1185,6 +1218,7 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Linked paper" },
     });
+    goToPaperStep("Connect to existing work");
 
     const projectSearch = screen.getByPlaceholderText(
       "Search projects by title",
@@ -1213,6 +1247,7 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "No project at all" },
     });
+    goToPaperStep("Connect to existing work");
     fireEvent.click(
       screen.getByRole("button", { name: /Remove Independent paper/ }),
     );
@@ -1235,6 +1270,7 @@ describe("ModulesPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Paper in General" },
     });
+    goToPaperStep("Connect to existing work");
     fireEvent.click(screen.getByPlaceholderText("Search projects by title"));
     fireEvent.click(await screen.findByText("General project"));
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
@@ -1502,12 +1538,16 @@ describe("ModulesPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Shared paper" },
+    });
 
-    expect(screen.getByLabelText("Collaborator email")).not.toBeRequired();
-    expect(screen.getByRole("heading", { name: "Collaborators" })).toBeInTheDocument();
+    goToPaperStep("Status and planning");
     expect(
       screen.getByRole("combobox", { name: "Currently With" }),
     ).toHaveTextContent("Me");
+    goToPaperStep("Collaborators");
+    expect(screen.getByLabelText("Collaborator email")).not.toBeRequired();
   });
 
   it("saves an entered paper collaborator as an invitation draft", async () => {
@@ -1518,13 +1558,14 @@ describe("ModulesPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Collaborative paper" },
+    });
+    goToPaperStep("Collaborators");
     fireEvent.change(screen.getByLabelText("Collaborator email"), {
       target: { value: "sam@example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add collaborator" }));
-    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
-      target: { value: "Collaborative paper" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
 
     await waitFor(() =>
