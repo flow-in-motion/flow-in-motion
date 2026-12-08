@@ -1086,6 +1086,26 @@ describe("ModulesPage", () => {
     );
   });
 
+  it("does not create a paper when Enter is pressed in the link search", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Unsaved paper" },
+    });
+    fireEvent.click(screen.getByText("Connect to existing work"));
+    const search = screen.getByPlaceholderText("Search tasks by title");
+    fireEvent.change(search, { target: { value: "Task" } });
+
+    // The test DOM does not implicitly submit forms on Enter. Verify that
+    // the key's default action is cancelled as it would be in the browser.
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+  });
+
   it("creates an independent module and shows it in the table", async () => {
     render(
       <MemoryRouter>
