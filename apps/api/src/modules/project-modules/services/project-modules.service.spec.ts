@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { UpdateModuleDto } from '../dto/update-module.dto';
 import { ProjectModulesService } from './project-modules.service';
 import { ProjectModulesRepository } from '../repositories/project-modules.repository';
 import { EnumRepository } from '../../enum/repositories/enum.repository';
@@ -1304,6 +1306,67 @@ describe('ProjectModulesService', () => {
   });
 
   describe('update', () => {
+    it.each([
+      {
+        label: 'preserves an omitted assignment',
+        assignment: {},
+        expected: {
+          currentlyWithType: undefined,
+          assignedToUserId: undefined,
+          assignedToInvitationId: undefined,
+        },
+      },
+      {
+        label: 'honors explicit nulls',
+        assignment: { assignedToUserId: null, assignedToInvitationId: null },
+        expected: {
+          currentlyWithType: null,
+          assignedToUserId: null,
+          assignedToInvitationId: null,
+        },
+      },
+      {
+        label: 'assigns Me to the caller when requested',
+        assignment: { currentlyWithType: 'me' },
+        expected: {
+          currentlyWithType: 'me',
+          assignedToUserId: 'user-1',
+          assignedToInvitationId: null,
+        },
+      },
+    ])(
+      '$label after request transformation',
+      async ({ assignment, expected }) => {
+        const existing = {
+          id: 'module-1',
+          projectId: null,
+          statusId: null,
+          priorityId: null,
+          pipelineStageId: null,
+          currentlyWithType: 'me',
+          assignedToUserId: 'user-2',
+          assignedToInvitationId: null,
+        };
+        repository.findById.mockResolvedValue(existing);
+        repository.update.mockResolvedValue(existing);
+        collaboratorsRepository.findByModuleAndUser.mockResolvedValue({
+          roleId: 'owner-role-id',
+        });
+        const input = plainToInstance(UpdateModuleDto, {
+          title: 'Updated title',
+          ...assignment,
+        });
+
+        await service.update('tenant-1', 'module-1', 'user-1', input);
+
+        expect(repository.update).toHaveBeenCalledWith(
+          'tenant-1',
+          'module-1',
+          expect.objectContaining({ title: 'Updated title', ...expected }),
+        );
+      },
+    );
+
     it.each([
       {
         label: 'sets a new due date',
