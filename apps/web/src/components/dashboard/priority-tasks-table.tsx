@@ -52,13 +52,8 @@ import { cn } from "@/lib/utils";
 import { getSortHint } from "@/lib/sort-hints";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { useSessionListState } from "@/hooks/use-session-list-state";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { TaskDueFilter } from "@/components/tasks/task-due-filter";
+import { localDateKey, type DueHorizon } from "@/lib/task-due-filter";
 
 const ENTRY_TYPES = {
   task: { label: "Task", icon: ListTodo },
@@ -85,23 +80,6 @@ function EntryTypeIcon({ kind }: { kind: keyof typeof ENTRY_TYPES }) {
 /** Several can be ticked at once; none ticked shows every priority. */
 const EMPTY_REVIEW_DEADLINES: ReviewDeadline[] = [];
 const PRIORITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const;
-const DUE_HORIZON_OPTIONS = [
-  { value: "all", label: "All open items" },
-  { value: "overdue", label: "Overdue" },
-  { value: "7", label: "Next 7 days" },
-  { value: "14", label: "Next 14 days" },
-  { value: "30", label: "Next 30 days" },
-  { value: "no-date", label: "No due date" },
-] as const;
-
-type DueHorizon = (typeof DUE_HORIZON_OPTIONS)[number]["value"];
-
-function localDateKey(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 const TASK_COLUMNS = [
   { id: "task", label: "Item", hintKind: "text" },
   { id: "project", label: "Project/paper", hintKind: "text" },
@@ -165,7 +143,6 @@ export function PriorityTasksTable() {
     "dashboard-tasks:due-horizon",
     "all",
   );
-  const dueHorizonLabel = DUE_HORIZON_OPTIONS.find((option) => option.value === dueHorizon)?.label;
 
   const [sortColumn, setSortColumn] = useSessionListState<SortColumn>(
     me.data?.id,
@@ -434,26 +411,7 @@ function clearFilters() {
             placeholder="Search tasks, papers or review deadlines…"
             className="sm:max-w-xs"
           />
-          <Select
-            value={dueHorizon}
-            onValueChange={(value) => setDueHorizon(value as DueHorizon)}
-          >
-            <SelectTrigger
-              className="sm:w-44"
-              aria-label="Filter by due date"
-            >
-              <SelectValue>
-                {dueHorizonLabel && dueHorizon !== "all" ? `Due: ${dueHorizonLabel}` : dueHorizonLabel}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {DUE_HORIZON_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <TaskDueFilter value={dueHorizon} onChange={setDueHorizon} />
           <MultiSelectFilter
             options={PRIORITY_OPTIONS}
             selected={priorities}
