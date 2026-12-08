@@ -194,6 +194,7 @@ export function ModuleDialog({
   const savedForSubmissionRef = useRef<ApiModule | null>(null);
   const createPaperSubmission = useCreatePaperSubmission(tenantId);
   const isEditing = Boolean(module);
+  const isCreateStageLoading = !isEditing && stagesQuery.isPending;
   const me = useMe();
   const venueSuggestions = usePaperVenueSuggestions(tenantId, open);
 
@@ -324,23 +325,28 @@ export function ModuleDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isCreateStageLoading) return;
+
+    const pipelineStage =
+      form.pipelineStage || (isEditing ? "" : (visibleStages[0]?.value ?? ""));
     setIsSaving(true);
     setSaveError(null);
     const shouldCelebrate = enteredSubmittedUnderReview(
       module?.pipelineStage,
-      form.pipelineStage,
+      pipelineStage,
     );
 
     const submittedPaperTitle =
       form.shortTitle.trim() || form.title.trim() || "Paper";
     const submissionToLog =
-      pendingSubmission && form.pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
+      pendingSubmission && pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
         ? pendingSubmission
         : null;
     try {
       const alreadySaved = savedForSubmissionRef.current;
       const savedModule = alreadySaved ?? await onSave({
         ...form,
+        pipelineStage,
         status: form.status,
         shortTitle: form.shortTitle.trim(),
         description: form.description.trim(),
@@ -710,7 +716,7 @@ export function ModuleDialog({
           Cancel
         </Button>
       </DialogClose>
-      <Button type="submit" disabled={isSaving}>
+      <Button type="submit" disabled={isSaving || isCreateStageLoading}>
         {isSaving ? "Saving…" : isEditing ? "Save Changes" : "Create Paper"}
       </Button>
     </DialogFooter>

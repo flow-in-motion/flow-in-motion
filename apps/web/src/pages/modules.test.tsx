@@ -94,6 +94,7 @@ const hookMocks = vi.hoisted(() => ({
 
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
+  stagesPending: false,
   projects: [] as Array<{
     id: string;
     userId: string;
@@ -304,8 +305,8 @@ vi.mock("@/api/hooks", async () => {
           : [],
     }),
     useModulePipelineStagePool: () => ({
-      data: fixtures.stageValues,
-      isPending: false,
+      data: fixtures.stagesPending ? undefined : fixtures.stageValues,
+      isPending: fixtures.stagesPending,
       isError: false,
     }),
     useCreateModule: () => ({
@@ -439,6 +440,7 @@ describe("ModulesPage", () => {
     ]);
     fixtures.projects = [];
     fixtures.tasks = [];
+    fixtures.stagesPending = false;
     hookMocks.useModules.mockClear();
     hookMocks.useModulesOptions.mockClear();
     hookMocks.updateModule.mockReset();
@@ -1042,8 +1044,46 @@ describe("ModulesPage", () => {
       .closest("details")!;
     expect(statusSection).not.toHaveAttribute("open");
 
-    // Only the short title is required; the stage still defaults to the first.
+    expect(shortTitle).toBeRequired();
+    expect(formalTitle).not.toBeRequired();
     expect(screen.getByText("Pipeline stage").parentElement).not.toHaveTextContent("*");
+  });
+
+  it("waits for stages and sends the first visible stage when none is chosen", async () => {
+    fixtures.stagesPending = true;
+    const page = (
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>
+    );
+    const view = render(page);
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Paper with delayed stages" },
+    });
+
+    const create = screen.getByRole("button", { name: "Create Paper" });
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest("form")!);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+
+    fixtures.stagesPending = false;
+    view.rerender(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
+
+    await waitFor(() =>
+      expect(hookMocks.createdModuleInput).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shortTitle: "Paper with delayed stages",
+          pipelineStage: "Concept & Ideation",
+        }),
+      ),
+    );
   });
 
   it("creates an independent module and shows it in the table", async () => {
