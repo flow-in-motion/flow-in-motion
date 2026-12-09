@@ -2,6 +2,7 @@ import {
   PaperFormSection,
   PaperMoreDetails,
 } from "@/components/modules/paper-form-section";
+import { PAPER_FORM_DESCRIPTIONS } from "@/components/modules/paper-form-descriptions";
 import { PaperReferenceFields, PaperPlanningFields, PaperFileFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { savedJournalPublishers, type PaperReferenceForm } from "@/lib/paper-references";
 import {
@@ -657,7 +658,7 @@ export function ModuleDialog({
       </FormField>
       </div>
       <PaperMoreDetails
-        description="Description and abstract"
+        description={PAPER_FORM_DESCRIPTIONS.moreDetails}
         initiallyOpen={Boolean(module?.description || module?.abstract)}
       >
       <FormField label="Description" htmlFor="module-description">
@@ -769,7 +770,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={2}
                   title="Status and planning"
-                  description="Stage, status, priority and dates"
+                  description={PAPER_FORM_DESCRIPTIONS.statusAndPlanning}
                   collapsible
                 >
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -791,7 +792,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={3}
                   title="Publication targets"
-                  description="Journals and conferences, target and backup"
+                  description={PAPER_FORM_DESCRIPTIONS.publicationTargets}
                   optional
                 >
                   <div className="grid gap-6 sm:grid-cols-2">
@@ -812,7 +813,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={4}
                   title="Collaborators"
-                  description="Co-authors and contributors"
+                  description={PAPER_FORM_DESCRIPTIONS.collaborators}
                   optional
                 >
                   <OptionalCollaboratorEntries
@@ -827,7 +828,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={5}
                   title="Links and files"
-                  description="Manuscript, data and other file links"
+                  description={PAPER_FORM_DESCRIPTIONS.linksAndFiles}
                   optional
                 >
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -843,7 +844,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={6}
                   title="Connect to existing work"
-                  description="Project, tasks and notes"
+                  description={PAPER_FORM_DESCRIPTIONS.connectToExistingWork}
                   optional
                 >
                   <FormField label="Project" htmlFor="module-project">

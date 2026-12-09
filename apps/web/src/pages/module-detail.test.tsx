@@ -923,6 +923,16 @@ describe("ModuleDetailPage", () => {
       "More details",
     );
     expect(sections.map(section=>section.querySelector("h3")?.textContent)).toEqual(["Paper details","Status and planning","Publication targets","Collaborators","Links and files","Connect to existing work"]);
+    const statusSummary = screen
+      .getByRole("heading", { name: "Status and planning" })
+      .closest("summary")!;
+    expect(within(statusSummary).getByText("Stage, status, priority and dates"))
+      .toBeVisible();
+    const collaboratorsSummary = screen
+      .getByRole("heading", { name: "Collaborators" })
+      .closest("summary")!;
+    expect(within(collaboratorsSummary).getByText("Co-authors and contributors"))
+      .toBeVisible();
     expect(sections.slice(0,2).every(section=>section.open)).toBe(true);
     expect(sections.slice(2).every(section=>!section.open)).toBe(true);
     const files=sections[4]!;

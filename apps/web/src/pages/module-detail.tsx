@@ -2,6 +2,7 @@ import {
   PaperFormSection,
   PaperMoreDetails,
 } from "@/components/modules/paper-form-section";
+import { PAPER_FORM_DESCRIPTIONS } from "@/components/modules/paper-form-descriptions";
 import { formatEstimate } from "@/lib/time-format";
 import { PaperFileFields, PaperPlanningFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { paperReferenceInput, journalPublisherFor, safePaperUrl, type PaperReferenceForm } from "@/lib/paper-references";
@@ -1568,7 +1569,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                   </FormField>
                   </div>
                   <PaperMoreDetails
-                    description="Description and abstract"
+                    description={PAPER_FORM_DESCRIPTIONS.moreDetails}
                     initiallyOpen={Boolean(module.description || module.abstract)}
                   >
                   <FormField
@@ -1600,6 +1601,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 <PaperFormSection
                   number={2}
                   title="Status and planning"
+                  description={PAPER_FORM_DESCRIPTIONS.statusAndPlanning}
                   collapsible
                   initiallyOpen
                 >
@@ -1733,6 +1735,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 <PaperFormSection
                   number={3}
                   title="Publication targets"
+                  description={PAPER_FORM_DESCRIPTIONS.publicationTargets}
                   collapsible
                   optional
                 >
@@ -1817,6 +1820,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 <PaperFormSection
                   number={4}
                   title="Collaborators"
+                  description={PAPER_FORM_DESCRIPTIONS.collaborators}
                   collapsible
                   optional
                 >
@@ -1841,6 +1845,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                 <PaperFormSection
                   number={5}
                   title="Links and files"
+                  description={PAPER_FORM_DESCRIPTIONS.linksAndFiles}
                   collapsible
                   optional
                 >
@@ -1862,6 +1867,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
             <PaperFormSection
               number={6}
               title="Connect to existing work"
+              description={PAPER_FORM_DESCRIPTIONS.connectToExistingWork}
               collapsible
               optional
             >
