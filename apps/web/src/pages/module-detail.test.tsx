@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { useNotes, useTasks } from "@/api/hooks";
 import ModuleDetailPage from "@/pages/module-detail";
 
 interface FixtureTask {
@@ -85,6 +86,15 @@ const fixtures = vi.hoisted(() => ({
       priority: "Medium",
       dueDate: null,
     },
+    {
+      id: "task-3",
+      displayId: "TSK-003",
+      moduleId: "module-2",
+      title: "Task on another paper",
+      status: "To do",
+      priority: "Medium",
+      dueDate: null,
+    },
   ] as FixtureTask[],
   notes: [
     {
@@ -103,6 +113,14 @@ const fixtures = vi.hoisted(() => ({
       updatedAt: "2026-09-01T00:00:00.000Z",
       modulePinned: false,
     },
+    {
+      id: "note-3",
+      moduleId: "module-2",
+      title: "Note on another paper",
+      content: "Other paper work",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+      modulePinned: false,
+    },
   ],
   module: {
     id: "module-1",
@@ -111,7 +129,7 @@ const fixtures = vi.hoisted(() => ({
     projectId: null as string | null,
     shortTitle: "Literature synthesis",
     title: "Literature synthesis",
-    description: null,
+    description: null as string | null,
     abstract: null as string | null,
     targetJournal: null as string | null,
     backupJournal: null as string | null,
@@ -180,6 +198,19 @@ const fixtures = vi.hoisted(() => ({
   ],
 }));
 vi.mock("@/api/time-tracking", () => import("@/test/time-tracking-mock"));
+function mockLinkedItems<T extends { moduleId: string | null }>(
+  items: T[],
+  enabled: boolean,
+  moduleId?: string,
+) {
+  return {
+    isPending: !enabled,
+    data: enabled
+      ? { data: items.filter((item) => !moduleId || item.moduleId === moduleId) }
+      : undefined,
+  };
+}
+
 vi.mock("@/api/hooks", () => ({
   useModuleConferencePresentations: () => ({
     data: {
@@ -298,32 +329,16 @@ vi.mock("@/api/hooks", () => ({
     isPending: false,
   }),
   useTrackEvent: () => vi.fn(),
-  useTasks: (...args: unknown[]) => {
+  useTasks: (...args: Parameters<typeof useTasks>) => {
     fixtures.taskRequests(...args);
-    return ({
-    data: {
-      data: fixtures.tasks,
-      meta: {
-        page: 1,
-        pageSize: 20,
-        totalItems: fixtures.tasks.length,
-        totalPages: 1,
-      },
-    },
-  }); },
-  useNotes: (...args: unknown[]) => {
+    const [, , , enabled = true, options] = args;
+    return mockLinkedItems(fixtures.tasks, enabled, options?.moduleId);
+  },
+  useNotes: (...args: Parameters<typeof useNotes>) => {
     fixtures.noteRequests(...args);
-    return ({
-    data: {
-      data: fixtures.notes,
-      meta: {
-        page: 1,
-        pageSize: 20,
-        totalItems: fixtures.notes.length,
-        totalPages: 1,
-      },
-    },
-  }); },
+    const [, , , enabled = true, options] = args;
+    return mockLinkedItems(fixtures.notes, enabled, options?.moduleId);
+  },
   useMembers: () => ({
     data: {
       data: [],
@@ -425,6 +440,7 @@ describe("ModuleDetailPage", () => {
     fixtures.module.pipelineStage = "Concept";
     fixtures.module.priority = "High";
     fixtures.module.projectId = "project-general";
+    fixtures.module.description = null;
     fixtures.module.abstract = null;
     fixtures.module.targetJournal = null;
     fixtures.module.backupJournal = null;
@@ -482,6 +498,11 @@ describe("ModuleDetailPage", () => {
     expect(fixtures.noteRequests).toHaveBeenCalledWith(
       "workspace-1", undefined, 1, true, { moduleId: "module-1", pageSize: "all" },
     );
+    for (const requests of [fixtures.taskRequests, fixtures.noteRequests]) {
+      expect(requests).toHaveBeenCalledWith(
+        "workspace-1", undefined, 1, false, { pageSize: "all" },
+      );
+    }
     expect(screen.queryByText("Independent task")).not.toBeInTheDocument();
     expect(screen.queryByText("Independent note")).not.toBeInTheDocument();
   });
@@ -909,9 +930,29 @@ describe("ModuleDetailPage", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name:"Edit Paper" }));
     const form = document.getElementById("edit-module-details-form")!;
-    const sections = Array.from(form.querySelectorAll("details"));
+    // Section 6 sits just after the form so its Tasks and Notes buttons never
+    // submit it; count the six sections across the whole edit card.
+    const sections = Array.from(
+      form.parentElement!.querySelectorAll<HTMLDetailsElement>(
+        'details[class*="group/paper-section"]',
+      ),
+    );
     expect(sections).toHaveLength(6);
+    expect(form.contains(sections[5]!)).toBe(false);
+    expect(sections[0]!.querySelector("details")?.textContent).toContain(
+      "More details",
+    );
     expect(sections.map(section=>section.querySelector("h3")?.textContent)).toEqual(["Paper details","Status and planning","Publication targets","Collaborators","Links and files","Connect to existing work"]);
+    const statusSummary = screen
+      .getByRole("heading", { name: "Status and planning" })
+      .closest("summary")!;
+    expect(within(statusSummary).getByText("Stage, status, priority and dates"))
+      .toBeVisible();
+    const collaboratorsSummary = screen
+      .getByRole("heading", { name: "Collaborators" })
+      .closest("summary")!;
+    expect(within(collaboratorsSummary).getByText("Co-authors and contributors"))
+      .toBeVisible();
     expect(sections.slice(0,2).every(section=>section.open)).toBe(true);
     expect(sections.slice(2).every(section=>!section.open)).toBe(true);
     const files=sections[4]!;
@@ -925,6 +966,54 @@ describe("ModuleDetailPage", () => {
     fireEvent.click(screen.getByRole("button",{name:"Save Changes"}));
     await waitFor(()=>expect(fixtures.updateModule).toHaveBeenCalledWith(expect.objectContaining({input:expect.objectContaining({manuscriptUrl:"https://example.org/paper",title:"Updated title"})})));
   });
+  it("keeps More details open when both saved text fields are cleared", () => {
+    fixtures.module.description = "Saved description";
+    fixtures.module.abstract = "Saved abstract";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+
+    const details = screen.getByText("More details").closest("details")!;
+    expect(details).toHaveAttribute("open");
+    fireEvent.change(within(details).getByLabelText("Description"), {
+      target: { value: "" },
+    });
+    fireEvent.change(within(details).getByLabelText("Abstract"), {
+      target: { value: "" },
+    });
+    expect(details).toHaveAttribute("open");
+  });
+
+  it("opens the linked Tasks dialog from the edit card without saving the paper", async () => {
+    renderPage();
+
+    expect(screen.getAllByRole("heading", { name: /^Tasks \(/ })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+
+    const connect = screen
+      .getByRole("heading", { name: "Connect to existing work" })
+      .closest("details")!;
+    fireEvent.click(connect.querySelector("summary")!);
+    expect(connect).toHaveAttribute("open");
+    const tasksHeadings = screen.getAllByRole("heading", { name: /^Tasks \(/ });
+    expect(tasksHeadings).toHaveLength(1);
+    expect(connect.contains(tasksHeadings[0]!)).toBe(true);
+    const notesHeadings = screen.getAllByRole("heading", { name: /^Notes \(/ });
+    expect(notesHeadings).toHaveLength(1);
+    expect(connect.contains(notesHeadings[0]!)).toBe(true);
+    expect(
+      document.getElementById("edit-module-details-form")!.contains(connect),
+    ).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("Formal title"), {
+      target: { value: "Unsaved title" },
+    });
+    fireEvent.click(within(connect).getAllByRole("button", { name: "Link existing" })[0]!);
+
+    expect(await screen.findByRole("dialog", { name: "Link existing tasks" })).toBeVisible();
+    expect(fixtures.updateModule).not.toHaveBeenCalled();
+  });
+
   it("also offers collaborator management inside Edit Paper", () => {
     renderPage();
 
@@ -1052,7 +1141,18 @@ describe("ModuleDetailPage", () => {
       "Search tasks by title",
     );
     fireEvent.click(searchInput);
-    fireEvent.click(await screen.findByText("Independent task"));
+    const dialog = within(screen.getByRole("dialog", { name: "Link existing tasks" }));
+    expect(await dialog.findByRole("option", {
+      name: "Task on another paper Linked to another paper",
+    })).toBeVisible();
+    expect(dialog.queryByRole("option", { name: /Extract references/ })).toBeNull();
+    expect(fixtures.taskRequests).toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    expect(fixtures.noteRequests).not.toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    fireEvent.click(dialog.getByRole("option", { name: "Independent task Unlinked" }));
     fireEvent.click(screen.getByRole("button", { name: "Link tasks" }));
 
     await waitFor(() =>
@@ -1074,7 +1174,18 @@ describe("ModuleDetailPage", () => {
       "Search notes by title",
     );
     fireEvent.click(searchInput);
-    fireEvent.click(await screen.findByText("Independent note"));
+    const dialog = within(screen.getByRole("dialog", { name: "Link existing notes" }));
+    expect(await dialog.findByRole("option", {
+      name: "Note on another paper Linked to another paper",
+    })).toBeVisible();
+    expect(dialog.queryByRole("option", { name: /Meeting notes/ })).toBeNull();
+    expect(fixtures.noteRequests).toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    expect(fixtures.taskRequests).not.toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    fireEvent.click(dialog.getByRole("option", { name: "Independent note Unlinked" }));
     fireEvent.click(screen.getByRole("button", { name: "Link notes" }));
 
     await waitFor(() =>

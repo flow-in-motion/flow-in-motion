@@ -1,4 +1,8 @@
-import { PaperFormSection } from "@/components/modules/paper-form-section";
+import {
+  PaperFormSection,
+  PaperMoreDetails,
+} from "@/components/modules/paper-form-section";
+import { PAPER_FORM_DESCRIPTIONS } from "@/components/modules/paper-form-descriptions";
 import { PaperReferenceFields, PaperPlanningFields, PaperFileFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { savedJournalPublishers, type PaperReferenceForm } from "@/lib/paper-references";
 import {
@@ -191,6 +195,7 @@ export function ModuleDialog({
   const savedForSubmissionRef = useRef<ApiModule | null>(null);
   const createPaperSubmission = useCreatePaperSubmission(tenantId);
   const isEditing = Boolean(module);
+  const isCreateStageLoading = !isEditing && stagesQuery.isPending;
   const me = useMe();
   const venueSuggestions = usePaperVenueSuggestions(tenantId, open);
 
@@ -321,23 +326,28 @@ export function ModuleDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isCreateStageLoading) return;
+
+    const pipelineStage =
+      form.pipelineStage || (isEditing ? "" : (visibleStages[0]?.value ?? ""));
     setIsSaving(true);
     setSaveError(null);
     const shouldCelebrate = enteredSubmittedUnderReview(
       module?.pipelineStage,
-      form.pipelineStage,
+      pipelineStage,
     );
 
     const submittedPaperTitle =
       form.shortTitle.trim() || form.title.trim() || "Paper";
     const submissionToLog =
-      pendingSubmission && form.pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
+      pendingSubmission && pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
         ? pendingSubmission
         : null;
     try {
       const alreadySaved = savedForSubmissionRef.current;
       const savedModule = alreadySaved ?? await onSave({
         ...form,
+        pipelineStage,
         status: form.status,
         shortTitle: form.shortTitle.trim(),
         description: form.description.trim(),
@@ -483,7 +493,7 @@ export function ModuleDialog({
   );
 
   const pipelineStageField = (
-    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage" required>
+    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage">
       <Select
         value={form.pipelineStage}
         onValueChange={(value) => {
@@ -501,7 +511,6 @@ export function ModuleDialog({
           }
           setForm((current) => ({ ...current, pipelineStage: value }));
         }}
-        required
       >
         <SelectTrigger id="module-pipeline-stage">
           <SelectValue placeholder="Select a stage" />
@@ -618,6 +627,7 @@ export function ModuleDialog({
 
   const paperDetails = (
     <>
+      <div className="grid gap-4 sm:grid-cols-2">
       <FormField label="Short title" htmlFor="module-short-title" required>
         <Input
           id="module-short-title"
@@ -646,6 +656,11 @@ export function ModuleDialog({
           placeholder="Add once the paper has a formal title"
         />
       </FormField>
+      </div>
+      <PaperMoreDetails
+        description={PAPER_FORM_DESCRIPTIONS.moreDetails}
+        initiallyOpen={Boolean(module?.description || module?.abstract)}
+      >
       <FormField label="Description" htmlFor="module-description">
         <Textarea
           id="module-description"
@@ -674,6 +689,7 @@ export function ModuleDialog({
           rows={isEditing ? 5 : 3}
         />
       </FormField>
+      </PaperMoreDetails>
     </>
   );
 
@@ -701,7 +717,7 @@ export function ModuleDialog({
           Cancel
         </Button>
       </DialogClose>
-      <Button type="submit" disabled={isSaving}>
+      <Button type="submit" disabled={isSaving || isCreateStageLoading}>
         {isSaving ? "Saving…" : isEditing ? "Save Changes" : "Create Paper"}
       </Button>
     </DialogFooter>
@@ -751,7 +767,12 @@ export function ModuleDialog({
                 <PaperFormSection number={1} title="Paper details">
                   {paperDetails}
                 </PaperFormSection>
-                <PaperFormSection number={2} title="Status and planning">
+                <PaperFormSection
+                  number={2}
+                  title="Status and planning"
+                  description={PAPER_FORM_DESCRIPTIONS.statusAndPlanning}
+                  collapsible
+                >
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {pipelineStageField}
                     {statusField}
@@ -771,7 +792,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={3}
                   title="Publication targets"
-                  description="Journals and conferences, target and backup"
+                  description={PAPER_FORM_DESCRIPTIONS.publicationTargets}
                   optional
                 >
                   <div className="grid gap-6 sm:grid-cols-2">
@@ -792,7 +813,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={4}
                   title="Collaborators"
-                  description="Co-authors and contributors"
+                  description={PAPER_FORM_DESCRIPTIONS.collaborators}
                   optional
                 >
                   <OptionalCollaboratorEntries
@@ -807,7 +828,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={5}
                   title="Links and files"
-                  description="Manuscript, data and other file links"
+                  description={PAPER_FORM_DESCRIPTIONS.linksAndFiles}
                   optional
                 >
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -823,7 +844,7 @@ export function ModuleDialog({
                 <PaperFormSection
                   number={6}
                   title="Connect to existing work"
-                  description="Project, tasks and notes"
+                  description={PAPER_FORM_DESCRIPTIONS.connectToExistingWork}
                   optional
                 >
                   <FormField label="Project" htmlFor="module-project">

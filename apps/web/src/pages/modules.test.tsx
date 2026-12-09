@@ -94,6 +94,7 @@ const hookMocks = vi.hoisted(() => ({
 
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
+  stagesPending: false,
   projects: [] as Array<{
     id: string;
     userId: string;
@@ -304,8 +305,8 @@ vi.mock("@/api/hooks", async () => {
           : [],
     }),
     useModulePipelineStagePool: () => ({
-      data: fixtures.stageValues,
-      isPending: false,
+      data: fixtures.stagesPending ? undefined : fixtures.stageValues,
+      isPending: fixtures.stagesPending,
       isError: false,
     }),
     useCreateModule: () => ({
@@ -439,6 +440,7 @@ describe("ModulesPage", () => {
     ]);
     fixtures.projects = [];
     fixtures.tasks = [];
+    fixtures.stagesPending = false;
     hookMocks.useModules.mockClear();
     hookMocks.useModulesOptions.mockClear();
     hookMocks.updateModule.mockReset();
@@ -1018,6 +1020,90 @@ describe("ModulesPage", () => {
 
     expect(screen.getByText("General")).toBeInTheDocument();
     expect(screen.queryByText("Unknown project")).not.toBeInTheDocument();
+  });
+
+  it("keeps Add paper short: titles side by side, the rest folded", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+
+    const shortTitle = screen.getByRole("textbox", { name: /Short title/ });
+    const formalTitle = screen.getByRole("textbox", { name: /Formal title/ });
+    expect(shortTitle.closest(".grid")).toBe(formalTitle.closest(".grid"));
+
+    const moreDetails = screen.getByText("More details").closest("details")!;
+    expect(moreDetails).not.toHaveAttribute("open");
+    expect(moreDetails).toHaveTextContent("Description and abstract");
+
+    const statusSection = screen
+      .getByRole("heading", { name: "Status and planning" })
+      .closest("details")!;
+    expect(statusSection).not.toHaveAttribute("open");
+
+    expect(shortTitle).toBeRequired();
+    expect(formalTitle).not.toBeRequired();
+    expect(screen.getByText("Pipeline stage").parentElement).not.toHaveTextContent("*");
+  });
+
+  it("waits for stages and sends the first visible stage when none is chosen", async () => {
+    fixtures.stagesPending = true;
+    const page = (
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>
+    );
+    const view = render(page);
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Paper with delayed stages" },
+    });
+
+    const create = screen.getByRole("button", { name: "Create Paper" });
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest("form")!);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+
+    fixtures.stagesPending = false;
+    view.rerender(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
+
+    await waitFor(() =>
+      expect(hookMocks.createdModuleInput).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shortTitle: "Paper with delayed stages",
+          pipelineStage: "Concept & Ideation",
+        }),
+      ),
+    );
+  });
+
+  it("does not create a paper when Enter is pressed in the link search", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Unsaved paper" },
+    });
+    fireEvent.click(screen.getByText("Connect to existing work"));
+    const search = screen.getByPlaceholderText("Search tasks by title");
+    fireEvent.change(search, { target: { value: "Task" } });
+
+    // The test DOM does not implicitly submit forms on Enter. Verify that
+    // the key's default action is cancelled as it would be in the browser.
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
   });
 
   it("creates an independent module and shows it in the table", async () => {
