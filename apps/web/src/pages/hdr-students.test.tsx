@@ -1,3 +1,4 @@
+import { checkDialogDraft } from "@/test/dialog-draft-check";
 import {
   fireEvent,
   render,
@@ -141,6 +142,16 @@ describe("HDR basics", () => {
     ).toHaveAttribute("href", "/modules/paper");
     expect(screen.queryByText("Reviews waiting on me")).not.toBeInTheDocument();
   });
+  it("protects the draft in the HDR person dialog", async () => {
+    showPage();
+    await checkDialogDraft({
+      open: () => fireEvent.click(screen.getByRole("button", { name: "Add student / scholar" })),
+      field: () => screen.getByRole("textbox", { name: /^Name/ }),
+      submit: () => fireEvent.click(screen.getByRole("button", { name: "Add record" })),
+      save: fixture.save,
+    });
+  });
+
   it("creates with only a name, leaving links and optional fields blank", async () => {
     showPage();
     fireEvent.click(

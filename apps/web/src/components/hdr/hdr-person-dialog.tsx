@@ -1,6 +1,7 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { HdrDiscussionNotesPanel } from "./hdr-discussion-notes-panel";
 import type {
@@ -18,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -72,6 +74,21 @@ export function HdrPersonDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const draft = {
+    name, type, category, studentClassification, email, researchTopic,
+    supervisionType, startDate, submissionDueDate, conferences, initialDiscussionNote,
+    projectIds: selectedProjects.map(({ id }) => id).sort(),
+    paperIds: selectedPapers.map(({ id }) => id).sort(),
+  };
+  const initialDraft = useRef(draft);
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(draft) !== JSON.stringify(initialDraft.current),
+    saving,
+    (open) => {
+      if (!open) onClose();
+    },
+  );
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || saving) return;
@@ -106,14 +123,11 @@ export function HdrPersonDialog({
 
   const formActions = (
     <DialogFooter className={person ? "border-b pb-4" : "border-t pt-4"}>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={saving}
-        onClick={onClose}
-      >
-        Cancel
-      </Button>
+      <DialogClose asChild>
+        <Button type="button" variant="outline" disabled={saving}>
+          Cancel
+        </Button>
+      </DialogClose>
       <Button type="submit" disabled={saving || !name.trim()}>
         {saving ? "Saving…" : person ? "Save changes" : "Add record"}
       </Button>
@@ -121,12 +135,7 @@ export function HdrPersonDialog({
   );
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>

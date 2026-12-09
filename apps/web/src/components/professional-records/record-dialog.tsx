@@ -1,5 +1,6 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { LabeledDateField } from "@/components/shared/labeled-date-field";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -20,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -160,6 +162,21 @@ export function RecordDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const draft = {
+    name, category, organisation, role, startDate, endDate, notes,
+    approvalNumber, expiryDate, documents, amendments,
+    projectIds: projects.map(({ id }) => id).sort(),
+    paperIds: papers.map(({ id }) => id).sort(),
+  };
+  const initialDraft = useRef(draft);
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(draft) !== JSON.stringify(initialDraft.current),
+    saving,
+    (open) => {
+      if (!open) onClose();
+    },
+  );
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving || !name.trim()) return;
@@ -208,12 +225,7 @@ export function RecordDialog({
     );
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
@@ -228,14 +240,11 @@ export function RecordDialog({
         </DialogHeader>
         <form className="space-y-5" onSubmit={(e) => void submit(e)}>
           <DialogFooter className="border-b pb-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={saving}>
+                Cancel
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={saving || !name.trim()}>
               {saving ? "Saving…" : record ? "Save changes" : "Add record"}
             </Button>
