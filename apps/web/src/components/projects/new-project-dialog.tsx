@@ -1,3 +1,4 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { PAPER_STATUSES } from "@/lib/paper-status";
 import {
   useContext,
@@ -164,10 +165,18 @@ export function NewProjectDialog({
     setDraftCollaborators([]);
   }
 
-  function handleOpenChange(nextOpen: boolean) {
+  function updateOpen(nextOpen: boolean) {
     if (!nextOpen) resetForm();
     onOpenChange(nextOpen);
   }
+
+  const isDirty =
+    JSON.stringify(form) !== JSON.stringify(INITIAL_FORM) ||
+    linkedModules.length > 0 ||
+    linkedTasks.length > 0 ||
+    linkedNotes.length > 0 ||
+    draftCollaborators.length > 0;
+  const handleOpenChange = useUnsavedDialogClose(isDirty, isSaving, updateOpen);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -214,8 +223,7 @@ export function NewProjectDialog({
           queryKey: apiKeys.projectInvitations(tenantId, project.id),
         });
       }
-      resetForm();
-      onOpenChange(false);
+      updateOpen(false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "The project could not be created.");
     } finally {

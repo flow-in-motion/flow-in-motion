@@ -64,3 +64,19 @@ export function useUnsavedChangesWarning(
 
   return confirmDiscardChanges;
 }
+
+export function useUnsavedDialogClose(
+  isDirty: boolean,
+  isSaving: boolean,
+  onOpenChange: (open: boolean) => void,
+) {
+  return useCallback(
+    (open: boolean) => {
+      if (!open && (isSaving || (isDirty && !window.confirm(DISCARD_CHANGES)))) {
+        return;
+      }
+      onOpenChange(open);
+    },
+    [isDirty, isSaving, onOpenChange],
+  );
+}

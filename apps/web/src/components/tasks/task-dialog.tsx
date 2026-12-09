@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { TASK_NOTE_SHARING_ENABLED } from "@/lib/feature-flags";
 
@@ -283,21 +284,23 @@ export function TaskDialog({
   onSave,
 }: TaskDialogProps) {
   const [form, setForm] = useState<TaskFormInput>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const isEditing = Boolean(task);
 
   useEffect(() => {
     if (!open) return;
+    let values = INITIAL_FORM;
     if (task) {
-      setForm(formFromTask(task));
+      values = formFromTask(task);
     } else if (initialModuleId) {
-      setForm({ ...INITIAL_FORM, linkTarget: "module", moduleId: initialModuleId });
+      values = { ...INITIAL_FORM, linkTarget: "module", moduleId: initialModuleId };
     } else if (initialProjectId) {
-      setForm({ ...INITIAL_FORM, linkTarget: "project", projectId: initialProjectId });
-    } else {
-      setForm(INITIAL_FORM);
+      values = { ...INITIAL_FORM, linkTarget: "project", projectId: initialProjectId };
     }
+    initialForm.current = values;
+    setForm(values);
     setSaveError(null);
   }, [open, task, initialProjectId, initialModuleId]);
 
@@ -309,6 +312,12 @@ export function TaskDialog({
       moduleId: linkTarget === "module" ? prev.moduleId : "",
     }));
   }
+
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(form) !== JSON.stringify(initialForm.current),
+    isSaving,
+    onOpenChange,
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -344,7 +353,7 @@ export function TaskDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit task" : "Create a new task"}</DialogTitle>

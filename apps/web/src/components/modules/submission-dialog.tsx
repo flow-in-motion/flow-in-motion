@@ -1,5 +1,6 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { journalPublisherFor, type JournalPublisher } from "@/lib/paper-references";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import type { ApiModuleSubmission } from "@/api/hooks";
 import { SUBMITTED_UNDER_REVIEW_STAGE } from "@/components/modules/paper-stage-celebration";
@@ -131,6 +132,7 @@ export function SubmissionDialog({
   onSave,
 }: SubmissionDialogProps) {
   const [form, setForm] = useState<SubmissionFormInput>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const isEditing = Boolean(submission);
@@ -138,16 +140,22 @@ export function SubmissionDialog({
   useEffect(() => {
     if (!open) return;
     setSaveError(null);
-    setForm(
-      submission
-        ? formFromSubmission(submission)
-        : {
-            ...INITIAL_FORM,
-            paperTitle: defaultPaperTitle,
-            submittedDate: forStageChange ? todayDate() : "",
-          },
-    );
+    const values = submission
+      ? formFromSubmission(submission)
+      : {
+          ...INITIAL_FORM,
+          paperTitle: defaultPaperTitle,
+          submittedDate: forStageChange ? todayDate() : "",
+        };
+    initialForm.current = values;
+    setForm(values);
   }, [open, submission, defaultPaperTitle, forStageChange]);
+
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(form) !== JSON.stringify(initialForm.current),
+    isSaving,
+    onOpenChange,
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,7 +179,7 @@ export function SubmissionDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>

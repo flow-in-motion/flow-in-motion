@@ -1,5 +1,6 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { Search, X } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { type ApiModule, type ApiProject, useModules, useProjects } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,7 @@ export function NoteDialog({
   onSave,
 }: NoteDialogProps) {
   const [form, setForm] = useState<NoteFormInput>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [projectSearch, setProjectSearch] = useState("");
@@ -152,18 +154,20 @@ export function NoteDialog({
 
   useEffect(() => {
     if (!open) return;
+    let values = INITIAL_FORM;
     if (initialModuleId) {
-      setForm({ ...INITIAL_FORM, linkTarget: "module", moduleId: initialModuleId });
+      values = { ...INITIAL_FORM, linkTarget: "module", moduleId: initialModuleId };
       setSelectedPaperLabel(initialPaperLabel);
     } else if (initialProjectId) {
-      setForm({ ...INITIAL_FORM, linkTarget: "project", projectId: initialProjectId });
+      values = { ...INITIAL_FORM, linkTarget: "project", projectId: initialProjectId };
       setSelectedProjectLabel(initialProjectLabel);
       setSelectedPaperLabel("");
     } else {
-      setForm(INITIAL_FORM);
       setSelectedProjectLabel("");
       setSelectedPaperLabel("");
     }
+    initialForm.current = values;
+    setForm(values);
     setProjectSearch("");
     setProjectRequestSearch("");
     setProjectPickerOpen(false);
@@ -234,6 +238,12 @@ export function NoteDialog({
     setPaperPickerOpen(false);
   }
 
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(form) !== JSON.stringify(initialForm.current),
+    isSaving,
+    onOpenChange,
+  );
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (form.linkTarget === "project" && !form.projectId) return;
@@ -255,7 +265,7 @@ export function NoteDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Create a new note</DialogTitle>
