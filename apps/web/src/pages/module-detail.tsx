@@ -9,7 +9,9 @@ import { paperReferenceInput, journalPublisherFor, safePaperUrl, type PaperRefer
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -191,6 +193,13 @@ function editableValues(
     projectId: module.projectId ?? "",
   };
 }
+
+function optionalEditValue(value: string, savedValue: string) {
+  return value.trim() || (savedValue.trim() ? null : undefined);
+}
+
+const DISCARD_PAPER_CHANGES =
+  "You have unsaved changes to this paper. Discard them?";
 
 function formatDate(iso: string | null) {
   if (!iso) return "—";
@@ -570,6 +579,74 @@ export default function ModuleDetailPage() {
     null,
   );
   const [form, setForm] = useState<EditableModule | null>(null);
+  const initialForm = useRef<{ paperId: string; values: EditableModule } | null>(
+    null,
+  );
+  const startEditing = useCallback(
+    (paper: ApiModule) => {
+      const values = editableValues(paper, me.data?.id);
+      initialForm.current = { paperId: paper.id, values };
+      setForm(values);
+    },
+    [me.data?.id],
+  );
+  const hasUnsavedChanges =
+    form !== null &&
+    JSON.stringify(form) !== JSON.stringify(initialForm.current?.values);
+  const confirmDiscardChanges = useCallback(
+    () => !hasUnsavedChanges || window.confirm(DISCARD_PAPER_CHANGES),
+    [hasUnsavedChanges],
+  );
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+
+    function onLinkClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !(event.target instanceof Element)
+      ) {
+        return;
+      }
+
+      const link = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (
+        !link ||
+        link.hasAttribute("download") ||
+        (link.target && link.target.toLowerCase() !== "_self") ||
+        link.origin !== window.location.origin ||
+        (link.pathname === location.pathname && link.search === location.search)
+      ) {
+        return;
+      }
+
+      if (!confirmDiscardChanges()) event.preventDefault();
+    }
+
+    window.addEventListener("beforeunload", onBeforeUnload);
+    // Capture links in the surrounding app as well as links on the paper page.
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onLinkClick, true);
+    };
+  }, [
+    hasUnsavedChanges,
+    confirmDiscardChanges,
+    location.pathname,
+    location.search,
+  ]);
+
   // Submission details given when the edit form's stage is set to
   // "Submitted, Under Review"; logged once the paper is saved.
   const [pendingSubmission, setPendingSubmission] =
@@ -642,12 +719,18 @@ export default function ModuleDetailPage() {
 
   useEffect(() => {
     if (!openedRequestedEdit && searchParams.get("edit") === "true" && module) {
-      setForm(editableValues(module, me.data?.id));
+      startEditing(module);
       setOpenedRequestedEdit(true);
     }
-  }, [me.data?.id, module, openedRequestedEdit, searchParams]);
+  }, [module, openedRequestedEdit, searchParams, startEditing]);
 
   useEffect(() => {
+    if (initialForm.current && initialForm.current.paperId !== moduleId) {
+      // The router can reuse this page when opening a different paper.
+      initialForm.current = null;
+      setForm(null);
+      setPendingSubmission(null);
+    }
     setIsAbstractVisible(false);
     setIsPublishingTargetsVisible(false);
   }, [moduleId]);
@@ -734,20 +817,25 @@ async function saveHeaderField(input: HeaderUpdateInput) {
 }
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form || !module) return;
+    const original = initialForm.current?.values;
+    if (!form || !module || !original) return;
 
     const shouldCelebrate = enteredSubmittedUnderReview(
       module.pipelineStage,
       form.pipelineStage,
     );
+    const currentlyWithChanged =
+      form.currentlyWithType !== original.currentlyWithType ||
+      form.assignedToUserId !== original.assignedToUserId ||
+      form.assignedToInvitationId !== original.assignedToInvitationId;
 
     await updateModule.mutateAsync({
       moduleId,
       input: {
         shortTitle: form.shortTitle.trim(),
-        title: form.title.trim() || undefined,
-        description: form.description.trim() || undefined,
-        abstract: form.abstract.trim() || undefined,
+        title: optionalEditValue(form.title, original.title),
+        description: optionalEditValue(form.description, original.description),
+        abstract: optionalEditValue(form.abstract, original.abstract),
         // Always sent, so removing the last entry clears the list.
         ...paperReferenceInput(form),
         targetJournal: form.targetJournal.trim(),
@@ -757,10 +845,12 @@ async function saveHeaderField(input: HeaderUpdateInput) {
         status: form.status,
         priority: form.priority || undefined,
         pipelineStage: form.pipelineStage,
-        dueDate: form.dueDate || undefined,
-        assignedToUserId: form.assignedToUserId || null,
-        assignedToInvitationId: form.assignedToInvitationId || null,
-        currentlyWithType: form.currentlyWithType || undefined,
+        dueDate: optionalEditValue(form.dueDate, original.dueDate),
+        ...(currentlyWithChanged && {
+          assignedToUserId: form.assignedToUserId || null,
+          assignedToInvitationId: form.assignedToInvitationId || null,
+          currentlyWithType: form.currentlyWithType ?? undefined,
+        }),
         // An empty project means an independent paper (no project).
         projectId:
           (form.projectId || null) !== (module.projectId ?? null)
@@ -929,6 +1019,8 @@ async function saveHeaderField(input: HeaderUpdateInput) {
   }
 
   function cancelEditing() {
+    if (!confirmDiscardChanges()) return;
+
     setForm(null);
     setPendingSubmission(null);
     if (searchParams.get("edit") === "true") {
@@ -1041,7 +1133,11 @@ async function saveHeaderField(input: HeaderUpdateInput) {
 
   return (
     <div className="page-stack">
-      <BackButton fallback="/modules" label="Back" />
+      <BackButton
+        fallback="/modules"
+        label="Back"
+        confirmNavigation={confirmDiscardChanges}
+      />
       {isArchiveOpen ? (
         <ArchiveModuleDialog
           key={module.id}
@@ -1107,7 +1203,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
             {!form ? (
               <Button
                 type="button"
-                onClick={() => setForm(editableValues(module, me.data?.id))}
+                onClick={() => startEditing(module)}
                 disabled={isHeaderSaving || updateModule.isPending}
               >
                 <Pencil /> Edit Paper

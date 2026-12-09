@@ -1,6 +1,6 @@
 vi.mock("@/api/paper-time-tracking", () => import("@/test/paper-time-tracking-mock"));
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { useNotes, useTasks } from "@/api/hooks";
@@ -146,8 +146,8 @@ const fixtures = vi.hoisted(() => ({
     dataUrl: null as string | null,
     otherFilesUrl: null as string | null,
     journalPublishers: [] as { journalName: string; publisher: string }[],
-    assignedToUserId: null,
-    currentlyWithType: null,
+    assignedToUserId: null as string | null,
+    currentlyWithType: null as "me" | "journal" | null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -442,6 +442,8 @@ describe("ModuleDetailPage", () => {
     fixtures.module.projectId = "project-general";
     fixtures.module.description = null;
     fixtures.module.abstract = null;
+    fixtures.module.assignedToUserId = null;
+    fixtures.module.currentlyWithType = null;
     fixtures.module.targetJournal = null;
     fixtures.module.backupJournal = null;
     fixtures.module.targetConference = null;
@@ -505,6 +507,107 @@ describe("ModuleDetailPage", () => {
     }
     expect(screen.queryByText("Independent task")).not.toBeInTheDocument();
     expect(screen.queryByText("Independent note")).not.toBeInTheDocument();
+  });
+
+  it("warns on refresh or close only while the edit has unsaved changes", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    const title = screen.getByRole("textbox", { name: "Formal title" });
+    function refreshIsBlocked() {
+      const event = new Event("beforeunload", { cancelable: true });
+      fireEvent(window, event);
+      return event.defaultPrevented;
+    }
+
+    expect(refreshIsBlocked()).toBe(false);
+    fireEvent.change(title, { target: { value: "Unsaved title" } });
+    expect(refreshIsBlocked()).toBe(true);
+    fireEvent.change(title, { target: { value: "Literature synthesis" } });
+    expect(refreshIsBlocked()).toBe(false);
+    fireEvent.change(title, { target: { value: "Saved title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await screen.findByRole("button", { name: "Edit Paper" });
+    expect(refreshIsBlocked()).toBe(false);
+  });
+
+  it("keeps a dirty edit when Cancel is declined and discards it when accepted", () => {
+    const confirm = vi.spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+      const title = screen.getByRole("textbox", { name: "Formal title" });
+      fireEvent.change(title, { target: { value: "Unsaved title" } });
+
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      fireEvent.click(cancel);
+      expect(title).toHaveValue("Unsaved title");
+      fireEvent.click(cancel);
+      expect(screen.getByRole("button", { name: "Edit Paper" })).toBeVisible();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(fixtures.updateModule).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each(["Back", "Papers navigation"])("confirms before leaving a dirty edit with %s", (control) => {
+    const confirm = vi.spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/modules/module-1"]}>
+          <Link to="/modules">Papers navigation</Link>
+          <Routes>
+            <Route path="/modules/:moduleId" element={<ModuleDetailPage />} />
+            <Route path="/modules" element={<h1>Papers list</h1>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+      const title = screen.getByRole("textbox", { name: "Formal title" });
+      fireEvent.change(title, { target: { value: "Unsaved title" } });
+
+      const leave = screen.getByRole(control === "Back" ? "button" : "link", {
+        name: control,
+      });
+      fireEvent.click(leave);
+      expect(title).toHaveValue("Unsaved title");
+      expect(screen.queryByRole("heading", { name: "Papers list" })).toBeNull();
+      fireEvent.click(leave);
+      expect(screen.getByRole("heading", { name: "Papers list" })).toBeVisible();
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("drops the approved draft when navigation reuses the paper detail page", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/modules/module-1"]}>
+          <Link to="/modules/module-2">Another paper</Link>
+          <Routes>
+            <Route path="/modules/:moduleId" element={<ModuleDetailPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Formal title" }), {
+        target: { value: "First paper's draft" },
+      });
+
+      fireEvent.click(screen.getByRole("link", { name: "Another paper" }));
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Edit Paper" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Save Changes" })).toBeNull();
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it("returns to Papers after deleting through the linked-work dialog", async () => {
@@ -713,6 +816,70 @@ describe("ModuleDetailPage", () => {
           input: expect.objectContaining({ priority: "Critical" }),
         }),
       ),
+    );
+  });
+
+  it("sends null when saved optional text or the next action date is cleared", async () => {
+    fixtures.module.description = "Saved description";
+    fixtures.module.abstract = "Saved abstract";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    for (const label of ["Formal title", "Description", "Abstract"]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Clear next action date" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(fixtures.updateModule).toHaveBeenCalledWith({
+        moduleId: "module-1",
+        input: expect.objectContaining({
+          title: null,
+          description: null,
+          abstract: null,
+          dueDate: null,
+        }),
+      }),
+    );
+  });
+
+  it("does not resend an unchanged Me assignment when editing the title", async () => {
+    fixtures.module.assignedToUserId = "user-editor";
+    fixtures.module.currentlyWithType = "me";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    fireEvent.change(screen.getByLabelText("Formal title"), {
+      target: { value: "Revised title" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(fixtures.updateModule).toHaveBeenCalledTimes(1));
+    const { input } = fixtures.updateModule.mock.calls[0]![0];
+    expect(input).toHaveProperty("title", "Revised title");
+    for (const field of ["currentlyWithType", "assignedToUserId", "assignedToInvitationId"]) {
+      expect(input).not.toHaveProperty(field);
+    }
+  });
+
+  it("sends the assignment fields when Currently With is changed to Me", async () => {
+    fixtures.module.currentlyWithType = "journal";
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Currently With" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Me" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(fixtures.updateModule).toHaveBeenCalledWith({
+        moduleId: "module-1",
+        input: expect.objectContaining({
+          currentlyWithType: "me",
+          assignedToUserId: "user-owner",
+          assignedToInvitationId: null,
+        }),
+      }),
     );
   });
 
