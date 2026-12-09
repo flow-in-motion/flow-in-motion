@@ -597,6 +597,12 @@ export default function ModuleDetailPage() {
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
   const [isLinkTasksOpen, setIsLinkTasksOpen] = useState(false);
   const [isLinkNotesOpen, setIsLinkNotesOpen] = useState(false);
+  const allTasksQuery = useTasks(
+    tenantId, undefined, 1, sameTenant && isLinkTasksOpen, { pageSize: "all" },
+  );
+  const allNotesQuery = useNotes(
+    tenantId, undefined, 1, sameTenant && isLinkNotesOpen, { pageSize: "all" },
+  );
   const [isSubmissionDialogOpen, setIsSubmissionDialogOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [editingSubmission, setEditingSubmission] =
@@ -977,7 +983,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
   const moduleTasks = tasks.filter((task) => task.moduleId === module.id);
   const moduleNotes = notes.filter((note) => note.moduleId === module.id);
 
-  const linkableTaskOptions = tasks
+  const linkableTaskOptions = (allTasksQuery.data?.data ?? [])
     .filter((task) => task.moduleId !== module.id)
     .map((task) => ({
       id: task.id,
@@ -985,7 +991,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
       sublabel: task.moduleId ? "Linked to another paper" : "Unlinked",
     }));
 
-  const linkableNoteOptions = notes
+  const linkableNoteOptions = (allNotesQuery.data?.data ?? [])
     .filter((note) => note.moduleId !== module.id)
     .map((note) => ({
       id: note.id,
@@ -2095,7 +2101,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
           placeholder="Search tasks by title"
           options={linkableTaskOptions}
           emptyMessage={
-            tasksQuery.isPending ? "Loading tasks…" : "No matching tasks."
+            allTasksQuery.isPending ? "Loading tasks…" : "No matching tasks."
           }
           confirmLabel="Link tasks"
           onConfirm={handleLinkTasks}
@@ -2110,7 +2116,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
           placeholder="Search notes by title"
           options={linkableNoteOptions}
           emptyMessage={
-            notesQuery.isPending ? "Loading notes…" : "No matching notes."
+            allNotesQuery.isPending ? "Loading notes…" : "No matching notes."
           }
           confirmLabel="Link notes"
           onConfirm={handleLinkNotes}

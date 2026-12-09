@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { useNotes, useTasks } from "@/api/hooks";
 import ModuleDetailPage from "@/pages/module-detail";
 
 interface FixtureTask {
@@ -85,6 +86,15 @@ const fixtures = vi.hoisted(() => ({
       priority: "Medium",
       dueDate: null,
     },
+    {
+      id: "task-3",
+      displayId: "TSK-003",
+      moduleId: "module-2",
+      title: "Task on another paper",
+      status: "To do",
+      priority: "Medium",
+      dueDate: null,
+    },
   ] as FixtureTask[],
   notes: [
     {
@@ -100,6 +110,14 @@ const fixtures = vi.hoisted(() => ({
       moduleId: null as string | null,
       title: "Independent note",
       content: "Unrelated",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+      modulePinned: false,
+    },
+    {
+      id: "note-3",
+      moduleId: "module-2",
+      title: "Note on another paper",
+      content: "Other paper work",
       updatedAt: "2026-09-01T00:00:00.000Z",
       modulePinned: false,
     },
@@ -180,6 +198,19 @@ const fixtures = vi.hoisted(() => ({
   ],
 }));
 vi.mock("@/api/time-tracking", () => import("@/test/time-tracking-mock"));
+function mockLinkedItems<T extends { moduleId: string | null }>(
+  items: T[],
+  enabled: boolean,
+  moduleId?: string,
+) {
+  return {
+    isPending: !enabled,
+    data: enabled
+      ? { data: items.filter((item) => !moduleId || item.moduleId === moduleId) }
+      : undefined,
+  };
+}
+
 vi.mock("@/api/hooks", () => ({
   useModuleConferencePresentations: () => ({
     data: {
@@ -298,32 +329,16 @@ vi.mock("@/api/hooks", () => ({
     isPending: false,
   }),
   useTrackEvent: () => vi.fn(),
-  useTasks: (...args: unknown[]) => {
+  useTasks: (...args: Parameters<typeof useTasks>) => {
     fixtures.taskRequests(...args);
-    return ({
-    data: {
-      data: fixtures.tasks,
-      meta: {
-        page: 1,
-        pageSize: 20,
-        totalItems: fixtures.tasks.length,
-        totalPages: 1,
-      },
-    },
-  }); },
-  useNotes: (...args: unknown[]) => {
+    const [, , , enabled = true, options] = args;
+    return mockLinkedItems(fixtures.tasks, enabled, options?.moduleId);
+  },
+  useNotes: (...args: Parameters<typeof useNotes>) => {
     fixtures.noteRequests(...args);
-    return ({
-    data: {
-      data: fixtures.notes,
-      meta: {
-        page: 1,
-        pageSize: 20,
-        totalItems: fixtures.notes.length,
-        totalPages: 1,
-      },
-    },
-  }); },
+    const [, , , enabled = true, options] = args;
+    return mockLinkedItems(fixtures.notes, enabled, options?.moduleId);
+  },
   useMembers: () => ({
     data: {
       data: [],
@@ -483,6 +498,11 @@ describe("ModuleDetailPage", () => {
     expect(fixtures.noteRequests).toHaveBeenCalledWith(
       "workspace-1", undefined, 1, true, { moduleId: "module-1", pageSize: "all" },
     );
+    for (const requests of [fixtures.taskRequests, fixtures.noteRequests]) {
+      expect(requests).toHaveBeenCalledWith(
+        "workspace-1", undefined, 1, false, { pageSize: "all" },
+      );
+    }
     expect(screen.queryByText("Independent task")).not.toBeInTheDocument();
     expect(screen.queryByText("Independent note")).not.toBeInTheDocument();
   });
@@ -1121,7 +1141,18 @@ describe("ModuleDetailPage", () => {
       "Search tasks by title",
     );
     fireEvent.click(searchInput);
-    fireEvent.click(await screen.findByText("Independent task"));
+    const dialog = within(screen.getByRole("dialog", { name: "Link existing tasks" }));
+    expect(await dialog.findByRole("option", {
+      name: "Task on another paper Linked to another paper",
+    })).toBeVisible();
+    expect(dialog.queryByRole("option", { name: /Extract references/ })).toBeNull();
+    expect(fixtures.taskRequests).toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    expect(fixtures.noteRequests).not.toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    fireEvent.click(dialog.getByRole("option", { name: "Independent task Unlinked" }));
     fireEvent.click(screen.getByRole("button", { name: "Link tasks" }));
 
     await waitFor(() =>
@@ -1143,7 +1174,18 @@ describe("ModuleDetailPage", () => {
       "Search notes by title",
     );
     fireEvent.click(searchInput);
-    fireEvent.click(await screen.findByText("Independent note"));
+    const dialog = within(screen.getByRole("dialog", { name: "Link existing notes" }));
+    expect(await dialog.findByRole("option", {
+      name: "Note on another paper Linked to another paper",
+    })).toBeVisible();
+    expect(dialog.queryByRole("option", { name: /Meeting notes/ })).toBeNull();
+    expect(fixtures.noteRequests).toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    expect(fixtures.taskRequests).not.toHaveBeenCalledWith(
+      "workspace-1", undefined, 1, true, { pageSize: "all" },
+    );
+    fireEvent.click(dialog.getByRole("option", { name: "Independent note Unlinked" }));
     fireEvent.click(screen.getByRole("button", { name: "Link notes" }));
 
     await waitFor(() =>
