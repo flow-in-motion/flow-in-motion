@@ -22,11 +22,13 @@ export function renderDraftDialog(renderDialog: (
 export async function checkDialogDraft({
   open,
   field,
+  draftValue = "Keep my draft",
   submit,
   save,
 }: {
   open: () => void;
   field: () => HTMLElement;
+  draftValue?: string | number;
   submit: () => void;
   save: Mock;
 }) {
@@ -40,7 +42,7 @@ export async function checkDialogDraft({
 
     open();
     const draft = field();
-    fireEvent.change(draft, { target: { value: "Keep my draft" } });
+    fireEvent.change(draft, { target: { value: String(draftValue) } });
     const closeAttempts = [
       cancel,
       () => fireEvent.click(screen.getByRole("button", { name: "Close" })),
@@ -49,22 +51,22 @@ export async function checkDialogDraft({
     for (const close of closeAttempts) {
       close();
       expect(draft).toBeVisible();
-      expect(draft).toHaveValue("Keep my draft");
+      expect(draft).toHaveValue(draftValue);
     }
     // Radix registers its outside pointer listener after mounting.
     await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.pointerDown(document.body);
     expect(draft).toBeVisible();
-    expect(draft).toHaveValue("Keep my draft");
+    expect(draft).toHaveValue(draftValue);
     expect(confirm).toHaveBeenCalledTimes(4);
     expect(save).not.toHaveBeenCalled();
 
     save.mockRejectedValueOnce(new Error("Save failed"));
     submit();
     expect(await screen.findByText("Save failed")).toBeVisible();
-    expect(draft).toHaveValue("Keep my draft");
+    expect(draft).toHaveValue(draftValue);
     cancel();
-    expect(draft).toHaveValue("Keep my draft");
+    expect(draft).toHaveValue(draftValue);
     expect(confirm).toHaveBeenCalledTimes(5);
 
     submit();

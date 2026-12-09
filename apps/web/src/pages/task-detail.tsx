@@ -1,4 +1,4 @@
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { useUnsavedChangesWarning, useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { InlineFieldSelect } from "@/components/shared/inline-field-select";
 import {
   useCallback,
@@ -54,6 +54,7 @@ import { resolveLinkTargetType, type LinkTargetType } from "@/lib/link-target";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -445,10 +446,30 @@ export default function TaskDetailPage() {
   useState<"dueDate" | "estimatedHours" | null>(null);
   const [isHeaderSaving, setIsHeaderSaving] = useState(false);
   const [hoursDraft, setHoursDraft] = useState("");
+  const initialHours = useRef("");
   const [headerDateReset, setHeaderDateReset] = useState(0);
   const [openedRequestedEdit, setOpenedRequestedEdit] = useState(false);
   const [isLinkedWorkVisible, setIsLinkedWorkVisible] = useState(true);
   const [isCollaboratorsVisible, setIsCollaboratorsVisible] = useState(true);
+
+  const isSaving =
+    isHeaderSaving ||
+    isSavingChanges ||
+    updateTask.isPending ||
+    addDescriptionEntry.isPending ||
+    updateDescriptionEntry.isPending ||
+    deleteDescriptionEntry.isPending;
+
+  const handleHeaderOpenChange = useUnsavedDialogClose(
+    headerField === "estimatedHours" && hoursDraft !== initialHours.current,
+    isSaving,
+    (open) => {
+      if (!open) {
+        setHeaderField(null);
+        setActionError(null);
+      }
+    },
+  );
 
   useEffect(() => {
     if (!openedRequestedEdit && searchParams.get("edit") === "true" && task) {
@@ -678,13 +699,6 @@ export default function TaskDetailPage() {
   const descriptionGroups = groupDescriptionEntries(
       task.descriptionEntries ?? [],
     );
-    const isSaving =
-      isHeaderSaving ||
-      isSavingChanges ||
-      updateTask.isPending ||
-      addDescriptionEntry.isPending ||
-      updateDescriptionEntry.isPending ||
-      deleteDescriptionEntry.isPending;
 
   const modifiedAt = (task.descriptionEntries ?? []).reduce(
     (latest: string | null, entry) => {
@@ -712,15 +726,7 @@ export default function TaskDetailPage() {
   return (
     <div className="page-stack">
       <BackButton fallback="/tasks" label="Back" confirmNavigation={confirmDiscardChanges} />
-      <Dialog
-        open={headerField !== null}
-        onOpenChange={(open) => {
-          if (!open && !isSaving) {
-            setHeaderField(null);
-            setActionError(null);
-          }
-        }}
-      >
+      <Dialog open={headerField !== null} onOpenChange={handleHeaderOpenChange}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
@@ -801,16 +807,11 @@ export default function TaskDetailPage() {
 
               {headerField === "estimatedHours" ? (
                 <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setHeaderField(null);
-                      setActionError(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
+                  <DialogClose asChild>
+                    <Button type="button" variant="outline">
+                      Cancel
+                    </Button>
+                  </DialogClose>
 
                   <Button type="submit">
                     {isHeaderSaving ? "Saving…" : "Save"}
@@ -965,7 +966,8 @@ export default function TaskDetailPage() {
                   disabled={isSaving}
                   onClick={() => {
                     setActionError(null);
-                    setHoursDraft(task.estimatedHours ?? "");
+                    initialHours.current = task.estimatedHours ?? "";
+                    setHoursDraft(initialHours.current);
                     setHeaderField("estimatedHours");
                   }}
                   className="inline-flex items-center gap-2 rounded-sm py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
