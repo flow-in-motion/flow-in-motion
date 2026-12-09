@@ -83,16 +83,15 @@ export function ModuleCollaboratorsManager({
     ) ||
       projectOwnerUserId === currentUserId);
 
-  const collaborators = collaboratorRows
-    .filter((collaborator) => collaborator.userId !== currentUserId)
-    .map((collaborator) => ({
-      id: collaborator.id,
-      userId: collaborator.userId,
-      displayName: collaborator.displayName,
-      email: collaborator.email,
-      affiliation: collaborator.affiliation,
-      role: collaborator.role,
-    }));
+  // List everyone, the current user included, as the project list does.
+  const collaborators = collaboratorRows.map((collaborator) => ({
+    id: collaborator.id,
+    userId: collaborator.userId,
+    displayName: collaborator.displayName,
+    email: collaborator.email,
+    affiliation: collaborator.affiliation,
+    role: collaborator.role,
+  }));
 
   return (
     <CollaboratorRoster
@@ -107,6 +106,7 @@ export function ModuleCollaboratorsManager({
       onRemoveCollaborator={(userId) => removeCollaborator.mutate(userId)}
       isRemoving={removeCollaborator.isPending}
       canManage={canManage}
+      canRemoveSelf={false}
     />
   );
 }
