@@ -498,9 +498,9 @@ export class ProjectModulesService {
       input.pipelineStage !== undefined &&
       input.pipelineStage !== existing?.pipelineStage;
     const hasCurrentlyWithUpdate =
-      Object.prototype.hasOwnProperty.call(input, 'currentlyWithType') ||
-      Object.prototype.hasOwnProperty.call(input, 'assignedToUserId') ||
-      Object.prototype.hasOwnProperty.call(input, 'assignedToInvitationId');
+      input.currentlyWithType !== undefined ||
+      input.assignedToUserId !== undefined ||
+      input.assignedToInvitationId !== undefined;
     const currentlyWith = hasCurrentlyWithUpdate
       ? await this.resolveUpdatedCurrentlyWith(
           tenantId,
