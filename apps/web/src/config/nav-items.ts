@@ -1,5 +1,6 @@
 import type { LucideIcon} from "lucide-react";
 import {
+  Clapperboard,
   BarChart3,
   BriefcaseBusiness,
   BookOpen,
@@ -90,6 +91,7 @@ export const navGroups: NavGroup[] = [
         to: "/future/journal-rankings-research-lists",
         icon: List,
       },
+      { label: "Media", to: "/future/media", icon: Clapperboard },
       { label: "Teaching", to: "/future/teaching", icon: BookOpen },
     ],
   },
