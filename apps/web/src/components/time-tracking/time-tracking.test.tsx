@@ -1,3 +1,4 @@
+import { checkTimeEntryDraft } from "@/test/time-entry-draft-check";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -502,6 +503,18 @@ describe("TaskTimeCard", () => {
     await waitFor(() =>
       expect(screen.queryByRole("form", { name: "Add time" })).toBeNull(),
     );
+  });
+
+  it("keeps manual task time when Cancel or entry switching is declined", async () => {
+    server.taskTime = {
+      taskId: "task-1",
+      estimatedHours: null,
+      entries: [finished, { ...finished, id: "entry-2", note: "Second entry" }],
+      mySeconds: 7200,
+      totalSeconds: 7200,
+    };
+    renderWithClient(<TaskTimeCard task={{ id: "task-1", estimatedHours: null }} />);
+    await checkTimeEntryDraft();
   });
 
   it("corrects and deletes an entry", async () => {

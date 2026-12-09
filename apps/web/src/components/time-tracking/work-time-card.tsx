@@ -16,6 +16,7 @@ import { formatDuration } from "@/lib/time-format";
 
 import { TimeEntryForm } from "./time-entry-form";
 import { TimeProgress } from "./time-progress";
+import { useTimeEntryEditor, type TimeEntryDraftState } from "./use-time-entry-editor";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -36,16 +37,23 @@ function whenLabel(entry: ApiTimeEntry) {
   return `${day} · ${clockFormat.format(start)}–${clockFormat.format(new Date(entry.endedAt))}`;
 }
 
-type FormState = { mode: "add" } | { mode: "edit"; entry: ApiTimeEntry } | null;
-
 /** Same Time panel and manual-entry workflow as Tasks and Papers. */
-export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
+export function WorkTimeCard({
+  kind,
+  targetId,
+  onDraftStateChange,
+}: WorkTimeTarget & {
+  onDraftStateChange?: (state: TimeEntryDraftState) => void;
+}) {
   const time = useWorkTime({ kind, targetId });
   const current = useCurrentWorkTimers();
   const addEntry = useWorkTimeAction();
   const updateEntry = useWorkTimeAction();
   const deleteEntry = useWorkTimeAction();
-  const [form, setForm] = useState<FormState>(null);
+  const { form, changeForm, closeForm, setDirty } = useTimeEntryEditor(
+    addEntry.isPending || updateEntry.isPending,
+    onDraftStateChange,
+  );
   const [error, setError] = useState<string | null>(null);
   const timers = (current.data?.timers ?? []).filter(
     (timer) => timer.kind === kind && timer.targetId === targetId,
@@ -113,7 +121,7 @@ export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setForm({ mode: "add" })}
+              onClick={() => changeForm({ mode: "add" })}
               disabled={form?.mode === "add"}
             >
               <Plus /> Add time
@@ -144,7 +152,8 @@ export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
             <TimeEntryForm
               idPrefix={`add-time-${kind}-${targetId}`}
               isSaving={addEntry.isPending}
-              onCancel={() => setForm(null)}
+              onCancel={closeForm}
+              onDirtyChange={setDirty}
               onSubmit={async (input) => {
                 await addEntry.mutateAsync({
                   action: "add",
@@ -152,7 +161,7 @@ export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
                   targetId,
                   input,
                 });
-                setForm(null);
+                closeForm();
               }}
             />
           ) : null}
@@ -183,14 +192,15 @@ export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
                         entry={entry}
                         idPrefix={`edit-time-${entry.id}`}
                         isSaving={updateEntry.isPending}
-                        onCancel={() => setForm(null)}
+                        onCancel={closeForm}
+                        onDirtyChange={setDirty}
                         onSubmit={async (input) => {
                           await updateEntry.mutateAsync({
                             action: "edit",
                             entryId: entry.id,
                             input,
                           });
-                          setForm(null);
+                          closeForm();
                         }}
                       />
                     </li>
@@ -230,7 +240,7 @@ export function WorkTimeCard({ kind, targetId }: WorkTimeTarget) {
                         <span className="flex shrink-0 items-center">
                           <button
                             type="button"
-                            onClick={() => setForm({ mode: "edit", entry })}
+                            onClick={() => changeForm({ mode: "edit", entry })}
                             aria-label={`Edit time logged ${whenLabel(entry)}`}
                             title="Edit"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
