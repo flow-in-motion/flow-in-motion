@@ -1,3 +1,4 @@
+import { checkDialogDraft, renderDraftDialog } from "@/test/dialog-draft-check";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { SubmissionFormDialog } from "./conference-submissions-panel";
@@ -84,5 +85,30 @@ describe("paper-pinned conference submission", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(fixture.add).not.toHaveBeenCalled();
     expect(fixture.update).not.toHaveBeenCalled();
+  });
+});
+
+it("protects drafts in the paper-pinned conference submission dialog", async () => {
+  fixture.add.mockReset().mockResolvedValue({});
+  const fixedPaper = {
+    id: "paper-24", kind: "paper", label: "Current paper", displayId: "P-24",
+    projectId: null, projectTitle: null,
+  } as const;
+  const open = renderDraftDialog((isOpen, onOpenChange) => (
+    <SubmissionFormDialog
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      tenantId="workspace"
+      conferenceId="conference"
+      conferenceDue={null}
+      submission={null}
+      fixedPaper={fixedPaper}
+    />
+  ));
+  await checkDialogDraft({
+    open,
+    field: () => screen.getByRole("textbox", { name: "Presentation title" }),
+    submit: () => fireEvent.click(screen.getByRole("button", { name: "Add Submission" })),
+    save: fixture.add,
   });
 });

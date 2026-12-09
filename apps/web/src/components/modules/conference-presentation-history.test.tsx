@@ -1,3 +1,4 @@
+import { checkDialogDraft } from "@/test/dialog-draft-check";
 import {
     fireEvent,
     render,
@@ -298,3 +299,15 @@ import {
       );
     });
   });
+
+it("protects the draft in a conference presentation editor", async () => {
+  fixtures.presentations = [presentation()];
+  fixtures.save.mockReset().mockResolvedValue({ id: "link-1" });
+  renderPanel();
+  await checkDialogDraft({
+    open: () => fireEvent.click(screen.getByRole("button", { name: /Edit presentation/ })),
+    field: () => screen.getByLabelText("Presented abstract"),
+    submit: () => fireEvent.click(screen.getByRole("button", { name: "Save presentation" })),
+    save: fixtures.save,
+  });
+});

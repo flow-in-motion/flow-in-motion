@@ -1,5 +1,6 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { Check, Search, X } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
   CONFERENCE_INTENTS,
@@ -284,6 +285,7 @@ export function ConferenceSubmissionDialog({
   open, onOpenChange, tenantId, conference, onSave,
 }: ConferenceSubmissionDialogProps) {
   const [form, setForm] = useState<ConferenceFormState>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [linkedProjects, setLinkedProjects] = useState<LinkedItem[]>([]);
@@ -294,7 +296,7 @@ export function ConferenceSubmissionDialog({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
-    setForm(conference ? {
+    const values = conference ? {
       eventType: conference.eventType ?? "Conference",
       acronym: conference.acronym ?? "",
       name: conference.name,
@@ -307,7 +309,9 @@ export function ConferenceSubmissionDialog({
       endDate: conference.endDate ?? "",
       submissionType: conference.submissionType ?? "",
       intents: conference.intents ?? [],
-    } : INITIAL_FORM);
+    } : INITIAL_FORM;
+    initialForm.current = values;
+    setForm(values);
     setLinkedProjects(
       (conference?.projects ?? []).map((project) => ({
         id: project.id,
@@ -321,6 +325,16 @@ export function ConferenceSubmissionDialog({
       })),
     );
   }, [conference, open]);
+
+  const projectIds = linkedProjects.map(({ id }) => id);
+  const moduleIds = linkedPapers.map(({ id }) => id);
+  const isDirty =
+    JSON.stringify(form) !== JSON.stringify(initialForm.current) ||
+    JSON.stringify([...projectIds].sort()) !==
+      JSON.stringify((conference?.projects ?? []).map(({ id }) => id).sort()) ||
+    JSON.stringify([...moduleIds].sort()) !==
+      JSON.stringify((conference?.papers ?? []).map(({ id }) => id).sort());
+  const handleOpenChange = useUnsavedDialogClose(isDirty, isSaving, onOpenChange);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -341,8 +355,8 @@ export function ConferenceSubmissionDialog({
     try {
       await onSave({
         ...form,
-        projectIds: linkedProjects.map((project) => project.id),
-        moduleIds: linkedPapers.map((paper) => paper.id),
+        projectIds,
+        moduleIds,
         acronym: form.acronym.trim().toUpperCase() || null,
         name: form.name.trim(),
         location: form.location.trim() || null,
@@ -377,7 +391,7 @@ export function ConferenceSubmissionDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>
