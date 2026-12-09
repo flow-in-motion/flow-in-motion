@@ -1,5 +1,6 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { Search, X } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
   type ApiFunding,
@@ -124,6 +125,7 @@ export function FundingDialog({
   onSave,
 }: FundingDialogProps) {
   const [form, setForm] = useState<FundingFormState>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [selectedProjects, setSelectedProjects] = useState<ApiFundingProject[]>(
     [],
   );
@@ -166,21 +168,21 @@ export function FundingDialog({
 
   useEffect(() => {
     if (!open) return;
-    setForm(
-      funding
-        ? {
-            fundingBody: funding.fundingBody,
-            scheme: funding.scheme ?? "",
-            partners: funding.partners ?? "",
-            amount: funding.amount ?? "",
-            currency: funding.currency ?? "",
-            applicationDeadline: funding.applicationDeadline ?? "",
-            followUpDate: funding.followUpDate ?? "",
-            status: funding.status ?? "",
-            description: funding.description ?? funding.notes ?? "",
-          }
-        : INITIAL_FORM,
-    );
+    const values: FundingFormState = funding
+      ? {
+          fundingBody: funding.fundingBody,
+          scheme: funding.scheme ?? "",
+          partners: funding.partners ?? "",
+          amount: funding.amount ?? "",
+          currency: funding.currency ?? "",
+          applicationDeadline: funding.applicationDeadline ?? "",
+          followUpDate: funding.followUpDate ?? "",
+          status: funding.status ?? "",
+          description: funding.description ?? funding.notes ?? "",
+        }
+      : INITIAL_FORM;
+    initialForm.current = values;
+    setForm(values);
     setSelectedProjects(funding?.projects ?? []);
     setSelectedPapers(funding?.papers ?? []);
     setProjectSearch("");
@@ -216,6 +218,16 @@ export function FundingDialog({
     return () => window.clearTimeout(timer);
   }, [open, paperPickerOpen, paperSearch]);
 
+  const projectIds = selectedProjects.map(({ id }) => id);
+  const moduleIds = selectedPapers.map(({ id }) => id);
+  const isDirty =
+    JSON.stringify(form) !== JSON.stringify(initialForm.current) ||
+    JSON.stringify([...projectIds].sort()) !==
+      JSON.stringify((funding?.projects ?? []).map(({ id }) => id).sort()) ||
+    JSON.stringify([...moduleIds].sort()) !==
+      JSON.stringify((funding?.papers ?? []).map(({ id }) => id).sort());
+  const handleOpenChange = useUnsavedDialogClose(isDirty, isSaving, onOpenChange);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.fundingBody.trim()) {
@@ -235,8 +247,8 @@ export function FundingDialog({
         followUpDate: form.followUpDate || null,
         status: form.status || null,
         description: form.description.trim() || null,
-        projectIds: selectedProjects.map((project) => project.id),
-        moduleIds: selectedPapers.map((paper) => paper.id),
+        projectIds,
+        moduleIds,
       });
       onOpenChange(false);
     } catch (error) {
@@ -266,7 +278,7 @@ export function FundingDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>

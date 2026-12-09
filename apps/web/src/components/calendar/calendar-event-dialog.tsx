@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { type ApiCalendarEvent } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,7 @@ export function CalendarEventDialog({
   onDelete,
 }: CalendarEventDialogProps) {
   const [form, setForm] = useState<CalendarEventFormInput>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,9 +58,18 @@ export function CalendarEventDialog({
 
   useEffect(() => {
     if (!open) return;
-    setForm(event ? formFromEvent(event) : INITIAL_FORM);
+    const values = event ? formFromEvent(event) : INITIAL_FORM;
+    initialForm.current = values;
+    setForm(values);
     setError(null);
   }, [open, event]);
+
+  const handleOpenChange = useUnsavedDialogClose(
+    form.title !== initialForm.current.title ||
+      form.eventDate !== initialForm.current.eventDate,
+    isSaving || isDeleting,
+    onOpenChange,
+  );
 
   async function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -103,7 +114,7 @@ export function CalendarEventDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "Add a calendar event"}</DialogTitle>
