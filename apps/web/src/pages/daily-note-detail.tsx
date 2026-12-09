@@ -1,6 +1,8 @@
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -406,6 +408,16 @@ export default function DailyNoteDetailPage() {
   const membersQuery = useMembers(tenantId, 1, sameTenant);
   const members = membersQuery.data?.data ?? [];
   const [form, setForm] = useState<NoteEditForm | null>(null);
+  const initialForm = useRef<{ id: string; values: NoteEditForm } | null>(null);
+  const startEditing = useCallback((note: ApiNoteDetail) => {
+    const values = formValues(note);
+    initialForm.current = { id: noteId, values };
+    setForm(values);
+  }, [noteId]);
+  const confirmDiscardChanges = useUnsavedChangesWarning(
+    form !== null &&
+      JSON.stringify(form) !== JSON.stringify(initialForm.current?.values),
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [openedRequestedEdit, setOpenedRequestedEdit] = useState(false);
   const [isLinkedWorkVisible, setIsLinkedWorkVisible] = useState(true);
@@ -427,10 +439,18 @@ export default function DailyNoteDetailPage() {
     deleteEntry.isPending;
   useEffect(() => {
     if (!openedRequestedEdit && searchParams.get("edit") === "true" && note) {
-      setForm(formValues(note));
+      startEditing(note);
       setOpenedRequestedEdit(true);
     }
-  }, [openedRequestedEdit, searchParams, note]);
+  }, [openedRequestedEdit, searchParams, note, startEditing]);
+
+  useEffect(() => {
+    if (initialForm.current && initialForm.current.id !== noteId) {
+      initialForm.current = null;
+      setForm(null);
+      setOpenedRequestedEdit(false);
+    }
+  }, [noteId]);
   if (workspace.isPending || noteQuery.isPending) {
     return <LoadingState title="Loading note" layout="detail" />;
   }
@@ -611,6 +631,7 @@ export default function DailyNoteDetailPage() {
   }
 
   function cancelEditing() {
+    if (!confirmDiscardChanges()) return;
     setForm(null);
     if (searchParams.get("edit") === "true") {
       if (location.key === "default") {
@@ -642,7 +663,7 @@ const hasTodayEntry = Boolean(
 );
   return (
     <div className="page-stack">
-      <BackButton fallback="/daily-notes" label="Back" />
+      <BackButton fallback="/daily-notes" label="Back" confirmNavigation={confirmDiscardChanges} />
       <Dialog
         open={isFollowUpOpen}
         onOpenChange={(open) => {
@@ -754,7 +775,7 @@ const hasTodayEntry = Boolean(
                  type="button"
                  disabled={isNoteSaving}
                  onClick={() => {
-                   setForm(formValues(note));
+                   startEditing(note);
                  }}
                >
                  <Pencil />

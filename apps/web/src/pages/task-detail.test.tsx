@@ -207,6 +207,32 @@ describe("TaskDetailPage", () => {
     }];
   }
 
+  it("closes a clean edit and clears the warning after saving", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderTask();
+      const edit = () => screen.getByRole("button", { name: "Edit Task" });
+      fireEvent.click(edit());
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(edit()).toBeVisible();
+      expect(confirm).not.toHaveBeenCalled();
+
+      fireEvent.click(edit());
+      fireEvent.change(screen.getByRole("textbox", { name: /^Task title/ }), {
+        target: { value: "Saved title" },
+      });
+      const dirty = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, dirty)).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await screen.findByRole("button", { name: "Edit Task" });
+      const saved = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, saved)).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("changes task status in the main view and records completion once", async () => {
     renderTask();
     fireEvent.click(screen.getByRole("combobox", { name: /Change status for/ }));
@@ -1013,7 +1039,9 @@ describe("TaskDetailPage", () => {
     expect(fixtures.addDescriptionEntry).not.toHaveBeenCalled();
   });
 
-  it("discards description changes when editing is cancelled", () => {
+  it("keeps dirty description edits on Stay and discards them on confirmation", () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
     setInitialDescription();
     renderTask();
 
@@ -1021,7 +1049,12 @@ describe("TaskDetailPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Description content from 01/01/2026" }), {
       target: { value: "" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    fireEvent.click(cancel);
+    expect(screen.getByRole("textbox", { name: "Description content from 01/01/2026" }))
+      .toHaveValue("");
+    fireEvent.click(cancel);
+    expect(confirm).toHaveBeenCalledTimes(2);
 
     expect(fixtures.updateTask).not.toHaveBeenCalled();
     expect(fixtures.updateDescriptionEntry).not.toHaveBeenCalled();

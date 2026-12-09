@@ -208,6 +208,32 @@ describe("DailyNoteDetailPage", () => {
     );
   }
 
+  it("closes a clean edit and clears the warning after saving", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderNote();
+      const edit = () => screen.getByRole("button", { name: "Edit Note" });
+      fireEvent.click(edit());
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(edit()).toBeVisible();
+      expect(confirm).not.toHaveBeenCalled();
+
+      fireEvent.click(edit());
+      fireEvent.change(screen.getByRole("textbox", { name: /^Note title/ }), {
+        target: { value: "Saved title" },
+      });
+      const dirty = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, dirty)).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await screen.findByRole("button", { name: "Edit Note" });
+      const saved = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, saved)).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("resolves linked names outside the first page, including a shared record", () => {
     fixtures.note.tenantId = "other-workspace";
     fixtures.note.moduleId = "module-outside-page";
@@ -691,14 +717,21 @@ describe("DailyNoteDetailPage", () => {
     expect(fixtures.deleteEntry).not.toHaveBeenCalled();
   });
 
-  it("discards content edits and deletions when Cancel is clicked", () => {
+  it("keeps dirty note edits on Stay and discards them on confirmation", () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
     renderNote();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Note" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Note content from 01/01/2026" }), {
       target: { value: "" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    fireEvent.click(cancel);
+    expect(screen.getByRole("textbox", { name: "Note content from 01/01/2026" }))
+      .toHaveValue("");
+    fireEvent.click(cancel);
+    expect(confirm).toHaveBeenCalledTimes(2);
 
     expect(fixtures.updateNote).not.toHaveBeenCalled();
     expect(fixtures.updateEntry).not.toHaveBeenCalled();

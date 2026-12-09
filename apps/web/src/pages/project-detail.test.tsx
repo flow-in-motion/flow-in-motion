@@ -238,6 +238,54 @@ describe("ProjectDetailPage", () => {
     );
   }
 
+  it("closes a clean edit and clears the warning after saving", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderProject();
+      const edit = () => screen.getByRole("button", { name: "Edit Project" });
+      fireEvent.click(edit());
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(edit()).toBeVisible();
+      expect(confirm).not.toHaveBeenCalled();
+
+      fireEvent.click(edit());
+      fireEvent.change(screen.getByRole("textbox", { name: /^Project title/ }), {
+        target: { value: "Saved title" },
+      });
+      const dirty = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, dirty)).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await screen.findByRole("button", { name: "Edit Project" });
+      const saved = new Event("beforeunload", { cancelable: true });
+      expect(fireEvent(window, saved)).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("keeps the dirty project when Cancel is declined and closes on discard", () => {
+    const confirm = vi.spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      renderProject();
+      fireEvent.click(screen.getByRole("button", { name: "Edit Project" }));
+      const title = screen.getByRole("textbox", { name: /Project title/ });
+      fireEvent.change(title, { target: { value: "Draft project title" } });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+
+      fireEvent.click(cancel);
+      expect(title).toHaveValue("Draft project title");
+      fireEvent.click(cancel);
+      expect(screen.getByRole("button", { name: "Edit Project" })).toBeVisible();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(fixtures.updateProject).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("edits project details in place", async () => {
     render(
       <MemoryRouter initialEntries={["/projects/PRJ-101"]}>
