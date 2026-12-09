@@ -531,6 +531,19 @@ describe("ModuleDetailPage", () => {
     expect(refreshIsBlocked()).toBe(false);
   });
 
+  it("closes a clean Edit paper form without asking", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Edit Paper" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Edit Paper" })).toBeVisible();
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("keeps a dirty edit when Cancel is declined and discards it when accepted", () => {
     const confirm = vi.spyOn(window, "confirm")
       .mockReturnValueOnce(false)
