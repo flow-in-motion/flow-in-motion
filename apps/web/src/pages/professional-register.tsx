@@ -87,7 +87,7 @@ function Register({
         description={
           kind === "service"
             ? "Committee activities, panels, directorships, citizenship roles and editorial boards."
-            : "Approval numbers, expiry dates, amendments and documents linked to your work."
+            : "Application and approval numbers, expiry dates, amendments and documents linked to your work."
         }
         actions={
           <Button onClick={() => setEditing(null)}>
@@ -140,7 +140,7 @@ function Register({
                         "Start date",
                         "End date",
                       ]
-                    : ["Approval number", "Expiry date"]
+                    : ["Application or approval number/s", "Expiry date"]
                   ).map((c) => (
                     <TableHead key={c}>{c}</TableHead>
                   ))}

@@ -1,0 +1,7 @@
+ALTER TABLE "professional_records" DROP CONSTRAINT "professional_records_fields_check";--> statement-breakpoint
+ALTER TABLE "professional_records" ADD COLUMN "application_date" date;--> statement-breakpoint
+ALTER TABLE "professional_records" ADD COLUMN "data_sharing_status" text;--> statement-breakpoint
+ALTER TABLE "professional_records" ADD CONSTRAINT "professional_records_data_sharing_status_check" CHECK ("professional_records"."data_sharing_status" IS NULL OR "professional_records"."data_sharing_status" IN ('Publicly available', 'Under embargo', 'Not to be shared', 'Other'));--> statement-breakpoint
+ALTER TABLE "professional_records" ADD CONSTRAINT "professional_records_fields_check" CHECK (("professional_records"."kind" = 'service' AND "professional_records"."approval_number" IS NULL AND "professional_records"."application_date" IS NULL AND "professional_records"."data_sharing_status" IS NULL AND "professional_records"."expiry_date" IS NULL AND "professional_records"."documents" = '[]'::jsonb AND "professional_records"."amendments" = '[]'::jsonb) OR ("professional_records"."kind" = 'ethics' AND "professional_records"."category" IS NULL AND "professional_records"."organisation" IS NULL AND "professional_records"."role" IS NULL AND "professional_records"."start_date" IS NULL AND "professional_records"."end_date" IS NULL));
+--> statement-breakpoint
+GRANT UPDATE (application_date, data_sharing_status) ON TABLE public.professional_records TO research_tracker_app;
