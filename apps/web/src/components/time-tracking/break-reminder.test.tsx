@@ -11,7 +11,11 @@ import { BreakReminder } from "./break-reminder";
 import { BreakReminderSettingsCard } from "./break-reminder-settings";
 import { RunningTimerBar } from "./running-timer-bar";
 
-vi.mock("@/api/time-tracking", () => import("@/test/time-tracking-mock"));
+const resumeTimer = vi.hoisted(() => vi.fn());
+vi.mock("@/api/time-tracking", async () => ({
+  ...(await import("@/test/time-tracking-mock")),
+  useResumeTimer: () => ({ mutateAsync: resumeTimer, isPending: false }),
+}));
 vi.mock("@/lib/chime", () => ({ playChime: vi.fn(), primeChime: vi.fn() }));
 
 const MINUTE = 60_000;
@@ -35,14 +39,19 @@ function timer(overrides: Partial<ApiTimer> = {}): ApiTimer {
 }
 
 function showTimer(value: ApiTimer | null) {
+  showTimers(value ? [value] : []);
+}
+
+function showTimers(timers: ApiTimer[]) {
   timeTrackingState.current = {
-    timers: value ? [value] : [],
+    timers,
     receivedAt: Date.now(),
   };
 }
 
 beforeEach(() => {
   timeTrackingState.pauseTimer = vi.fn().mockResolvedValue({ timer: null });
+  resumeTimer.mockReset().mockResolvedValue({ timer: null });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   resetBreakState();
@@ -81,6 +90,9 @@ describe("BreakReminder", () => {
     expect(dialog).toHaveTextContent(
       "You've been working for 52m on “Literature review”",
     );
+    expect(dialog).toHaveTextContent(
+      "Your timer pauses during the break. Select Resume when you’re back.",
+    );
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Snooze 10 minutes" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -111,6 +123,7 @@ describe("BreakReminder", () => {
     expect(getBreakState()).toEqual(
       expect.objectContaining({
         breakEndsAt: NOW + 10 * MINUTE,
+        pausedTimerIds: ["entry-1"],
         streakStart: null,
       }),
     );
@@ -143,6 +156,134 @@ describe("BreakReminder", () => {
 
     expect(playChime).toHaveBeenCalledTimes(1);
     expect(playChime).toHaveBeenCalledWith("break-over");
+  });
+
+  it("opens the resume prompt when the break ends with a timer still paused", () => {
+    showTimer(timer({ isRunning: false }));
+    setBreakState({ breakEndsAt: NOW + MINUTE, pausedTimerIds: ["entry-1"] });
+    const { rerender } = render(<BreakReminder />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    vi.setSystemTime(NOW + MINUTE);
+    rerender(<BreakReminder />);
+
+    const dialog = screen.getByRole("dialog", { name: "Break's over" });
+    expect(dialog).toHaveTextContent("Your timer is still paused.");
+    expect(within(dialog).getByRole("button", { name: "Resume timer" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Not yet" })).toBeEnabled();
+    expect(playChime).toHaveBeenCalledWith("break-over");
+  });
+
+  it("keeps the background notification when the break ends", () => {
+    const notify = vi.fn();
+    class FakeNotification {
+      static permission = "granted";
+      onclick: (() => void) | null = null;
+      constructor(title: string) {
+        notify(title);
+      }
+      close() {}
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    timeTrackingState.breakReminders.notifications = true;
+    const paused = timer({ isRunning: false });
+    showTimer(paused);
+    setBreakState({ breakEndsAt: NOW, pausedTimerIds: [paused.id] });
+
+    const { rerender } = render(<BreakReminder />);
+    rerender(<BreakReminder />);
+
+    expect(notify.mock.calls).toEqual([["Break's over"]]);
+  });
+
+  it("only resumes the task and paper timers paused by the break", async () => {
+    showTimers([
+      timer({ runningSeconds: 50 * 60 }),
+      timer({ id: "paper-entry", taskId: null, moduleId: "paper-1", runningSeconds: 120 }),
+      timer({ id: "already-paused", isRunning: false }),
+    ]);
+    timeTrackingState.pauseTimer.mockImplementation(async (id: string) => {
+      showTimers(timeTrackingState.current.timers.map((item) =>
+        item.id === id ? { ...item, isRunning: false } : item,
+      ));
+    });
+    const { rerender } = render(<BreakReminder />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Take a 10-minute break" }));
+    });
+    expect(getBreakState().pausedTimerIds).toEqual(["entry-1", "paper-entry"]);
+
+    vi.setSystemTime(NOW + 10 * MINUTE);
+    rerender(<BreakReminder />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume timer" }));
+    });
+
+    expect(resumeTimer.mock.calls).toEqual([["entry-1"], ["paper-entry"]]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(getBreakState().pausedTimerIds).toEqual([]);
+  });
+
+  it("dismisses the prompt with Not yet and leaves timers paused after reopening the app", () => {
+    showTimer(timer({ isRunning: false }));
+    setBreakState({ breakEndsAt: NOW, pausedTimerIds: ["entry-1"] });
+    const view = render(<BreakReminder />);
+    fireEvent.click(screen.getByRole("button", { name: "Not yet" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(resumeTimer).not.toHaveBeenCalled();
+    expect(timeTrackingState.current.timers[0]?.isRunning).toBe(false);
+    expect(getBreakState().dismissedBreakEnd).toBe(NOW);
+
+    view.unmount();
+    render(<BreakReminder />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows a partial resume failure and retries only the timer that failed", async () => {
+    showTimers([timer({ isRunning: false }), timer({ id: "entry-2", isRunning: false })]);
+    setBreakState({ breakEndsAt: NOW, pausedTimerIds: ["entry-1", "entry-2"] });
+    resumeTimer.mockImplementationOnce(async () => {
+      showTimers([timer(), timer({ id: "entry-2", isRunning: false })]);
+    }).mockRejectedValueOnce(new Error("Cannot resume"));
+
+    render(<BreakReminder />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume timer" }));
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't resume one timer");
+    expect(getBreakState().pausedTimerIds).toEqual(["entry-2"]);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume timer" }));
+    });
+    expect(resumeTimer.mock.calls).toEqual([["entry-1"], ["entry-2"], ["entry-2"]]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("records earlier successful pauses when a break needs a retry to start", async () => {
+    showTimers([timer({ runningSeconds: 50 * 60 }), timer({ id: "entry-2", runningSeconds: 50 * 60 })]);
+    timeTrackingState.pauseTimer.mockImplementationOnce(async () => {
+      showTimers([timer({ isRunning: false }), timer({ id: "entry-2", runningSeconds: 50 * 60 })]);
+    }).mockRejectedValueOnce(new Error("Cannot pause"))
+      .mockImplementationOnce(async () => {
+        showTimers([timer({ isRunning: false }), timer({ id: "entry-2", isRunning: false })]);
+      });
+
+    render(<BreakReminder />);
+    const takeBreak = () => fireEvent.click(screen.getByRole("button", { name: "Take a 10-minute break" }));
+    await act(async () => { takeBreak(); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't pause 1 timer");
+    expect(getBreakState().breakEndsAt).toBeNull();
+
+    await act(async () => { takeBreak(); });
+    expect(timeTrackingState.pauseTimer.mock.calls).toEqual([["entry-1"], ["entry-2"], ["entry-2"]]);
+    expect(getBreakState().pausedTimerIds).toEqual(["entry-1", "entry-2"]);
   });
 
   it("doesn't remind when reminders are turned off", () => {
