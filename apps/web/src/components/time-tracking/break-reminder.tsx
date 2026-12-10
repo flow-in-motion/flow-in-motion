@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Coffee } from "lucide-react";
 
 import {
@@ -23,6 +23,69 @@ import { playChime, primeChime } from "@/lib/chime";
 import { appIsInBackground, showNotification } from "@/lib/notify";
 import { formatDuration } from "@/lib/time-format";
 
+const REMINDER_TITLE = "Time for a break";
+const BREAK_OVER_TITLE = "Break's over";
+
+function BreakDialogContent({ children }: { children: ReactNode }) {
+  const [shaking, setShaking] = useState(false);
+
+  useEffect(() => {
+    if (!shaking) return;
+    const timeout = window.setTimeout(() => setShaking(false), 300);
+    return () => window.clearTimeout(timeout);
+  }, [shaking]);
+
+  return (
+    <DialogContent
+      className="sm:max-w-md"
+      data-break-dialog-shaking={shaking || undefined}
+      onPointerDownOutside={(event) => {
+        event.preventDefault();
+        if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          setShaking(true);
+        }
+      }}
+    >
+      {children}
+    </DialogContent>
+  );
+}
+
+function useBreakTabTitle(promptTitle: string | null) {
+  useEffect(() => {
+    if (!promptTitle) return;
+    const title = promptTitle;
+    let stopAlternating: (() => void) | undefined;
+
+    function syncTitle() {
+      if (document.visibilityState !== "hidden") {
+        stopAlternating?.();
+        stopAlternating = undefined;
+        return;
+      }
+      if (stopAlternating) return;
+
+      const normalTitle = document.title;
+      document.title = title;
+      const interval = window.setInterval(() => {
+        document.title = document.title === title ? normalTitle : title;
+      }, 2000);
+
+      stopAlternating = () => {
+        window.clearInterval(interval);
+        document.title = normalTitle;
+      };
+    }
+
+    syncTitle();
+    document.addEventListener("visibilitychange", syncTitle);
+    return () => {
+      document.removeEventListener("visibilitychange", syncTitle);
+      stopAlternating?.();
+    };
+  }, [promptTitle]);
+}
+
 /**
  * While a task timer runs, reminds the person to take a break after the
  * time they chose in Settings. Taking a break pauses the timer and counts
@@ -35,6 +98,7 @@ export function BreakReminder() {
   const resume = useResumeTimer();
   const state = useBreakState();
   const [error, setError] = useState<string | null>(null);
+
   const [takingBreak, setTakingBreak] = useState(false);
   const pauseAttemptIds = useRef(new Set<string>());
   const [resuming, setResuming] = useState(false);
@@ -135,22 +199,22 @@ export function BreakReminder() {
     if (settings.notifications && appIsInBackground()) {
       if (latest.reminderDue && state.notifiedFor !== latest.reminderAt) {
         showNotification(
-          "Time for a break",
+          REMINDER_TITLE,
           `You've been working for ${formatDuration(latest.workedMs / 1000)}. Step away for ${settings.breakMinutes} minutes.`,
           "rim-break",
           // The app plays its own chime, so keep the system one quiet.
-          { silent: settings.sound },
+          { silent: settings.sound, requireInteraction: true },
         );
         update.notifiedFor = latest.reminderAt;
       }
       if (latest.breakOver && state.notifiedBreakEnd !== state.breakEndsAt) {
         showNotification(
-          "Break's over",
+          BREAK_OVER_TITLE,
           timerCount === 1
-            ? `Ready to get back to “${itemTitle}”?`
-            : "Ready to get back to work?",
+  ? `Ready to get back to “${itemTitle}”?`
+  : "Ready to get back to work?",
           "rim-break",
-          { silent: settings.sound },
+          { silent: settings.sound, requireInteraction: true },
         );
         update.notifiedBreakEnd = state.breakEndsAt;
       }
@@ -169,7 +233,9 @@ export function BreakReminder() {
     showResumePrompt,
   ]);
 
-  const open = active && (decision.reminderDue || takingBreak || error !== null);
+  const open =
+  active && (decision.reminderDue || takingBreak || error !== null);
+  useBreakTabTitle(showResumePrompt ? BREAK_OVER_TITLE : open ? REMINDER_TITLE : null);
 
   async function takeBreak() {
     if (takingBreak) return;
@@ -276,9 +342,9 @@ export function BreakReminder() {
           if (!next && !resuming) dismissResumePrompt();
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <BreakDialogContent>
           <DialogHeader>
-            <DialogTitle>Break&apos;s over</DialogTitle>
+            <DialogTitle>{BREAK_OVER_TITLE}</DialogTitle>
             <DialogDescription>
               {pausedTimerIds.length > 1
                 ? "Your timers are still paused."
@@ -307,7 +373,7 @@ export function BreakReminder() {
               {resuming ? "Resuming…" : "Resume timer"}
             </Button>
           </DialogFooter>
-        </DialogContent>
+        </BreakDialogContent>
       </Dialog>
     );
   }
@@ -319,11 +385,11 @@ export function BreakReminder() {
         if (!next && !takingBreak) snooze();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <BreakDialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Coffee className="h-5 w-5 text-primary" />
-            Time for a break
+            {REMINDER_TITLE}
           </DialogTitle>
           <DialogDescription>
             You&apos;ve been working for{" "}
@@ -356,7 +422,7 @@ export function BreakReminder() {
             Take a {settings.breakMinutes}-minute break
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </BreakDialogContent>
     </Dialog>
   );
 }

@@ -20,6 +20,7 @@ vi.mock("@/lib/chime", () => ({ playChime: vi.fn(), primeChime: vi.fn() }));
 
 const MINUTE = 60_000;
 const NOW = new Date("2026-10-28T01:00:00.000Z").getTime();
+const BREAK_PROMPT_TITLES = ["Time for a break", "Break's over"] as const;
 
 function timer(overrides: Partial<ApiTimer> = {}): ApiTimer {
   return {
@@ -49,6 +50,23 @@ function showTimers(timers: ApiTimer[]) {
   };
 }
 
+function showBreakPrompt(title: (typeof BREAK_PROMPT_TITLES)[number]) {
+  if (title === "Break's over") {
+    showTimer(timer({ isRunning: false }));
+    setBreakState({ breakEndsAt: NOW, pausedTimerIds: ["entry-1"] });
+  } else {
+    showTimer(timer({ runningSeconds: 50 * 60 }));
+  }
+}
+
+function setTabVisibility(visibility: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: visibility,
+  });
+  fireEvent(document, new Event("visibilitychange"));
+}
+
 beforeEach(() => {
   timeTrackingState.pauseTimer = vi.fn().mockResolvedValue({ timer: null });
   resumeTimer.mockReset().mockResolvedValue({ timer: null });
@@ -76,6 +94,80 @@ afterEach(() => {
 });
 
 describe("BreakReminder", () => {
+  it.each(BREAK_PROMPT_TITLES)("shakes %s on an outside click and keeps Escape working", async (title) => {
+    showBreakPrompt(title);
+    render(<BreakReminder />);
+    const dialog = screen.getByRole("dialog", { name: title });
+    expect(dialog).not.toHaveAttribute("data-break-dialog-shaking");
+
+    // Radix attaches the outside pointer listener after the dialog mounts.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.pointerDown(document.body);
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveAttribute("data-break-dialog-shaking", "true");
+    expect(getBreakState().snoozeUntil).toBeNull();
+    expect(getBreakState().dismissedBreakEnd).toBeNull();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    if (title === "Break's over") {
+      expect(getBreakState().dismissedBreakEnd).toBe(NOW);
+      expect(resumeTimer).not.toHaveBeenCalled();
+    } else {
+      expect(getBreakState().snoozeUntil).toBe(NOW + 10 * MINUTE);
+    }
+  });
+
+  it("keeps the dialog open without a shake when reduced motion is enabled", async () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
+    showBreakPrompt("Time for a break");
+    render(<BreakReminder />);
+    const dialog = screen.getByRole("dialog", { name: "Time for a break" });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.pointerDown(document.body);
+
+    expect(dialog).toBeVisible();
+    expect(dialog).not.toHaveAttribute("data-break-dialog-shaking");
+  });
+
+  it.each(BREAK_PROMPT_TITLES)("alternates the hidden tab title for %s and restores it", (title) => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(NOW);
+    const originalTitle = document.title;
+    const normalTitle = "A custom app title";
+    document.title = normalTitle;
+    showBreakPrompt(title);
+    const view = render(<BreakReminder />);
+    try {
+      expect(document.title).toBe(normalTitle);
+      setTabVisibility("hidden");
+      expect(document.title).toBe(title);
+      act(() => vi.advanceTimersByTime(1999));
+      expect(document.title).toBe(title);
+      act(() => vi.advanceTimersByTime(1));
+      expect(document.title).toBe(normalTitle);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(document.title).toBe(title);
+
+      setTabVisibility("visible");
+      expect(document.title).toBe(normalTitle);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(document.title).toBe(normalTitle);
+
+      setTabVisibility("hidden");
+      expect(document.title).toBe(title);
+      fireEvent.keyDown(screen.getByRole("dialog", { name: title }), { key: "Escape" });
+      expect(document.title).toBe(normalTitle);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(document.title).toBe(normalTitle);
+    } finally {
+      view.unmount();
+      document.title = originalTitle;
+    }
+  });
+
   it("stays quiet before the chosen time", () => {
     showTimer(timer({ runningSeconds: 20 * 60 }));
     render(<BreakReminder />);
@@ -174,15 +266,18 @@ describe("BreakReminder", () => {
     expect(playChime).toHaveBeenCalledWith("break-over");
   });
 
-  it("keeps the background notification when the break ends", () => {
+  it("keeps the background break-end notification until clicked and focuses the app", () => {
     const notify = vi.fn();
+    const close = vi.fn();
+    const notifications: FakeNotification[] = [];
     class FakeNotification {
       static permission = "granted";
       onclick: (() => void) | null = null;
-      constructor(title: string) {
-        notify(title);
+      constructor(title: string, options: NotificationOptions) {
+        notify(title, options);
+        notifications.push(this);
       }
-      close() {}
+      close = close;
     }
     vi.stubGlobal("Notification", FakeNotification);
     Object.defineProperty(document, "visibilityState", {
@@ -197,7 +292,19 @@ describe("BreakReminder", () => {
     const { rerender } = render(<BreakReminder />);
     rerender(<BreakReminder />);
 
-    expect(notify.mock.calls).toEqual([["Break's over"]]);
+    expect(notify.mock.calls).toEqual([
+      ["Break's over", expect.objectContaining({ requireInteraction: true })],
+    ]);
+    const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
+    try {
+      const [notification] = notifications;
+      expect(notification?.onclick).toBeTypeOf("function");
+      notification?.onclick?.();
+      expect(focus).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it("only resumes the task and paper timers paused by the break", async () => {
@@ -337,12 +444,12 @@ describe("BreakReminder", () => {
   });
 
   it("shows a system notification when the app is in the background", () => {
-    const shown: Array<{ title: string; body?: string }> = [];
+    const shown: Array<{ title: string; body?: string; requireInteraction?: boolean }> = [];
     class FakeNotification {
       static permission = "granted";
       onclick: (() => void) | null = null;
       constructor(title: string, options?: NotificationOptions) {
-        shown.push({ title, body: options?.body });
+        shown.push({ title, body: options?.body, requireInteraction: options?.requireInteraction });
       }
       close() {}
     }
@@ -361,6 +468,7 @@ describe("BreakReminder", () => {
       {
         title: "Time for a break",
         body: "You've been working for 50m. Step away for 10 minutes.",
+        requireInteraction: true,
       },
     ]);
   });

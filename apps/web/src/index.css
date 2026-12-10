@@ -320,6 +320,19 @@
   to { opacity: 1; }
 }
 
+@keyframes break-dialog-shake {
+  0%, 100% { translate: 0; }
+  25%, 75% { translate: -5px; }
+  50% { translate: 5px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [role="dialog"][data-state="open"][data-break-dialog-shaking] {
+    /* Keep the dialog's enter animation so removing the shake does not replay it. */
+    animation: enter 150ms ease, break-dialog-shake 300ms ease-in-out;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 

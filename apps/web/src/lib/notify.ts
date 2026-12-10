@@ -32,7 +32,7 @@ export function showNotification(
   title: string,
   body: string,
   tag: string,
-  options: { silent?: boolean } = {},
+  options: { silent?: boolean; requireInteraction?: boolean } = {},
 ) {
   if (!notificationsSupported() || Notification.permission !== "granted") {
     return false;
@@ -42,6 +42,7 @@ export function showNotification(
       body,
       tag,
       silent: options.silent ?? false,
+      requireInteraction: options.requireInteraction,
       renotify: true,
     } as NotificationOptions);
     notification.onclick = () => {
