@@ -47,6 +47,8 @@ export const professionalRecords = pgTable(
     endDate: date("end_date"),
     notes: text("notes"),
     approvalNumber: text("approval_number"),
+    applicationDate: date("application_date"),
+    dataSharingStatus: text("data_sharing_status"),
     expiryDate: date("expiry_date"),
     documents: jsonb("documents")
       .$type<EthicsDocument[]>()
@@ -89,12 +91,16 @@ export const professionalRecords = pgTable(
       sql`${t.category} IS NULL OR ${t.category} IN ('University committee', 'Panel', 'Research centre directorship', 'Citizenship role', 'Journal editorial board', 'Other')`,
     ),
     check(
+      "professional_records_data_sharing_status_check",
+      sql`${t.dataSharingStatus} IS NULL OR ${t.dataSharingStatus} IN ('Publicly available', 'Under embargo', 'Not to be shared', 'Other')`,
+    ),
+    check(
       "professional_records_json_check",
       sql`jsonb_typeof(${t.documents}) = 'array' AND jsonb_typeof(${t.amendments}) = 'array'`,
     ),
     check(
       "professional_records_fields_check",
-      sql`(${t.kind} = 'service' AND ${t.approvalNumber} IS NULL AND ${t.expiryDate} IS NULL AND ${t.documents} = '[]'::jsonb AND ${t.amendments} = '[]'::jsonb) OR (${t.kind} = 'ethics' AND ${t.category} IS NULL AND ${t.organisation} IS NULL AND ${t.role} IS NULL AND ${t.startDate} IS NULL AND ${t.endDate} IS NULL)`,
+      sql`(${t.kind} = 'service' AND ${t.approvalNumber} IS NULL AND ${t.applicationDate} IS NULL AND ${t.dataSharingStatus} IS NULL AND ${t.expiryDate} IS NULL AND ${t.documents} = '[]'::jsonb AND ${t.amendments} = '[]'::jsonb) OR (${t.kind} = 'ethics' AND ${t.category} IS NULL AND ${t.organisation} IS NULL AND ${t.role} IS NULL AND ${t.startDate} IS NULL AND ${t.endDate} IS NULL)`,
     ),
   ],
 );

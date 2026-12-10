@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   SERVICE_CATEGORIES,
+  DATA_SHARING_STATUSES,
   type EthicsDocument,
   type EthicsAmendment,
   type ProfessionalRecord,
@@ -50,7 +51,6 @@ export function DocumentLinks({
             Document name
             <Input
               aria-label={`${prefix} document ${index + 1} name`}
-              required
               maxLength={300}
               value={doc.name}
               onChange={(e) =>
@@ -66,7 +66,6 @@ export function DocumentLinks({
             URL
             <Input
               aria-label={`${prefix} document ${index + 1} URL`}
-              required
               type="url"
               pattern="https?://.*"
               maxLength={2000}
@@ -139,6 +138,12 @@ export function RecordDialog({
   const [endDate, setEndDate] = useState(record?.endDate ?? "");
   const [notes, setNotes] = useState(record?.notes ?? "");
   const [approvalNumber, setApproval] = useState(record?.approvalNumber ?? "");
+  const [applicationDate, setApplicationDate] = useState(
+    record?.applicationDate ?? "",
+  );
+  const [dataSharingStatus, setDataSharingStatus] = useState<
+    NonNullable<RecordInput["dataSharingStatus"]> | ""
+  >(record?.dataSharingStatus ?? "");
   const [expiryDate, setExpiry] = useState(record?.expiryDate ?? "");
   const [documents, setDocuments] = useState<EthicsDocument[]>(
     record?.documents ?? [],
@@ -178,6 +183,8 @@ export function RecordDialog({
             }
           : {
               approvalNumber: approvalNumber.trim() || null,
+              applicationDate: applicationDate || null,
+              dataSharingStatus: dataSharingStatus || null,
               expiryDate: expiryDate || null,
               documents,
               amendments,
@@ -296,7 +303,7 @@ export function RecordDialog({
               <>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="space-y-1.5 text-sm font-medium">
-                    Approval number
+                    Application or approval number/s
                     <Input
                       maxLength={200}
                       value={approvalNumber}
@@ -304,12 +311,35 @@ export function RecordDialog({
                     />
                   </label>
                   <LabeledDateField
+                    id="register-applicationDate"
+                    label="Application date"
+                    value={applicationDate}
+                    onChange={setApplicationDate}
+                  />
+                  <LabeledDateField
                     id="register-expiryDate"
                     label="Expiry date"
                     value={expiryDate}
                     onChange={setExpiry}
                   />
                 </div>
+                <label className="block space-y-1.5 text-sm font-medium">
+                  Data sharing status
+                  <select
+                    className={selectClass}
+                    value={dataSharingStatus}
+                    onChange={(e) =>
+                      setDataSharingStatus(
+                        e.target.value as typeof dataSharingStatus,
+                      )
+                    }
+                  >
+                    <option value="">Not specified</option>
+                    {DATA_SHARING_STATUSES.map((status) => (
+                      <option key={status}>{status}</option>
+                    ))}
+                  </select>
+                </label>
                 <DocumentLinks
                   prefix="Approval"
                   value={documents}

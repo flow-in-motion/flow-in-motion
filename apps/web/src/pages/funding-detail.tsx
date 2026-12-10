@@ -654,6 +654,9 @@ export default function FundingDetailPage() {
         onUnlink={
           canManage ? (note) => void detachExistingNote(note.id) : undefined
         }
+        editHref={
+          canManage ? (note) => `/daily-notes/${note.id}?edit=true` : undefined
+        }
         unlinkLabel={(note) => `Detach ${note.title}`}
         actions={
           canManage ? (

@@ -127,6 +127,10 @@ describe('Register and report HTTP boundaries', () => {
       documents: [{ name: 'File', url: 'file:///private/file' }],
     },
     { name: 'Study', expiryDate: '2026-02-30' },
+    { name: 'Study', applicationDate: '2026-02-30' },
+    { name: 'Study', dataSharingStatus: 'Unrecognised' },
+    { name: 'Study', documents: [{ name: 'a'.repeat(301) }] },
+    { name: 'Study', documents: [{ url: null }] },
     { name: 'Study', paperIds: ['not-a-uuid'] },
   ])('rejects invalid or untrusted ethics input %#', async (body) => {
     await request(app.getHttpServer())
@@ -144,6 +148,48 @@ describe('Register and report HTTP boundaries', () => {
       .post(root + '/professional-records/service')
       .send({ name: 'Panel', approvalNumber: 'ABC' })
       .expect(400);
+  });
+  it('accepts optional document fields and the new ethics fields', async () => {
+    for (const documents of [
+      [],
+      [{}],
+      [{ name: 'Pending document' }],
+      [{ url: 'https://example.org/file' }],
+      [{ name: '', url: '' }],
+    ]) {
+      await request(app.getHttpServer())
+        .post(root + '/professional-records/ethics')
+        .send({
+          name: 'Study',
+          applicationDate: '2026-12-10',
+          dataSharingStatus: 'Other',
+          documents,
+        })
+        .expect(201);
+    }
+    await request(app.getHttpServer())
+      .patch(root + `/professional-records/ethics/${id}`)
+      .send({ applicationDate: null, dataSharingStatus: null })
+      .expect(200);
+    expect(records.update).toHaveBeenLastCalledWith(
+      tenant,
+      'caller',
+      'ethics',
+      id,
+      expect.objectContaining({
+        applicationDate: null,
+        dataSharingStatus: null,
+      }),
+    );
+    for (const field of [
+      { applicationDate: '2026-12-10' },
+      { dataSharingStatus: 'Other' },
+    ]) {
+      await request(app.getHttpServer())
+        .post(root + '/professional-records/service')
+        .send({ name: 'Panel', ...field })
+        .expect(400);
+    }
   });
   it('validates nested amendments and supports explicit field clearing', async () => {
     await request(app.getHttpServer())

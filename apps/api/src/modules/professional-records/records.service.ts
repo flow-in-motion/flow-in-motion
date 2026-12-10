@@ -60,7 +60,14 @@ export class RecordsService {
       'notes',
       ...(k === RecordKind.Service
         ? ['category', 'organisation', 'role', 'startDate', 'endDate']
-        : ['approvalNumber', 'expiryDate', 'documents', 'amendments']),
+        : [
+            'approvalNumber',
+            'applicationDate',
+            'dataSharingStatus',
+            'expiryDate',
+            'documents',
+            'amendments',
+          ]),
     ];
     const values = Object.fromEntries(
       fields
@@ -70,6 +77,21 @@ export class RecordsService {
           typeof source[f] === 'string' ? source[f].trim() || null : source[f],
         ]),
     ) as RecordValues;
+    const documents = (items: { name?: string; url?: string }[]) =>
+      items
+        .map((d) => ({ name: d.name?.trim() ?? '', url: d.url?.trim() ?? '' }))
+        .filter((d) => d.name || d.url);
+    if (k === RecordKind.Ethics) {
+      const input = dto as CreateEthicsDto;
+      if (input.documents !== undefined)
+        values.documents = documents(input.documents);
+      if (input.amendments !== undefined) {
+        values.amendments = input.amendments.map((a) => ({
+          ...a,
+          documents: documents(a.documents),
+        }));
+      }
+    }
     if ('name' in values && !values.name)
       throw new BadRequestException('Name is required');
     return values;

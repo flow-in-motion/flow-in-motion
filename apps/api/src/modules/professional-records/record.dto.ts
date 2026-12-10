@@ -29,6 +29,12 @@ export const SERVICE_CATEGORIES = [
   'Journal editorial board',
   'Other',
 ] as const;
+export const DATA_SHARING_STATUSES = [
+  'Publicly available',
+  'Under embargo',
+  'Not to be shared',
+  'Other',
+] as const;
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 class NamedRecordDto {
@@ -50,10 +56,16 @@ export class ServiceFieldsDto extends NamedRecordDto {
   endDate?: string | null;
 }
 export class EthicsDocumentDto {
-  @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(300) name!: string;
+  @Transform(trim)
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsString()
+  @MaxLength(300)
+  name?: string;
+  @Transform(trim)
+  @ValidateIf((_o, value: unknown) => value !== undefined && value !== '')
   @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
   @MaxLength(2000)
-  url!: string;
+  url?: string;
 }
 export class EthicsAmendmentDto {
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(300) name!: string;
@@ -70,6 +82,12 @@ export class EthicsAmendmentDto {
 }
 export class EthicsFieldsDto extends NamedRecordDto {
   @IsOptional() @IsString() @MaxLength(200) approvalNumber?: string | null;
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  applicationDate?: string | null;
+  @IsOptional() @IsIn(DATA_SHARING_STATUSES) dataSharingStatus?:
+    (typeof DATA_SHARING_STATUSES)[number] | null;
   @IsOptional()
   @IsDateString({ strict: true })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
