@@ -1,0 +1,83 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`ProjectModulesRepository list order keeps the main SQL and parameters for alphabetical asc 1`] = `
+[
+  {
+    "params": [
+      "tenant-1",
+      "user-1",
+      "user-1",
+      20,
+    ],
+    "sql": "select "modules"."id", "modules"."display_id", "modules"."project_id", "modules"."tenant_id", "modules"."created_by", "modules"."short_title", "modules"."title", "modules"."description", "modules"."abstract", "modules"."target_journal", "modules"."backup_journal", "modules"."target_conference", "modules"."backup_conference", "modules"."status_id", "modules"."priority_id", "modules"."pipeline_stage_id", "modules"."pipeline_stage_changed_at", "modules"."assigned_to_user_id", "modules"."assigned_to_invitation_id", "modules"."currently_with_type", "modules"."due_date", "modules"."working_date", "modules"."planned_hours", "modules"."manuscript_url", "modules"."data_url", "modules"."other_files_url", "modules"."journal_publishers", "modules"."archived_at", "modules"."created_at", "modules"."updated_at", coalesce("users"."display_name", "module_invitations"."name") from "modules" left join "users" on "users"."id" = "modules"."assigned_to_user_id" left join "module_invitations" on "module_invitations"."id" = "modules"."assigned_to_invitation_id" where ("modules"."tenant_id" = $1 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $2)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $3)))) order by lower(coalesce(nullif(btrim("modules"."short_title"), ''), nullif(btrim("modules"."title"), ''), 'Untitled paper')) asc, "modules"."created_at" asc, "modules"."id" asc limit $4",
+  },
+  {
+    "params": [
+      "tenant-1",
+      "tenant-1",
+      "user-1",
+      "user-1",
+    ],
+    "sql": "select count(*)::int, count(*) filter (where "status_id" in (select "id" from "enum" where "category" = 'project_status' and "value" = 'Active'))::int, count(*) filter (where "pipeline_stage_id" in (select "id" from "enum" where "category" = 'module_pipeline_stage' and "value" = 'Submitted, Under Review' and ("tenant_id" is null or "tenant_id" = $1)))::int from "modules" where ("modules"."tenant_id" = $2 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $3)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $4))))",
+  },
+]
+`;
+
+exports[`ProjectModulesRepository list order keeps the main SQL and parameters for progress desc 1`] = `
+[
+  {
+    "params": [
+      "tenant-1",
+      "user-1",
+      "user-1",
+      "tenant-1",
+      "tenant-1",
+      20,
+    ],
+    "sql": "select "modules"."id", "modules"."display_id", "modules"."project_id", "modules"."tenant_id", "modules"."created_by", "modules"."short_title", "modules"."title", "modules"."description", "modules"."abstract", "modules"."target_journal", "modules"."backup_journal", "modules"."target_conference", "modules"."backup_conference", "modules"."status_id", "modules"."priority_id", "modules"."pipeline_stage_id", "modules"."pipeline_stage_changed_at", "modules"."assigned_to_user_id", "modules"."assigned_to_invitation_id", "modules"."currently_with_type", "modules"."due_date", "modules"."working_date", "modules"."planned_hours", "modules"."manuscript_url", "modules"."data_url", "modules"."other_files_url", "modules"."journal_publishers", "modules"."archived_at", "modules"."created_at", "modules"."updated_at", coalesce("users"."display_name", "module_invitations"."name") from "modules" left join "users" on "users"."id" = "modules"."assigned_to_user_id" left join "module_invitations" on "module_invitations"."id" = "modules"."assigned_to_invitation_id" where ("modules"."tenant_id" = $1 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $2)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $3)))) order by coalesce((
+      select case when effective.hidden then -1 else effective.sort_order end
+      from "enum" effective
+      where effective.category = 'module_pipeline_stage'
+        and effective.value = (
+          select assigned.value from "enum" assigned
+          where assigned.id = "modules"."pipeline_stage_id"
+        )
+        and (effective.tenant_id = $4 or effective.tenant_id is null)
+      order by (effective.tenant_id = $5) desc
+      limit 1
+    ), -1) desc, "modules"."created_at" desc, "modules"."id" desc limit $6",
+  },
+  {
+    "params": [
+      "tenant-1",
+      "tenant-1",
+      "user-1",
+      "user-1",
+    ],
+    "sql": "select count(*)::int, count(*) filter (where "status_id" in (select "id" from "enum" where "category" = 'project_status' and "value" = 'Active'))::int, count(*) filter (where "pipeline_stage_id" in (select "id" from "enum" where "category" = 'module_pipeline_stage' and "value" = 'Submitted, Under Review' and ("tenant_id" is null or "tenant_id" = $1)))::int from "modules" where ("modules"."tenant_id" = $2 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $3)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $4))))",
+  },
+]
+`;
+
+exports[`ProjectModulesRepository list order keeps the main SQL and parameters for undefined undefined 1`] = `
+[
+  {
+    "params": [
+      "tenant-1",
+      "user-1",
+      "user-1",
+      20,
+    ],
+    "sql": "select "modules"."id", "modules"."display_id", "modules"."project_id", "modules"."tenant_id", "modules"."created_by", "modules"."short_title", "modules"."title", "modules"."description", "modules"."abstract", "modules"."target_journal", "modules"."backup_journal", "modules"."target_conference", "modules"."backup_conference", "modules"."status_id", "modules"."priority_id", "modules"."pipeline_stage_id", "modules"."pipeline_stage_changed_at", "modules"."assigned_to_user_id", "modules"."assigned_to_invitation_id", "modules"."currently_with_type", "modules"."due_date", "modules"."working_date", "modules"."planned_hours", "modules"."manuscript_url", "modules"."data_url", "modules"."other_files_url", "modules"."journal_publishers", "modules"."archived_at", "modules"."created_at", "modules"."updated_at", coalesce("users"."display_name", "module_invitations"."name") from "modules" left join "users" on "users"."id" = "modules"."assigned_to_user_id" left join "module_invitations" on "module_invitations"."id" = "modules"."assigned_to_invitation_id" where ("modules"."tenant_id" = $1 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $2)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $3)))) order by "modules"."created_at" desc, "modules"."id" desc limit $4",
+  },
+  {
+    "params": [
+      "tenant-1",
+      "tenant-1",
+      "user-1",
+      "user-1",
+    ],
+    "sql": "select count(*)::int, count(*) filter (where "status_id" in (select "id" from "enum" where "category" = 'project_status' and "value" = 'Active'))::int, count(*) filter (where "pipeline_stage_id" in (select "id" from "enum" where "category" = 'module_pipeline_stage' and "value" = 'Submitted, Under Review' and ("tenant_id" is null or "tenant_id" = $1)))::int from "modules" where ("modules"."tenant_id" = $2 and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))) and (exists (select "id" from "module_collaborators" where ("module_collaborators"."tenant_id" = "modules"."tenant_id" and "module_collaborators"."module_id" = "modules"."id" and "module_collaborators"."user_id" = $3)) or exists (select "id" from "projects" where ("projects"."tenant_id" = "modules"."tenant_id" and "projects"."id" = "modules"."project_id" and "projects"."user_id" = $4))))",
+  },
+]
+`;

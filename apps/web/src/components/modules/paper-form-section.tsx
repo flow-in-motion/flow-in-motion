@@ -66,3 +66,31 @@ export function PaperFormSection({
     </section>
   );
 }
+
+/** A folded group inside a section, for fields people fill in later. */
+export function PaperMoreDetails({
+  description,
+  initiallyOpen = false,
+  children,
+}: {
+  description: string;
+  initiallyOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      open={initiallyOpen || undefined}
+      className="group/more-details rounded-md border"
+      onInvalidCapture={(event) => {
+        event.currentTarget.open = true;
+      }}
+    >
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span className="text-sm font-medium">More details</span>
+        <span className="text-sm text-muted-foreground">{description}</span>
+        <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open/more-details:rotate-180" />
+      </summary>
+      <div className="grid gap-4 px-3 pb-3 pt-1">{children}</div>
+    </details>
+  );
+}

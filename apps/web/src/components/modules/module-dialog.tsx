@@ -1,4 +1,6 @@
 import { PaperFormStep } from "@/components/modules/paper-form-step";
+import { PaperMoreDetails } from "@/components/modules/paper-form-section";
+import { PAPER_FORM_DESCRIPTIONS } from "@/components/modules/paper-form-descriptions";
 import { PaperStepProgress } from "@/components/modules/paper-step-progress";
 import { PaperReferenceFields, PaperPlanningFields, PaperFileFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { savedJournalPublishers, type PaperReferenceForm } from "@/lib/paper-references";
@@ -88,25 +90,28 @@ interface CreatePaperStep {
 /** The steps of the new paper modal, in order. */
 const CREATE_PAPER_STEPS: readonly CreatePaperStep[] = [
   { title: "Paper details" },
-  { title: "Status and planning" },
+  {
+    title: "Status and planning",
+    description: PAPER_FORM_DESCRIPTIONS.statusAndPlanning,
+  },
   {
     title: "Publication targets",
-    description: "Journals and conferences, target and backup",
+    description: PAPER_FORM_DESCRIPTIONS.publicationTargets,
     optional: true,
   },
   {
     title: "Collaborators",
-    description: "Co-authors and contributors",
+    description: PAPER_FORM_DESCRIPTIONS.collaborators,
     optional: true,
   },
   {
     title: "Links and files",
-    description: "Manuscript, data and other file links",
+    description: PAPER_FORM_DESCRIPTIONS.linksAndFiles,
     optional: true,
   },
   {
     title: "Connect to existing work",
-    description: "Project, tasks and notes",
+    description: PAPER_FORM_DESCRIPTIONS.connectToExistingWork,
     optional: true,
   },
 ];
@@ -256,6 +261,7 @@ export function ModuleDialog({
   const invalidFieldToRevealRef = useRef<ValidatedField | null>(null);
   const createPaperSubmission = useCreatePaperSubmission(tenantId);
   const isEditing = Boolean(module);
+  const isCreateStageLoading = !isEditing && stagesQuery.isPending;
   const me = useMe();
   const venueSuggestions = usePaperVenueSuggestions(tenantId, open);
 
@@ -455,23 +461,28 @@ export function ModuleDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isCreateStageLoading) return;
+
+    const pipelineStage =
+      form.pipelineStage || (isEditing ? "" : (visibleStages[0]?.value ?? ""));
     setIsSaving(true);
     setSaveError(null);
     const shouldCelebrate = enteredSubmittedUnderReview(
       module?.pipelineStage,
-      form.pipelineStage,
+      pipelineStage,
     );
 
     const submittedPaperTitle =
       form.shortTitle.trim() || form.title.trim() || "Paper";
     const submissionToLog =
-      pendingSubmission && form.pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
+      pendingSubmission && pipelineStage === SUBMITTED_UNDER_REVIEW_STAGE
         ? pendingSubmission
         : null;
     try {
       const alreadySaved = savedForSubmissionRef.current;
       const savedModule = alreadySaved ?? await onSave({
         ...form,
+        pipelineStage,
         status: form.status,
         shortTitle: form.shortTitle.trim(),
         description: form.description.trim(),
@@ -617,7 +628,7 @@ export function ModuleDialog({
   );
 
   const pipelineStageField = (
-    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage" required>
+    <FormField label="Pipeline stage" htmlFor="module-pipeline-stage">
       <Select
         value={form.pipelineStage}
         onValueChange={(value) => {
@@ -635,7 +646,6 @@ export function ModuleDialog({
           }
           setForm((current) => ({ ...current, pipelineStage: value }));
         }}
-        required
       >
         <SelectTrigger id="module-pipeline-stage">
           <SelectValue placeholder="Select a stage" />
@@ -750,7 +760,7 @@ export function ModuleDialog({
     />
   );
 
-  const paperDetails = (
+  const titleFields = (
     <>
       <FormField label="Short title" htmlFor="module-short-title" required>
         <Input
@@ -780,6 +790,11 @@ export function ModuleDialog({
           placeholder="Add once the paper has a formal title"
         />
       </FormField>
+    </>
+  );
+
+  const descriptionFields = (
+    <>
       <FormField label="Description" htmlFor="module-description">
         <Textarea
           id="module-description"
@@ -811,6 +826,26 @@ export function ModuleDialog({
     </>
   );
 
+  // Editing keeps the form compact: titles side by side, description and
+  // abstract folded. Adding a paper shows one step at a time, so its first
+  // step has room to show them all.
+  const paperDetails = isEditing ? (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">{titleFields}</div>
+      <PaperMoreDetails
+        description={PAPER_FORM_DESCRIPTIONS.moreDetails}
+        initiallyOpen={Boolean(module?.description || module?.abstract)}
+      >
+        {descriptionFields}
+      </PaperMoreDetails>
+    </>
+  ) : (
+    <>
+      {titleFields}
+      {descriptionFields}
+    </>
+  );
+
   const publicationHint = (
     <p className="text-xs text-muted-foreground">
       Type a name and press Enter to add it — you can add multiple journals or
@@ -835,7 +870,7 @@ export function ModuleDialog({
           Cancel
         </Button>
       </DialogClose>
-      <Button type="submit" disabled={isSaving}>
+      <Button type="submit" disabled={isSaving || isCreateStageLoading}>
         {isSaving ? "Saving…" : isEditing ? "Save Changes" : "Create Paper"}
       </Button>
     </DialogFooter>
@@ -887,7 +922,7 @@ export function ModuleDialog({
           <Button
             type="submit"
             variant={isLastStep ? "default" : "outline"}
-            disabled={isSaving}
+            disabled={isSaving || isCreateStageLoading}
           >
             {isSaving ? "Saving…" : "Create Paper"}
           </Button>

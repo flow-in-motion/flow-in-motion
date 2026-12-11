@@ -94,6 +94,7 @@ const hookMocks = vi.hoisted(() => ({
 
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
+  stagesPending: false,
   projects: [] as Array<{
     id: string;
     userId: string;
@@ -267,10 +268,22 @@ vi.mock("@/api/hooks", async () => {
       hookMocks.useModulesOptions(options);
 
       const moduleRows = useStore(store.subscribe, store.getModules);
+      // Like the API, name each paper's project.
+      const projectTitles = new Map<string, string>([
+        ["project-general", "General"],
+        ...fixtures.projects.map(
+          (project): [string, string] => [project.id, project.title],
+        ),
+      ]);
 
       return {
         data: {
-          data: moduleRows,
+          data: moduleRows.map((module) => ({
+            ...module,
+            projectLabel: module.projectId
+              ? (projectTitles.get(module.projectId) ?? "Unknown project")
+              : "Independent paper",
+          })),
           meta: {
             page,
             pageSize: 20,
@@ -292,8 +305,8 @@ vi.mock("@/api/hooks", async () => {
           : [],
     }),
     useModulePipelineStagePool: () => ({
-      data: fixtures.stageValues,
-      isPending: false,
+      data: fixtures.stagesPending ? undefined : fixtures.stageValues,
+      isPending: fixtures.stagesPending,
       isError: false,
     }),
     useCreateModule: () => ({
@@ -439,6 +452,7 @@ describe("ModulesPage", () => {
     ]);
     fixtures.projects = [];
     fixtures.tasks = [];
+    fixtures.stagesPending = false;
     hookMocks.useModules.mockClear();
     hookMocks.useModulesOptions.mockClear();
     hookMocks.updateModule.mockReset();
@@ -1020,6 +1034,96 @@ describe("ModulesPage", () => {
     expect(screen.queryByText("Unknown project")).not.toBeInTheDocument();
   });
 
+  it("keeps Add paper short by showing one step at a time", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+
+    const shortTitle = screen.getByRole("textbox", { name: /Short title/ });
+    const formalTitle = screen.getByRole("textbox", { name: /Formal title/ });
+    expect(
+      screen.getByRole("textbox", { name: /Description/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Abstract/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Status and planning" }),
+    ).not.toBeInTheDocument();
+    expect(shortTitle).toBeRequired();
+    expect(formalTitle).not.toBeRequired();
+
+    fireEvent.change(shortTitle, { target: { value: "Short paper" } });
+    goToPaperStep("Status and planning");
+    expect(
+      screen.getByText("Stage, status, priority and dates"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: /Short title/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Pipeline stage").parentElement).not.toHaveTextContent("*");
+  });
+
+  it("waits for stages and sends the first visible stage when none is chosen", async () => {
+    fixtures.stagesPending = true;
+    const page = (
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>
+    );
+    const view = render(page);
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Paper with delayed stages" },
+    });
+    goToPaperStep("Status and planning");
+
+    const create = screen.getByRole("button", { name: "Create Paper" });
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest("form")!);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+
+    fixtures.stagesPending = false;
+    view.rerender(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
+
+    await waitFor(() =>
+      expect(hookMocks.createdModuleInput).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shortTitle: "Paper with delayed stages",
+          pipelineStage: "Concept & Ideation",
+        }),
+      ),
+    );
+  });
+
+  it("does not create a paper when Enter is pressed in the link search", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New Paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
+      target: { value: "Unsaved paper" },
+    });
+    goToPaperStep("Connect to existing work");
+    const search = screen.getByPlaceholderText("Search tasks by title");
+    fireEvent.change(search, { target: { value: "Task" } });
+
+    // The test DOM does not implicitly submit forms on Enter. Verify that
+    // the key's default action is cancelled as it would be in the browser.
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(hookMocks.createdModuleInput).not.toHaveBeenCalled();
+  });
+
   it("creates an independent module and shows it in the table", async () => {
     render(
       <MemoryRouter>
@@ -1398,14 +1502,6 @@ describe("ModulesPage", () => {
       );
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-      expect(screen.getByText("Literature synthesis")).toBeInTheDocument();
-      expect(screen.getByText("Stalled concept paper")).toBeInTheDocument();
-      expect(
-        screen.queryByText("Review literature paper"),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByText("Stalled submitted paper"),
-      ).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: /^Filter by statuses/ }),
       ).toHaveTextContent("Status: Stalled, Complete");
@@ -1449,7 +1545,7 @@ describe("ModulesPage", () => {
     expect(screen.queryByText("75%")).not.toBeInTheDocument();
   });
 
-  it("sorts by column, toggling direction on repeated clicks", () => {
+  it("asks the server to sort, toggling direction on repeated clicks", () => {
     store.setModules([
       {
         id: "module-1",
@@ -1516,18 +1612,48 @@ describe("ModulesPage", () => {
           ),
         );
 
+    // Rows appear in the order the server returns them; the page no
+    // longer re-sorts the loaded page.
     expect(titleOrder()).toEqual([
+      "Charlie module",
       "Alpha module",
       "Bravo module",
-      "Charlie module",
     ]);
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "alphabetical", sortDirection: "asc" }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Sort by Paper" }));
-    expect(titleOrder()).toEqual([
-      "Charlie module",
-      "Bravo module",
-      "Alpha module",
-    ]);
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "alphabetical", sortDirection: "desc" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Currently With" }));
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sortBy: "currentlyWith", sortDirection: "asc" }),
+    );
+  });
+
+  it("offers an Unassigned stage and sends it to the server", async () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Filter by stages" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "Unassigned" }),
+    );
+
+    await waitFor(() =>
+      expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ stages: ["Unassigned"] }),
+      ),
+    );
   });
 
   it("offers optional collaborator entry while creating a paper", () => {
@@ -1853,10 +1979,6 @@ describe("ModulesPage", () => {
     );
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Others" }));
 
-    expect(screen.getByText("Literature synthesis")).toBeInTheDocument();
-    expect(screen.getByText("Friendly review paper")).toBeInTheDocument();
-    expect(screen.getByText("Paper with others")).toBeInTheDocument();
-    expect(screen.queryByText("Paper with me")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -1910,10 +2032,6 @@ describe("ModulesPage", () => {
       await screen.findByRole("menuitemcheckbox", { name: /Sam Coauthor/ }),
     );
 
-    expect(screen.getByText("Paper with Sam")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Paper with another collaborator"),
-    ).not.toBeInTheDocument();
     await waitFor(() =>
       expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
         expect.objectContaining({

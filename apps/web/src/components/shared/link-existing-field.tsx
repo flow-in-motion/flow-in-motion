@@ -65,6 +65,9 @@ export function LinkExistingField({
           aria-autocomplete="list"
           value={search}
           onClick={() => setIsOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault();
+          }}
           onChange={(event) => {
             setSearch(event.target.value);
             setIsOpen(true);

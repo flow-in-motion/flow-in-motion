@@ -203,6 +203,8 @@ export interface ApiModule {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Project name supplied by the workspace papers list. */
+  projectLabel?: string;
   /** Saved time logged directly on this paper, excluding linked tasks. */
   loggedSeconds?: number;
   myLoggedSeconds?: number;
@@ -1564,24 +1566,42 @@ export interface CreateModuleInput {
 }
 export type UpdateModuleInput = Omit<
   Partial<CreateModuleInput>,
-  "assignedToUserId" | "dueDate" | "projectId"
+  "assignedToUserId" | "dueDate" | "projectId" | "title" | "description" | "abstract"
 > & {
   /** null removes the paper from its project, making it independent. */
   projectId?: string | null;
   assignedToUserId?: string | null;
   assignedToInvitationId?: string | null;
   dueDate?: string | null;
+  title?: string | null;
+  description?: string | null;
+  abstract?: string | null;
 };
 type GeneratedModuleUpdateInput = Omit<
   UpdateModuleInput,
   "assignedToUserId" | "assignedToInvitationId" | "dueDate" | "projectId"
+  | "title" | "description" | "abstract"
 > & {
   projectId?: string;
   assignedToUserId?: string;
   assignedToInvitationId?: string;
   dueDate?: string;
+  title?: string;
+  description?: string;
+  abstract?: string;
 };
-export type ModuleSortField = "dateAdded" | "alphabetical" | "progress";
+export type ModuleSortField =
+  | "dateAdded"
+  | "alphabetical"
+  | "progress"
+  | "project"
+  | "status"
+  | "priority"
+  | "stage"
+  | "submittedTo"
+  | "logged"
+  | "due"
+  | "currentlyWith";
 export type SortDirection = "asc" | "desc";
 
 export interface PaperVenueSuggestions {
@@ -1790,9 +1810,7 @@ export function useUpdateModule(tenantId: string) {
       responseData<ApiModule>(
         await apiClient.PATCH("/api/v1/tenant/{tenantId}/modules/{moduleId}", {
           params: { path: { tenantId, moduleId } },
-          // The generated type only allows `string | undefined` for
-          // projectId, but the backend accepts an explicit `null` to unlink
-          // the module — see ProjectModulesService.update.
+          // The generated schema omits nullable updates supported by the API.
           body: input as GeneratedModuleUpdateInput,
         }),
       ),
@@ -2027,8 +2045,7 @@ export function useUpdateMyModule() {
       responseData<ApiModule>(
         await apiClient.PATCH("/api/v1/me/modules/{moduleId}", {
           params: { path: { moduleId } },
-          // See the tenant-scoped useUpdateModule above — the generated type
-          // doesn't know `projectId: null` is valid for unlinking.
+          // The generated schema omits nullable updates supported by the API.
           body: input as GeneratedModuleUpdateInput,
         }),
       ),
