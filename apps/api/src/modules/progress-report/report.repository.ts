@@ -147,11 +147,11 @@ export class ReportRepository {
           'Your private records created in the range, expiring in it, or with a dated amendment in it. Document URLs and private notes are omitted.',
         columns: [
           'Ethics record',
-          'Approval number',
+          'Application or approval number/s',
           'Expiry date',
           'Amendments in range',
         ],
-        query: sql`SELECT r.name AS "Ethics record",r.approval_number AS "Approval number",r.expiry_date::text AS "Expiry date",(SELECT count(*)::text FROM jsonb_array_elements(r.amendments) a WHERE a->>'date' BETWEEN ${from} AND ${to}) AS "Amendments in range" FROM public.professional_records r WHERE r.tenant_id=${t}::uuid AND r.owner_user_id=${u}::uuid AND r.kind='ethics' AND (${dated(sql`timezone('Australia/Sydney',r.created_at)::date`)} OR ${dated(sql`r.expiry_date`)} OR EXISTS(SELECT 1 FROM jsonb_array_elements(r.amendments) a WHERE a->>'date' BETWEEN ${from} AND ${to})) ORDER BY r.name,r.id`,
+        query: sql`SELECT r.name AS "Ethics record",r.approval_number AS "Application or approval number/s",r.expiry_date::text AS "Expiry date",(SELECT count(*)::text FROM jsonb_array_elements(r.amendments) a WHERE a->>'date' BETWEEN ${from} AND ${to}) AS "Amendments in range" FROM public.professional_records r WHERE r.tenant_id=${t}::uuid AND r.owner_user_id=${u}::uuid AND r.kind='ethics' AND (${dated(sql`timezone('Australia/Sydney',r.created_at)::date`)} OR ${dated(sql`r.expiry_date`)} OR EXISTS(SELECT 1 FROM jsonb_array_elements(r.amendments) a WHERE a->>'date' BETWEEN ${from} AND ${to})) ORDER BY r.name,r.id`,
       },
     };
     const definition = definitions[id];

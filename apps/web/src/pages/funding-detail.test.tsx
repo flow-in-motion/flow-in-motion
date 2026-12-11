@@ -120,6 +120,23 @@ describe("FundingDetailPage", () => {
     fixtures.pinPending = false;
   });
 
+  it("opens the existing editor for the linked note without changing its links", () => {
+    renderPage();
+    expect(
+      screen.getByRole("link", { name: "Edit Budget note" }),
+    ).toHaveAttribute("href", "/daily-notes/note-1?edit=true");
+    expect(fixtures.attachNote).not.toHaveBeenCalled();
+    expect(fixtures.detachNote).not.toHaveBeenCalled();
+  });
+
+  it("does not offer note editing in the read-only funding view", () => {
+    fixtures.currentUserId = "other-user";
+    renderPage();
+    expect(
+      screen.queryByRole("link", { name: "Edit Budget note" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("pins a linked note for this funding", () => {
     renderPage();
 
@@ -191,7 +208,7 @@ describe("FundingDetailPage", () => {
     expect(
       screen.getByText(/22.*March.*2027|March.*22.*2027/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Budget note/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Budget note" })).toHaveAttribute(
       "href",
       "/daily-notes/note-1",
     );

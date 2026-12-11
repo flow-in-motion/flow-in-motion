@@ -10,6 +10,12 @@ export const SERVICE_CATEGORIES = [
   "Journal editorial board",
   "Other",
 ] as const;
+export const DATA_SHARING_STATUSES = [
+  "Publicly available",
+  "Under embargo",
+  "Not to be shared",
+  "Other",
+] as const;
 export interface EthicsDocument {
   name: string;
   url: string;
@@ -31,6 +37,8 @@ export interface ProfessionalRecord {
   endDate: string | null;
   notes: string | null;
   approvalNumber: string | null;
+  applicationDate: string | null;
+  dataSharingStatus: (typeof DATA_SHARING_STATUSES)[number] | null;
   expiryDate: string | null;
   documents: EthicsDocument[];
   amendments: EthicsAmendment[];

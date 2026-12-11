@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordDialog } from "./record-dialog";
 import type { ProfessionalRecord } from "@/api/professional-records";
 const fixtures = vi.hoisted(() => ({ projects: vi.fn(), papers: vi.fn() }));
-vi.mock("@/auth/auth-provider",()=>({useAuth:()=>({user:{id:'caller'}})}));
+vi.mock("@/auth/auth-provider", () => ({
+  useAuth: () => ({ user: { id: "caller" } }),
+}));
 vi.mock("@/api/hooks", () => ({
   useProjects: (...args: unknown[]) => fixtures.projects(...args),
   useModules: (...args: unknown[]) => fixtures.papers(...args),
@@ -14,6 +16,8 @@ const saved: ProfessionalRecord = {
   kind: "ethics",
   name: "Research study",
   approvalNumber: "ABC123",
+  applicationDate: "2026-11-30",
+  dataSharingStatus: "Under embargo",
   expiryDate: "2027-12-01",
   notes: "Private notes",
   category: null,
@@ -97,6 +101,8 @@ describe("Service and ethics forms", () => {
         name: "Pending ethics application",
         notes: null,
         approvalNumber: null,
+        applicationDate: null,
+        dataSharingStatus: null,
         expiryDate: null,
         documents: [],
         amendments: [],
@@ -121,6 +127,10 @@ describe("Service and ethics forms", () => {
       "href",
       "/modules/paper",
     );
+    expect(screen.getByLabelText("Application date")).toHaveValue("30/11/2026");
+    expect(screen.getByLabelText("Data sharing status")).toHaveValue(
+      "Under embargo",
+    );
     fireEvent.change(screen.getByLabelText("Notes", { exact: true }), {
       target: { value: "Updated note" },
     });
@@ -129,6 +139,8 @@ describe("Service and ethics forms", () => {
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
           notes: "Updated note",
+          applicationDate: saved.applicationDate,
+          dataSharingStatus: saved.dataSharingStatus,
           documents: saved.documents,
           amendments: saved.amendments,
           projectIds: ["project"],
@@ -155,6 +167,32 @@ describe("Service and ethics forms", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove amendment 1" }));
     expect(screen.queryByLabelText("Amendment name")).not.toBeInTheDocument();
+  });
+  it("saves incomplete document rows without requiring a name or URL", async () => {
+    const { save } = show("ethics");
+    fireEvent.change(screen.getByLabelText("Record name *"), {
+      target: { value: "Study" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add document link" }));
+    expect(
+      screen.getByLabelText("Approval document 1 name"),
+    ).not.toBeRequired();
+    expect(screen.getByLabelText("Approval document 1 URL")).not.toBeRequired();
+    fireEvent.change(screen.getByLabelText("Approval document 1 name"), {
+      target: { value: "Awaiting document" },
+    });
+    fireEvent.change(screen.getByLabelText("Data sharing status"), {
+      target: { value: "Not to be shared" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          documents: [{ name: "Awaiting document", url: "" }],
+          dataSharingStatus: "Not to be shared",
+        }),
+      ),
+    );
   });
   it("keeps the dialog open and preserves entered content if save fails", async () => {
     const save = vi.fn().mockRejectedValue(new Error("Cannot save"));

@@ -88,6 +88,8 @@ export class RecordsRepository {
         startDate: professionalRecords.startDate,
         endDate: professionalRecords.endDate,
         approvalNumber: professionalRecords.approvalNumber,
+        applicationDate: professionalRecords.applicationDate,
+        dataSharingStatus: professionalRecords.dataSharingStatus,
         expiryDate: professionalRecords.expiryDate,
         createdAt: professionalRecords.createdAt,
         updatedAt: professionalRecords.updatedAt,

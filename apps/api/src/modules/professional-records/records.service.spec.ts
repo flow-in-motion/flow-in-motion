@@ -95,6 +95,55 @@ describe('Private Service and Ethics registers', () => {
       ['paper'],
     );
   });
+  it('normalises incomplete documents and saves and clears the optional ethics fields', async () => {
+    await service.create('tenant', 'caller', RecordKind.Ethics, {
+      name: 'Study',
+      applicationDate: '2026-12-10',
+      dataSharingStatus: 'Publicly available',
+      documents: [
+        {},
+        { name: ' Pending document ' },
+        { url: 'https://example.org/file' },
+      ],
+      amendments: [
+        { name: 'Change', documents: [{}, { name: 'Pending attachment' }] },
+      ],
+    });
+    expect(repository.create).toHaveBeenCalledWith(
+      'tenant',
+      'caller',
+      'ethics',
+      expect.objectContaining({
+        applicationDate: '2026-12-10',
+        dataSharingStatus: 'Publicly available',
+        documents: [
+          { name: 'Pending document', url: '' },
+          { name: '', url: 'https://example.org/file' },
+        ],
+        amendments: [
+          {
+            name: 'Change',
+            documents: [{ name: 'Pending attachment', url: '' }],
+          },
+        ],
+      }),
+      [],
+      [],
+    );
+    await service.update('tenant', 'caller', RecordKind.Ethics, 'record', {
+      applicationDate: null,
+      dataSharingStatus: null,
+    });
+    expect(repository.update).toHaveBeenCalledWith(
+      'tenant',
+      'caller',
+      'ethics',
+      'record',
+      { applicationDate: null, dataSharingStatus: null },
+      undefined,
+      undefined,
+    );
+  });
   it('a notes-only update preserves omitted fields and links', async () => {
     await service.update('tenant', 'caller', RecordKind.Ethics, 'record', {
       notes: ' Updated ',
