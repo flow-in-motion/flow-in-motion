@@ -16,9 +16,12 @@ import {
   UpdateConferenceSubmissionDto,
 } from '../dto/conference-submission.dto';
 import {
+  assertAllFits,
   buildPaginationMeta,
+  listPageSize,
   paginationOffset,
 } from '../../../common/pagination';
+import type { ConferenceListOptions } from '../dto/list-conferences.dto';
 import { SaveConferencePresentationDto } from '../dto/save-conference-presentation.dto';
 
 @Injectable()
@@ -38,20 +41,32 @@ export class ConferencesService {
     tenantId: string,
     callerUserId: string,
     page: number,
-    pageSize: number,
+    pageSize: number | 'all',
     search?: string,
     dashboardDate?: string,
+    options?: ConferenceListOptions,
   ) {
-    const offset = paginationOffset(page, pageSize);
+    const limit = listPageSize(pageSize);
+    const currentPage = pageSize === 'all' ? 1 : page;
+    const offset = paginationOffset(currentPage, limit);
+    const listOptions: [
+      dashboardDate?: string,
+      options?: ConferenceListOptions,
+    ] = options
+      ? [dashboardDate, options]
+      : dashboardDate
+        ? [dashboardDate]
+        : [];
 
     const { data, totalItems } = await this.repository.findVisiblePageByUser(
       tenantId,
       callerUserId,
       offset,
-      pageSize,
+      limit,
       search,
-      ...(dashboardDate ? [dashboardDate] : []),
+      ...listOptions,
     );
+    assertAllFits(pageSize, totalItems);
 
     const conferenceIds = data.map((conference) => conference.id);
 
@@ -74,7 +89,10 @@ export class ConferencesService {
 
     const conferencesWithProjects = data.map((conference) => ({
       ...conference,
-      daysRemaining: calculateDaysRemaining(conference.submissionDue),
+      daysRemaining: calculateDaysRemaining(
+        conference.submissionDue,
+        options?.today,
+      ),
       submissionDeadlinePending: submissionDeadlinePending(
         conference.submissionDue,
         submissionsByConference.get(conference.id) ?? [],
@@ -86,13 +104,16 @@ export class ConferencesService {
         .filter((row) => row.submissionDue && submissionPending(row))
         .map((row) => ({
           ...submissionResponse(row),
-          daysRemaining: calculateDaysRemaining(row.submissionDue),
+          daysRemaining: calculateDaysRemaining(
+            row.submissionDue,
+            options?.today,
+          ),
         })),
     }));
 
     return {
       data: conferencesWithProjects,
-      meta: buildPaginationMeta(page, pageSize, totalItems),
+      meta: buildPaginationMeta(currentPage, limit, totalItems),
     };
   }
 
@@ -812,10 +833,13 @@ function submissionResponse(row: SubmissionRow) {
   } as const;
 }
 
-function calculateDaysRemaining(submissionDue: string | null) {
+function calculateDaysRemaining(
+  submissionDue: string | null,
+  localDate?: string,
+) {
   if (!submissionDue) return null;
   const dueDate = new Date(`${submissionDue}T00:00:00.000Z`);
-  const today = new Date();
+  const today = localDate ? new Date(`${localDate}T00:00:00.000Z`) : new Date();
 
   today.setUTCHours(0, 0, 0, 0);
 
