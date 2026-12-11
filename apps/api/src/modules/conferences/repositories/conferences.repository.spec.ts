@@ -19,6 +19,30 @@ describe('ConferencesRepository', () => {
     };
   }
 
+  it.each([
+    ['first page', 0, undefined, undefined],
+    ['later page', 40, undefined, undefined],
+    ['dashboard', 20, undefined, '2026-12-11'],
+    ['global search with literal wildcards', 0, 'Symposium_100%', undefined],
+    ['dashboard plus search', 20, 'Symposium_100%', '2026-12-11'],
+  ] as const)(
+    'keeps the b442613 SQL and parameters for %s',
+    async (_case, offset, search, dashboardDate) => {
+      const { queries, repository } = setup();
+      await repository.findVisiblePageByUser(
+        'tenant',
+        'user',
+        offset,
+        20,
+        search,
+        dashboardDate,
+      );
+      expect(queries).toHaveLength(2);
+    // Escape line breaks so the snapshot preserves the exact SQL whitespace.
+    expect(queries.map((query) => JSON.stringify(query))).toMatchSnapshot();
+    },
+  );
+
   it('filters dashboard dates before pagination and preserves tenant/user visibility in rows and count', async () => {
     const { queries, repository } = setup();
     await repository.findVisiblePageByUser(

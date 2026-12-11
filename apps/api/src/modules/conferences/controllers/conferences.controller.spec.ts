@@ -48,6 +48,24 @@ describe('ConferencesController', () => {
   } as any;
 
   describe('list', () => {
+    it.each([50, 'all'] as const)(
+      'keeps configured PAGE_SIZE without sortBy when pageSize is %s',
+      async (pageSize) => {
+        configService.get.mockReturnValue(37);
+
+        await controller.list('tenant-1', req, { page: 2, pageSize });
+
+        expect(configService.get).toHaveBeenCalledWith('PAGE_SIZE', 20);
+        expect(conferencesService.list).toHaveBeenCalledWith(
+          'tenant-1',
+          'user-1',
+          2,
+          37,
+          undefined,
+        );
+      },
+    );
+
     it('delegates with the caller and pagination parameters', async () => {
       const response = {
         data: [{ id: 'conference-1' }],
