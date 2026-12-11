@@ -45,9 +45,23 @@ describe('ConferencesController', () => {
       sub: 'supabase-user-1',
       accessToken: 'token-1',
     },
-  } as any;
+  } as unknown as Parameters<ConferencesController['list']>[1];
 
   describe('list', () => {
+    it('honours pageSize on the sorted path', async () => {
+      const options = { sortBy: 'intent', sortDirection: 'desc' } as const;
+      await controller.list('tenant-1', req, { ...options, pageSize: 50 });
+      expect(conferencesService.list).toHaveBeenCalledWith(
+        'tenant-1',
+        'user-1',
+        1,
+        50,
+        undefined,
+        undefined,
+        options,
+      );
+    });
+
     it.each([50, 'all'] as const)(
       'keeps configured PAGE_SIZE without sortBy when pageSize is %s',
       async (pageSize) => {
