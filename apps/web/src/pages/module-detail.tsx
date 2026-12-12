@@ -375,6 +375,54 @@ function ModuleNotesDetails({
   );
 }
 
+function SubmissionNotes({ submissionId, notes }: { submissionId: string; notes: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const contentRef = useRef<HTMLParagraphElement>(null);
+  const contentId = `submission-notes-${submissionId}`;
+
+  useEffect(() => {
+    const element = contentRef.current;
+    if (!element) return;
+    const measure = () => {
+      const threeLines = Number.parseFloat(window.getComputedStyle(element).lineHeight) * 3;
+      setCanExpand(element.scrollHeight > (Number.isFinite(threeLines) ? threeLines : element.clientHeight) + 1);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [notes]);
+
+  return (
+    <>
+      <p
+        ref={contentRef}
+        id={contentId}
+        className={`mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground${expanded ? "" : " line-clamp-3"}`}
+      >
+        {notes}
+      </p>
+      {canExpand || expanded ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Show less" : "Read more"}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 function SubmissionHistoryCard({
   submissions,
   canManage,
@@ -464,9 +512,7 @@ function SubmissionHistoryCard({
                       ) : null}
                     </div>
                     {submission.notes ? (
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {submission.notes}
-                      </p>
+                      <SubmissionNotes submissionId={submission.id} notes={submission.notes} />
                     ) : null}
                   </div>
                   {canManage ? (

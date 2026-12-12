@@ -1545,6 +1545,54 @@ describe("ModuleDetailPage", () => {
     );
   });
 
+  it("previews long submission notes in three lines and expands each note independently without saving", () => {
+    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() { return this.id?.startsWith("submission-notes-") ? 600 : 0; },
+    });
+    try {
+      fixtures.submissions = [1, 2].map((i) => ({
+        id: `long-notes-${i}`, tenantId: "workspace-1", moduleId: "module-1", createdBy: "user-owner",
+        submittedDate: "2026-09-10", journalName: `Journal ${i}`, status: "Revision requested",
+        revisionRounds: 2, decisionDate: "2026-12-10", notes: `Reviewer ${i} comments. `.repeat(100).trim(),
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-12-10T00:00:00.000Z",
+      }));
+      renderPage();
+      const first = screen.getByText(fixtures.submissions[0].notes!);
+      const second = screen.getByText(fixtures.submissions[1].notes!);
+      expect(first).toHaveClass("line-clamp-3");
+      expect(second).toHaveClass("line-clamp-3");
+      const more = screen.getAllByRole("button", { name: "Read more" });
+      expect(more[0]).toHaveAttribute("aria-controls", first.id);
+      expect(more[0]).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(more[0]);
+      expect(first).not.toHaveClass("line-clamp-3");
+      expect(first.textContent).toBe(fixtures.submissions[0].notes);
+      expect(second).toHaveClass("line-clamp-3");
+      fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+      expect(first).toHaveClass("line-clamp-3");
+      expect(fixtures.updateSubmission).not.toHaveBeenCalled();
+      expect(fixtures.deleteSubmission).not.toHaveBeenCalled();
+    } finally {
+      if (originalHeight) Object.defineProperty(HTMLElement.prototype, "scrollHeight", originalHeight);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    }
+  });
+
+  it("keeps short submission notes readable without an unnecessary expander", () => {
+    fixtures.submissions = [{
+      id: "short-note", tenantId: "workspace-1", moduleId: "module-1", createdBy: "user-owner",
+      submittedDate: "2026-09-10", journalName: "Example Journal", status: "Rejected",
+      revisionRounds: null, decisionDate: "2026-12-10", notes: "A short note.",
+      createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-12-10T00:00:00.000Z",
+    }];
+    renderPage();
+    expect(screen.getByText("A short note.")).toHaveClass("line-clamp-3");
+    expect(screen.queryByRole("button", { name: "Read more" })).not.toBeInTheDocument();
+    expect(screen.getByText("Rejected 10/12/2026")).toBeInTheDocument();
+  });
+
   it("previews the three most recent submissions and can show and collapse the complete history", () => {
     fixtures.submissions = Array.from({ length: 5 }, (_, i) => ({
       id: `submission-${i}`, tenantId: "workspace-1", moduleId: "module-1",
