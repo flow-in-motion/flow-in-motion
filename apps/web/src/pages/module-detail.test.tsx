@@ -1545,6 +1545,70 @@ describe("ModuleDetailPage", () => {
     );
   });
 
+  it("previews the three most recent submissions and can show and collapse the complete history", () => {
+    fixtures.submissions = Array.from({ length: 5 }, (_, i) => ({
+      id: `submission-${i}`, tenantId: "workspace-1", moduleId: "module-1",
+      createdBy: "user-owner", submittedDate: `2026-0${5 - i}-10`,
+      journalName: `Journal ${5 - i}`, status: "Rejected", revisionRounds: null,
+      decisionDate: `2026-0${5 - i}-15`, notes: `Full notes for Journal ${5 - i}`,
+      createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+    }));
+    renderPage();
+    expect(screen.getByRole("heading", { name: "Journal submission history (5)" })).toBeInTheDocument();
+    for (const name of ["Journal 5", "Journal 4", "Journal 3"]) {
+      expect(screen.getByText(name, { exact: true })).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Journal 2", { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText("Journal 1", { exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5 submissions" }));
+    expect(screen.getByText("Journal 1", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Full notes for Journal 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit submission to Journal 1" })).toBeInTheDocument();
+    expect(screen.getByText("Rejected 15/01/2026")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.queryByText("Journal 1", { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show all 5 submissions" })).toBeInTheDocument();
+    expect(fixtures.updateSubmission).not.toHaveBeenCalled();
+    expect(fixtures.deleteSubmission).not.toHaveBeenCalled();
+  });
+
+  it("does not show an unnecessary history expander when there are no submissions", () => {
+    renderPage();
+    expect(screen.queryByRole("button", { name: /Show all.*submissions/ })).not.toBeInTheDocument();
+  });
+
+  it.each(["Rejected", "Accepted", "Revision requested"])(
+    "shows the recorded %s decision beside the submitted date",
+    (status) => {
+      fixtures.submissions = [{
+        id: "submission-dates", tenantId: "workspace-1", moduleId: "module-1",
+        createdBy: "user-owner", submittedDate: "2026-01-10",
+        journalName: "Example Journal", status, revisionRounds: 1,
+        decisionDate: "2026-12-10", notes: null,
+        createdAt: "2026-01-10T00:00:00.000Z", updatedAt: "2026-12-10T00:00:00.000Z",
+      }];
+      renderPage();
+      const submitted = screen.getByText("Submitted 10/01/2026");
+      const decision = screen.getByText(`${status === "Rejected" ? "Rejected" : "Decision"} 10/12/2026`);
+      expect(submitted.parentElement).toBe(decision.parentElement);
+      expect(screen.getByText(status, { exact: true })).toBeInTheDocument();
+    },
+  );
+
+  it("does not invent a rejection date when none was recorded", () => {
+    fixtures.submissions = [{
+      id: "submission-dates", tenantId: "workspace-1", moduleId: "module-1",
+      createdBy: "user-owner", submittedDate: "2026-01-10",
+      journalName: "Example Journal", status: "Rejected", revisionRounds: null,
+      decisionDate: null, notes: null,
+      createdAt: "2026-01-10T00:00:00.000Z", updatedAt: "2026-12-10T00:00:00.000Z",
+    }];
+    renderPage();
+    expect(screen.getByText("Submitted 10/01/2026")).toBeInTheDocument();
+    expect(screen.getByText("Rejected date not recorded")).toBeInTheDocument();
+    expect(fixtures.updateSubmission).not.toHaveBeenCalled();
+  });
+
   it("edits an existing submission", async () => {
     fixtures.submissions = [
       {

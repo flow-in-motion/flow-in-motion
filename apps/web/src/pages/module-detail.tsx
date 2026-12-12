@@ -95,6 +95,8 @@ import {
   LinkedNotesPanel,
   LinkedTasksPanel,
   PanelToggleButton,
+  PANEL_PREVIEW_COUNT,
+  ShowMoreButton,
 } from "@/components/shared/linked-items-panels";
 import { TaskTimeSummary } from "@/components/time-tracking/task-time-summary";
 import { TaskTimerButton } from "@/components/time-tracking/task-timer-button";
@@ -390,6 +392,11 @@ function SubmissionHistoryCard({
   onEdit: (submission: ApiModuleSubmission) => void;
   onDelete: (submission: ApiModuleSubmission) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const shownSubmissions = expanded
+    ? submissions
+    : submissions.slice(0, PANEL_PREVIEW_COUNT);
+
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
@@ -417,7 +424,7 @@ function SubmissionHistoryCard({
             </p>
           ) : (
             <div className="grid gap-2">
-              {submissions.map((submission) => (
+              {shownSubmissions.map((submission) => (
                 <div
                   key={submission.id}
                   className="flex items-start gap-1 rounded-md border border-border bg-card p-3"
@@ -441,8 +448,11 @@ function SubmissionHistoryCard({
                       </span>
                       {submission.decisionDate ? (
                         <span>
-                          Decision {formatDate(submission.decisionDate)}
+                          {submission.status === "Rejected" ? "Rejected" : "Decision"}{" "}
+                          {formatDate(submission.decisionDate)}
                         </span>
+                      ) : submission.status === "Rejected" ? (
+                        <span>Rejected date not recorded</span>
                       ) : null}
                       {submission.revisionRounds !== null ? (
                         <span>
@@ -485,6 +495,12 @@ function SubmissionHistoryCard({
               ))}
             </div>
           )}
+          <ShowMoreButton
+            expanded={expanded}
+            total={submissions.length}
+            noun="submissions"
+            onToggle={() => setExpanded((value) => !value)}
+          />
         </CardContent>
       ) : null}
     </Card>
