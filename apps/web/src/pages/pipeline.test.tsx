@@ -479,6 +479,7 @@ describe("PipelinePage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "New pipeline paper" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Create Paper" }));
 
     await waitFor(() =>
@@ -794,6 +795,7 @@ describe("PipelinePage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Short title/ }), {
       target: { value: "Straight to review" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("combobox", { name: /Pipeline stage/ }));
     fireEvent.click(
       screen.getByRole("option", { name: "Submitted, Under Review" }),
