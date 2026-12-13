@@ -54,7 +54,7 @@ describe('list query scope and summaries', () => {
       'tenant-a', 'user-a', 0, 20, undefined, undefined, 'progress', 'desc',
     );
 
-    const pageQueries = queries.filter((query) => query.sql.includes('limit'));
+    const pageQueries = queries.filter((query) => !query.sql.includes('count(*)'));
     expect(pageQueries).toHaveLength(2);
     expect(pageQueries[0]!.sql).toContain('btrim');
     expect(pageQueries[0]!.sql).toContain('order by');

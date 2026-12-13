@@ -116,7 +116,10 @@ export function GlobalSearch({ tenantId }: { tenantId: string }) {
   const listOptions = { pageSize: RESULTS_PER_GROUP, search: term };
 
   const projects = useProjects(tenantId, 1, enabled, listOptions);
-  const papers = useModules(tenantId, undefined, 1, enabled, listOptions);
+  const papers = useModules(tenantId, undefined, 1, enabled, {
+    ...listOptions,
+    searchJournals: true,
+  });
   const tasks = useTasks(tenantId, undefined, 1, enabled, listOptions);
   const notes = useNotes(tenantId, undefined, 1, enabled, listOptions);
   const conferences = useConferences(tenantId, 1, enabled, { search: term });

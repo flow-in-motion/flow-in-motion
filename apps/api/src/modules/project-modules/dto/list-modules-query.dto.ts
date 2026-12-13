@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -38,6 +39,17 @@ function toStringArray(value: unknown): unknown[] {
 }
 
 export class ListModulesQueryDto extends ProjectScopedPaginationQueryDto {
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: 'Include journal targets and submission history in search',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  searchJournals?: boolean;
+
   @ApiPropertyOptional({ enum: MODULE_SORT_FIELDS, default: 'dateAdded' })
   @IsOptional()
   @IsIn(MODULE_SORT_FIELDS)

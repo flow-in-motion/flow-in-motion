@@ -205,6 +205,7 @@ export class ProjectModulesService {
     currentlyWithTypes?: CurrentlyWithType[],
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
+    searchJournals = false,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
@@ -232,6 +233,7 @@ export class ProjectModulesService {
         currentlyWithUserIds,
         currentlyWithInvitationIds,
         visibleStageValues,
+        searchJournals,
       );
 
     assertAllFits(pageSize, totalItems);

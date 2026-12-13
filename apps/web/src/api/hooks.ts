@@ -36,7 +36,7 @@ export interface PaginationMeta {
 export interface PaginatedResponse<T> {
   data: T[];
   meta: PaginationMeta;
-  summary?: { active?: number; review?: number; open?: number };
+  summary?: { active?: number; review?: number; rr?: number; open?: number };
 }
 
 export interface Me {
@@ -1633,6 +1633,7 @@ export function useModules(
   options?: {
     pageSize?: number | "all";
     search?: string;
+    searchJournals?: boolean;
     sortBy?: ModuleSortField;
     sortDirection?: SortDirection;
     statuses?: readonly string[];
@@ -1656,20 +1657,23 @@ export function useModules(
     ...(options?.currentlyWithInvitationIds ?? []),
   ].sort();
   return useQuery({
-    queryKey: apiKeys.modules(
-      tenantId,
-      projectId,
-      page,
-      pageSize,
-      search,
-      sortBy,
-      sortDirection,
-      statuses,
-      stages,
-      currentlyWithTypes,
-      currentlyWithUserIds,
-      currentlyWithInvitationIds,
-    ),
+    queryKey: [
+      ...apiKeys.modules(
+        tenantId,
+        projectId,
+        page,
+        pageSize,
+        search,
+        sortBy,
+        sortDirection,
+        statuses,
+        stages,
+        currentlyWithTypes,
+        currentlyWithUserIds,
+        currentlyWithInvitationIds,
+      ),
+      ...(options?.searchJournals ? ["searchJournals"] : []),
+    ],
     enabled: Boolean(tenantId) && enabled,
     // Keep the search field mounted while a new result page is loading.
     // Never carry data across workspace boundaries.
@@ -1691,6 +1695,7 @@ export function useModules(
               page,
               pageSize,
               ...(search ? { search } : {}),
+              ...(options?.searchJournals ? { searchJournals: true } : {}),
               sortBy,
               sortDirection,
               ...(statuses.length ? { statuses } : {}),
@@ -1705,6 +1710,7 @@ export function useModules(
               page: number;
               pageSize: number | "all";
               search?: string;
+              searchJournals?: boolean;
               sortBy: ModuleSortField;
               sortDirection: SortDirection;
               statuses?: string[];

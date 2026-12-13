@@ -84,6 +84,7 @@ function buildSummary(counts: {
   activeProjects: number;
   openTasks: number;
   reviewStage: number;
+  rrPapers: number;
   activeModules: number;
   currentStudents: number | null | undefined;
   potentialStudents: number | null | undefined;
@@ -120,6 +121,14 @@ function buildSummary(counts: {
       value: String(counts.reviewStage),
       icon: FilePenLine,
       to: "/pipeline#submitted-under-review",
+    },
+    {
+      id: "kpi:rr-papers" as const,
+      label: "Papers in R&R",
+      description: "Papers whose latest journal submission is Revision requested",
+      value: String(counts.rrPapers),
+      icon: FilePenLine,
+      to: "/modules",
     },
     ...(["current", "potential"] as const).map((kind) => {
       const count =
@@ -357,6 +366,7 @@ export default function DashboardPage() {
           .length,
         openTasks: tasksQuery.data?.summary?.open ?? 0,
         reviewStage: modulesQuery.data?.summary?.review ?? 0,
+        rrPapers: modulesQuery.data?.summary?.rr ?? 0,
         activeModules: modulesQuery.data?.summary?.active ?? 0,
         currentStudents:
           studentCounts.data?.currentStudents ??

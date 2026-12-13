@@ -106,6 +106,7 @@ describe('ProjectModulesController', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
 
       expect(result).toBe(response);
@@ -129,6 +130,7 @@ describe('ProjectModulesController', () => {
         undefined,
         'progress',
         'asc',
+        undefined,
         undefined,
         undefined,
         undefined,
@@ -163,6 +165,17 @@ describe('ProjectModulesController', () => {
         ['collaborator', 'journal'],
         ['11111111-1111-4111-8111-111111111111'],
         ['22222222-2222-4222-8222-222222222222'],
+        undefined,
+      );
+    });
+    it('forwards journal search only when requested', async () => {
+      await controller.list('tenant-1', req, {
+        search: 'Geriatric Nursing',
+        searchJournals: true,
+      });
+      expect(modulesService.listActive.mock.calls[0]?.[13]).toBe(true);
+      expect(modulesService.listActive.mock.calls[0]?.[5]).toBe(
+        'Geriatric Nursing',
       );
     });
   });
