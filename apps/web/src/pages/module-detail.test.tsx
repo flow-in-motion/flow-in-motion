@@ -60,6 +60,7 @@ const fixtures = vi.hoisted(() => ({
     submittedDate: string;
     journalName: string;
     paperTitle?: string | null;
+    journalPublisher?: string | null;
     status: string;
     revisionRounds: number | null;
     decisionDate: string | null;
@@ -1502,7 +1503,7 @@ describe("ModuleDetailPage", () => {
     );
   });
 
-  it("shows the submitted title and lets it be cleared when editing", async () => {
+  it("hides publisher and submitted title from history while preserving both in the editor", async () => {
     fixtures.submissions = [
       {
         id: "submission-1",
@@ -1512,6 +1513,7 @@ describe("ModuleDetailPage", () => {
         submittedDate: "2026-03-01",
         journalName: "Nature Communications",
         paperTitle: "An earlier working title",
+        journalPublisher: "Springer Nature",
         status: "Submitted",
         revisionRounds: null,
         decisionDate: null,
@@ -1522,7 +1524,9 @@ describe("ModuleDetailPage", () => {
     ];
     renderPage();
 
-    expect(screen.getByText("“An earlier working title”")).toBeInTheDocument();
+    expect(screen.queryByText("“An earlier working title”")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Publisher: Springer Nature/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Springer Nature", { exact: true })).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -1533,6 +1537,7 @@ describe("ModuleDetailPage", () => {
       name: "Paper title (as submitted)",
     });
     expect(titleField).toHaveValue("An earlier working title");
+    expect(screen.getByRole("textbox", { name: "Journal publisher (optional)" })).toHaveValue("Springer Nature");
 
     fireEvent.change(titleField, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
@@ -1540,7 +1545,7 @@ describe("ModuleDetailPage", () => {
     await waitFor(() =>
       expect(fixtures.updateSubmission).toHaveBeenCalledWith({
         submissionId: "submission-1",
-        input: expect.objectContaining({ paperTitle: null }),
+        input: expect.objectContaining({ paperTitle: null, journalPublisher: "Springer Nature" }),
       }),
     );
   });
