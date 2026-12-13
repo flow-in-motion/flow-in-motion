@@ -636,6 +636,7 @@ describe('ProjectModulesService', () => {
         undefined,
         undefined,
         [],
+        false,
       );
 
       expect(result.data.map((module) => module.id)).toEqual([
@@ -688,7 +689,37 @@ describe('ProjectModulesService', () => {
         ['user-2'],
         undefined,
         [],
+        false,
       );
+    });
+
+    it('preserves server R&R totals and forwards the opt-in journal search', async () => {
+      const summary = { active: 34, review: 25, rr: 22 };
+      repository.findVisibleActiveByTenant.mockResolvedValue({
+        data: [],
+        totalItems: 47,
+        summary,
+      });
+      const result = await service.listActive(
+        'tenant-1',
+        'user-1',
+        1,
+        20,
+        undefined,
+        'Geriatric Nursing',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      const calls = repository.findVisibleActiveByTenant.mock
+        .calls as unknown[][];
+      expect(calls[0]?.slice(-2)).toEqual([[], true]);
+      expect(result.summary).toEqual(summary);
     });
 
     it('loads the visible stage list only for the Unassigned filter', async () => {
@@ -720,7 +751,7 @@ describe('ProjectModulesService', () => {
       );
       const [call] = repository.findVisibleActiveByTenant.mock
         .calls as unknown[][];
-      expect(call?.at(-1)).toEqual(['Drafting']);
+      expect(call?.at(-2)).toEqual(['Drafting']);
     });
   });
 

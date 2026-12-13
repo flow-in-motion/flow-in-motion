@@ -502,7 +502,23 @@ export class ProjectModulesRepository {
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
     visibleStageValues: string[] = [],
+    searchJournals = false,
   ) {
+    const latestSubmissionStatus = this.drizzle.db
+      .select({ status: moduleSubmissions.status })
+      .from(moduleSubmissions)
+      .where(
+        and(
+          eq(moduleSubmissions.tenantId, modules.tenantId),
+          eq(moduleSubmissions.moduleId, modules.id),
+        ),
+      )
+      .orderBy(
+        desc(moduleSubmissions.submittedDate),
+        desc(moduleSubmissions.createdAt),
+        desc(moduleSubmissions.id),
+      )
+      .limit(1);
     const conditions = [
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
@@ -534,6 +550,24 @@ export class ProjectModulesRepository {
           ilike(modules.title, pattern),
           ilike(modules.description, pattern),
           ilike(modules.abstract, pattern),
+          ...(searchJournals
+            ? [
+                ilike(modules.targetJournal, pattern),
+                ilike(modules.backupJournal, pattern),
+                exists(
+                  this.drizzle.db
+                    .select({ id: moduleSubmissions.id })
+                    .from(moduleSubmissions)
+                    .where(
+                      and(
+                        eq(moduleSubmissions.tenantId, modules.tenantId),
+                        eq(moduleSubmissions.moduleId, modules.id),
+                        ilike(moduleSubmissions.journalName, pattern),
+                      ),
+                    ),
+                ),
+              ]
+            : []),
           exists(
             this.drizzle.db
               .select({ id: projects.id })
@@ -686,6 +720,7 @@ export class ProjectModulesRepository {
           count: sql<number>`count(*)::int`,
           active: sql<number>`count(*) filter (where ${modules.statusId} in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'project_status' and ${enumTable.value} = 'Active'))::int`,
           review: sql<number>`count(*) filter (where ${modules.pipelineStageId} in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'module_pipeline_stage' and ${enumTable.value} = 'Submitted, Under Review' and (${enumTable.tenantId} is null or ${enumTable.tenantId} = ${tenantId})))::int`,
+          rr: sql<number>`count(*) filter (where (${latestSubmissionStatus}) = 'Revision requested')::int`,
         })
         .from(modules)
         .where(whereCondition),
@@ -697,6 +732,7 @@ export class ProjectModulesRepository {
       summary: {
         active: countResult[0]?.active ?? 0,
         review: countResult[0]?.review ?? 0,
+        rr: countResult[0]?.rr ?? 0,
       },
     };
   }

@@ -25,6 +25,16 @@ beforeEach(() => {
 });
 
 describe("list request costs and scope", () => {
+  it("keeps dashboard journal search cache and request separate from normal paper searches", async () => {
+    const ordinary = renderHook(() => useModules("tenant-a", undefined, 1, true, { search: "Geriatric Nursing", pageSize: 5 }), { wrapper });
+    await waitFor(() => expect(ordinary.result.current.isSuccess).toBe(true));
+    expect(get.mock.calls[0][1].params.query).not.toHaveProperty("searchJournals");
+    const dashboard = renderHook(() => useModules("tenant-a", undefined, 1, true, { search: "Geriatric Nursing", pageSize: 5, searchJournals: true }), { wrapper });
+    await waitFor(() => expect(dashboard.result.current.isSuccess).toBe(true));
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1][1].params.query).toEqual(expect.objectContaining({ search: "Geriatric Nursing", searchJournals: true, pageSize: 5 }));
+  });
+
   it.each([useTasks, useNotes])("keeps paper-scoped results separate from other papers and workspace lists", async (useLinkedWork) => {
     const { result, rerender } = renderHook(
       ({ moduleId }) => useLinkedWork("tenant-a", undefined, 1, true, { moduleId, pageSize: "all" }),

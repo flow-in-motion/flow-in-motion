@@ -124,7 +124,7 @@ describe('ProjectModulesRepository list order', () => {
         expect(sql).toContain(
           `${direction} nulls last, "modules"."created_at" desc, "modules"."id" desc limit`,
         );
-        expect(queries[1]!.sql).not.toContain('order by');
+        expect(queries[1]!.sql).not.toContain('nulls last');
       }
     },
   );
@@ -180,5 +180,68 @@ describe('ProjectModulesRepository Unassigned stage filter', () => {
     const [list] = await stageQuery(['Drafting'], []);
     expect(list!.sql).not.toContain('"modules"."pipeline_stage_id" is null');
     expect(list!.sql).not.toContain('not exists');
+  });
+});
+
+describe('Dashboard journal search and R&R totals', () => {
+  it.each([false, true])(
+    'scopes journal matching to the requested mode (%s)',
+    async (searchJournals) => {
+      const { queries, repository } = setup();
+      await repository.findVisibleActiveByTenant(
+        'tenant-1',
+        'user-1',
+        0,
+        5,
+        undefined,
+        'Geriatric Nursing',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [],
+        searchJournals,
+      );
+      expect(queries).toHaveLength(2);
+      for (const query of queries) {
+        expect(query.sql.includes('"target_journal" ilike')).toBe(
+          searchJournals,
+        );
+        expect(query.sql.includes('"backup_journal" ilike')).toBe(
+          searchJournals,
+        );
+        expect(
+          query.sql.includes('"module_submissions"."journal_name" ilike'),
+        ).toBe(searchJournals);
+        expect(query.sql).toContain('"modules"."archived_at" is null');
+        expect(query.params).toContain('tenant-1');
+        expect(query.params).toContain('user-1');
+        if (searchJournals) {
+          expect(query.sql).toContain(
+            '"module_submissions"."tenant_id" = "modules"."tenant_id"',
+          );
+          expect(query.sql).toContain(
+            '"module_submissions"."module_id" = "modules"."id"',
+          );
+        }
+      }
+      expect(queries[0]!.params.at(-1)).toBe(5);
+      expect(queries[1]!.sql).not.toContain('offset');
+    },
+  );
+
+  it('counts only the latest revision request using stable submission ordering, without another query', async () => {
+    const { queries, repository } = setup();
+    await repository.findVisibleActiveByTenant('tenant-1', 'user-1', 0, 20);
+    expect(queries).toHaveLength(2);
+    expect(queries[1]!.sql).toContain(
+      `order by "module_submissions"."submitted_date" desc, "module_submissions"."created_at" desc, "module_submissions"."id" desc limit $2)) = 'Revision requested'`,
+    );
+    expect(queries[1]!.sql).toContain(
+      '"module_submissions"."tenant_id" = "modules"."tenant_id"',
+    );
   });
 });

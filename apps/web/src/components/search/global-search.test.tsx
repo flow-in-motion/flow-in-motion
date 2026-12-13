@@ -6,6 +6,7 @@ import { GlobalSearch } from "@/components/search/global-search";
 
 const calls = vi.hoisted(() => ({
   projects: vi.fn(),
+  papers: vi.fn(),
   conferences: vi.fn(),
 }));
 
@@ -41,8 +42,9 @@ vi.mock("@/api/hooks", () => ({
         )
       : empty;
   },
-  useModules: (_t: string, _p: unknown, _n: number, enabled: boolean) =>
-    enabled
+  useModules: (_t: string, _p: unknown, _n: number, enabled: boolean, options: unknown) => {
+    calls.papers(_t, _p, _n, enabled, options);
+    return enabled
       ? page([
           {
             id: "paper-1",
@@ -52,7 +54,8 @@ vi.mock("@/api/hooks", () => ({
             pipelineStage: "Drafting",
           },
         ])
-      : empty,
+      : empty;
+  },
   useTasks: () => empty,
   useNotes: () => empty,
   useConferences: (
@@ -90,11 +93,20 @@ describe("GlobalSearch", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     calls.projects.mockClear();
+    calls.papers.mockClear();
     calls.conferences.mockClear();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("requests journal matching for papers without changing the other search groups", () => {
+    fireEvent.change(renderSearch(), { target: { value: "Geriatric Nursing" } });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(calls.papers).toHaveBeenLastCalledWith("tenant-1", undefined, 1, true, { pageSize: 5, search: "Geriatric Nursing", searchJournals: true });
+    expect(calls.projects).toHaveBeenLastCalledWith("tenant-1", 1, true, { pageSize: 5, search: "Geriatric Nursing" });
+    expect(screen.getByRole("link", { name: /Reef paper/ })).toBeInTheDocument();
   });
 
   it("searches every area and groups the results with links", () => {

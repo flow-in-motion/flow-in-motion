@@ -3,6 +3,7 @@ export const DASHBOARD_KPIS = [
   { id: "kpi:active-papers", label: "Active Papers" },
   { id: "kpi:open-tasks", label: "Open Tasks" },
   { id: "kpi:review-stage", label: "In Review Stage" },
+  { id: "kpi:rr-papers", label: "Papers in R&R" },
   { id: "kpi:current-students", label: "Current Students" },
   { id: "kpi:potential-students", label: "Potential Students" },
 ] as const;

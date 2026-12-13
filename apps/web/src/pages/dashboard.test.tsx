@@ -115,7 +115,7 @@ vi.mock("@/api/hooks", () => ({
     refetch: queryState.tasksRefetch,
   }),
   useModules: () => ({
-    data: { data: [], meta: { page: 1, pageSize: 20, totalItems: 47, totalPages: 3 }, summary: { active: 34, review: 25 } },
+    data: { data: [], meta: { page: 1, pageSize: 20, totalItems: 47, totalPages: 3 }, summary: { active: 34, review: 25, rr: 22 } },
     isPending: false,
     isError: false,
     error: null,
@@ -158,6 +158,18 @@ vi.mock("@/components/dashboard/conference-submissions-table", () => ({
 }));
 
 describe("DashboardPage", () => {
+  it("shows the server-wide R&R count and lets it be hidden independently", async () => {
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: /Papers in R&R/ })).toHaveTextContent("22");
+    fireEvent.click(screen.getByRole("button", { name: "Customise dashboard" }));
+    expect(screen.getByRole("checkbox", { name: "Papers in R&R" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Papers in R&R" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("link", { name: /Papers in R&R/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /In Review Stage/ })).toBeInTheDocument();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("research-in-motion.dashboard-layout.v1") ?? "{}").hidden).toContain("kpi:rr-papers"));
+  });
+
   it("links the In Review Stage card to the submitted stage", () => {
     render(
       <MemoryRouter>
@@ -487,7 +499,7 @@ describe("DashboardPage", () => {
       "conferences",
     ]);
   });
-  it("shows all six KPI choices and persists hiding a KPI independently of widget order", async () => {
+  it("shows all seven KPI choices and persists hiding a KPI independently of widget order", async () => {
     const view = render(
       <MemoryRouter>
         <DashboardPage />
@@ -533,6 +545,7 @@ describe("DashboardPage", () => {
           "kpi:active-papers",
           "kpi:open-tasks",
           "kpi:review-stage",
+          "kpi:rr-papers",
           "kpi:current-students",
           "kpi:potential-students",
         ],
@@ -548,6 +561,7 @@ describe("DashboardPage", () => {
       "Active Papers",
       "Open Tasks",
       "In Review Stage",
+      "Papers in R&R",
       "Current Students",
       "Potential Students",
     ])
