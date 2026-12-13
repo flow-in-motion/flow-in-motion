@@ -484,12 +484,6 @@ function SubmissionHistoryCard({
                       </span>
                       <StatusBadge status={submission.status} />
                     </div>
-                    {submission.journalPublisher ? <p className="mt-1 text-xs text-muted-foreground">Publisher: {submission.journalPublisher}</p> : null}
-                    {submission.paperTitle ? (
-                      <p className="mt-1 text-sm italic text-foreground/80">
-                        “{submission.paperTitle}”
-                      </p>
-                    ) : null}
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span>
                         Submitted {formatDate(submission.submittedDate)}
