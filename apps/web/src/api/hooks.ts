@@ -3387,7 +3387,12 @@ export function useConferences(
     if (options.sortDirection)
       params.set("sortDirection", options.sortDirection);
     if (options.today) params.set("today", options.today);
-    for (const field of ["eventTypes", "types", "intents", "deadlines"] as const) {
+    for (const field of [
+      "eventTypes",
+      "types",
+      "intents",
+      "deadlines",
+    ] as const) {
       for (const value of options[field] ?? []) params.append(field, value);
     }
     const pageSearch = options.pageSearch?.trim();

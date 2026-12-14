@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ConferencesPage from "@/pages/conferences";
+import type { ConferenceListOptions } from "@/api/hooks";
 import { sessionListStateKey } from "@/hooks/use-session-list-state";
 
 const fixtures = vi.hoisted(() => ({
@@ -18,12 +19,15 @@ const fixtures = vi.hoisted(() => ({
   ],
   modules: [] as Record<string, unknown>[],
   totalPages: 1,
+  isPending: false,
+  rejectAll: false,
   requestConferences: vi.fn(),
   deleteConference: vi.fn(),
 }));
 
 vi.mock("@/api/hooks", async (importOriginal) => ({
-  CONFERENCE_INTENTS: (await importOriginal<typeof import("@/api/hooks")>()).CONFERENCE_INTENTS,
+  CONFERENCE_INTENTS: (await importOriginal<typeof import("@/api/hooks")>())
+    .CONFERENCE_INTENTS,
   useCurrentWorkspace: () => ({
     data: { id: fixtures.tenantId },
     isPending: false,
@@ -35,22 +39,38 @@ vi.mock("@/api/hooks", async (importOriginal) => ({
       email: "owner@example.com",
     },
   }),
-  useConferences: (tenantId: string, page = 1) => {
-    fixtures.requestConferences(tenantId, page);
+  useConferences: (
+    tenantId: string,
+    page = 1,
+    enabled = true,
+    options?: ConferenceListOptions,
+  ) => {
+    fixtures.requestConferences(tenantId, page, enabled, options);
+    const pageSize = options?.sortBy ? options.pageSize : undefined;
+    const requestedSize = pageSize === "all" ? 5000 : (pageSize ?? 20);
+    const error =
+      fixtures.rejectAll && pageSize === "all"
+        ? new Error("All is limited to 5000 items")
+        : null;
     return {
-      data: {
-        data: fixtures.conferences,
-        meta: {
-          page,
-          pageSize: 20,
-          totalItems: (fixtures.totalPages - 1) * 20 + fixtures.conferences.length,
-          totalPages: fixtures.totalPages,
-        },
-      },
-      isPending: false,
-      isFetching: false,
-      isError: false,
-      error: undefined,
+      data:
+        fixtures.isPending || error
+          ? undefined
+          : {
+              data: fixtures.conferences,
+              meta: {
+                page,
+                pageSize: requestedSize,
+                totalItems:
+                  (fixtures.totalPages - 1) * requestedSize +
+                  fixtures.conferences.length,
+                totalPages: fixtures.totalPages,
+              },
+            },
+      isPending: fixtures.isPending,
+      isFetching: fixtures.isPending,
+      isError: Boolean(error),
+      error,
       refetch: vi.fn(),
     };
   },
@@ -96,17 +116,31 @@ function renderPage() {
 }
 
 function chooseConferenceOptions(filter: string, ...options: string[]) {
-  fireEvent.keyDown(screen.getByRole("button", { name: `Filter by ${filter}` }), { key: "Enter" });
+  fireEvent.keyDown(
+    screen.getByRole("button", { name: `Filter by ${filter}` }),
+    { key: "Enter" },
+  );
   for (const name of options) {
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
   }
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 }
 
+function expectRequest(options: Record<string, unknown>, page = 1) {
+  expect(fixtures.requestConferences).toHaveBeenLastCalledWith(
+    fixtures.tenantId,
+    page,
+    true,
+    expect.objectContaining(options),
+  );
+}
+
 describe("ConferencesPage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     fixtures.totalPages = 1;
+    fixtures.isPending = false;
+    fixtures.rejectAll = false;
     fixtures.requestConferences.mockClear();
     fixtures.projects = [
       {
@@ -166,12 +200,20 @@ describe("ConferencesPage", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 22, 23, 45));
     try {
-      fixtures.conferences = [{ ...fixtures.conferences[1], startDate: "2026-11-23" }];
-      render(<MemoryRouter><ConferencesPage /></MemoryRouter>);
+      fixtures.conferences = [
+        { ...fixtures.conferences[1], startDate: "2026-11-23" },
+      ];
+      render(
+        <MemoryRouter>
+          <ConferencesPage />
+        </MemoryRouter>,
+      );
       expect(screen.getByText("1 day until event")).toBeInTheDocument();
       expect(screen.getByText("Deadline passed")).toBeInTheDocument();
       expect(screen.queryByText(/overdue/)).not.toBeInTheDocument();
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it.each([true, false])(
     "shows expired submission dates without overdue warnings: %s",
@@ -185,14 +227,10 @@ describe("ConferencesPage", () => {
         </MemoryRouter>,
       );
 
-      const label = screen.getByText(
-        "Deadline passed",
-      );
+      const label = screen.getByText("Deadline passed");
       expect(label).toBeInTheDocument();
       expect(label.className.includes("text-destructive")).toBe(false);
-      expect(
-        screen.queryByText("5 days overdue"),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText("5 days overdue")).not.toBeInTheDocument();
     },
   );
 
@@ -219,7 +257,9 @@ describe("ConferencesPage", () => {
   it("describes sorting linked projects and papers by count", () => {
     renderPage();
 
-    const sort = screen.getByRole("button", { name: "Sort by Linked Projects/Papers" });
+    const sort = screen.getByRole("button", {
+      name: "Sort by Linked Projects/Papers",
+    });
     fireEvent.click(sort);
     expect(screen.getByText("Fewest first")).toBeVisible();
     fireEvent.click(sort);
@@ -242,254 +282,432 @@ describe("ConferencesPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows each entry's event type and filters by it", () => {
-    fixtures.conferences = [
-      fixtures.conferences[0]!,
-      { ...fixtures.conferences[1]!, eventType: "Research seminar" },
-    ];
+  it("shows each event type and sends the selected type to the server", () => {
+    fixtures.conferences[1] = {
+      ...fixtures.conferences[1],
+      eventType: "Research seminar",
+    };
     renderPage();
 
-    // Entries saved before event types existed count as conferences.
-    expect(screen.getAllByText("Conference").length).toBeGreaterThan(0);
-    expect(screen.getByText("Research seminar")).toBeInTheDocument();
-
+    expect(screen.getByText("Conference", { selector: "span" })).toBeVisible();
+    expect(screen.getByText("Research seminar")).toBeVisible();
     chooseConferenceOptions("events", "Research seminar");
-
-    expect(
-      screen.getByRole("link", { name: "Neural Information Processing Systems" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "International Conference on Machine Learning" }),
-    ).not.toBeInTheDocument();
+    expectRequest({ eventTypes: ["Research seminar"] });
   });
 
-  it("filters conferences by the By invitation submission type", () => {
-    fixtures.conferences = [
-      { ...fixtures.conferences[0]!, submissionType: "By invitation" },
-      { ...fixtures.conferences[1]!, submissionType: "Poster" },
-    ];
+  it("sends the By invitation submission type", () => {
     renderPage();
-
-    expect(
-      screen.getByRole("link", { name: "Neural Information Processing Systems" }),
-    ).toBeInTheDocument();
     chooseConferenceOptions("types", "By invitation");
-
-    expect(
-      screen.getByRole("link", { name: "International Conference on Machine Learning" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Neural Information Processing Systems" }),
-    ).not.toBeInTheDocument();
+    expectRequest({ types: ["By invitation"] });
   });
 
-  it("combines conference choices, restores them after remounting, and clears them", () => {
-    const base = fixtures.conferences[0]!;
-    fixtures.conferences = [
-      { ...base, id: "invited", name: "Invited conference", submissionType: "By invitation", daysRemaining: 4 },
-      { ...base, id: "seminar", name: "Poster seminar", eventType: "Research seminar", submissionType: "Poster", daysRemaining: 15 },
-      { ...base, id: "workshop", name: "Poster workshop", eventType: "Workshop", submissionType: "Poster", daysRemaining: 4 },
-      { ...base, id: "abstract", name: "Abstract conference", submissionType: "Abstract", daysRemaining: 15 },
-      { ...base, id: "later", name: "Later conference", submissionType: "Poster", daysRemaining: 42 },
-    ];
+  it("combines event, type and deadline choices, restores them after remounting, and clears them", () => {
     const view = renderPage();
 
     chooseConferenceOptions("events", "Conference", "Research seminar");
-    expect(screen.queryByRole("link", { name: "Poster workshop" })).not.toBeInTheDocument();
     chooseConferenceOptions("types", "By invitation", "Poster");
-    expect(screen.queryByRole("link", { name: "Abstract conference" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Later conference" })).toBeInTheDocument();
-    chooseConferenceOptions("deadlines", "This week", "This month");
-    expect(screen.getByRole("link", { name: "Invited conference" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Poster seminar" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Later conference" })).not.toBeInTheDocument();
+    chooseConferenceOptions(
+      "deadlines",
+      "This week",
+      "This month",
+      "Later",
+      "Past",
+    );
+
+    const filters = {
+      eventTypes: ["Conference", "Research seminar"],
+      types: ["Poster", "By invitation"],
+      deadlines: ["week", "month", "later", "past"],
+    };
+    expectRequest(filters);
     view.unmount();
 
     renderPage();
-    expect(screen.getByRole("button", { name: /^Filter by events/ })).toHaveTextContent("Event type: Conference, Research seminar");
-    expect(screen.getByRole("button", { name: /^Filter by types/ })).toHaveTextContent("Type: Poster, By invitation");
-    expect(screen.getByRole("button", { name: /^Filter by deadlines/ })).toHaveTextContent("Deadline: This week, This month");
-    expect(screen.queryByRole("link", { name: "Later conference" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Filter by events/ }),
+    ).toHaveTextContent("Event type: Conference, Research seminar");
+    expect(
+      screen.getByRole("button", { name: /^Filter by types/ }),
+    ).toHaveTextContent("Type: Poster, By invitation");
+    expect(
+      screen.getByRole("button", { name: /^Filter by deadlines/ }),
+    ).toHaveTextContent("Deadline: This week, This month");
+    expectRequest(filters);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByRole("link", { name: "Poster workshop" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Abstract conference" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Later conference" })).toBeInTheDocument();
+    expectRequest({ eventTypes: [], types: [], deadlines: [] });
   });
 
   describe("Intent filter", () => {
-    function visibleEvents() {
-      return screen.queryAllByRole("link", { name: / conference$/ })
-        .map((link) => link.textContent)
-        .sort();
-    }
-
-    beforeEach(() => {
-      const base = { ...fixtures.conferences[0], acronym: null, projects: [] };
-      fixtures.conferences = [
-        { ...base, id: "considering", name: "Considering conference", intents: ["Considering"], submissionType: "Poster" },
-        { ...base, id: "submitting", name: "Submitting conference", intents: ["Submitting"], submissionType: "Abstract" },
-        { ...base, id: "blank", name: "Blank conference", intents: [], submissionType: "Poster" },
-        { ...base, id: "attending", name: "Attending conference", intents: ["Attending", "Presented"], submissionType: "Poster" },
-      ];
-    });
-
     it("lists intents in conference order with Not specified last", () => {
       renderPage();
       const trigger = screen.getByRole("button", { name: "Filter by intents" });
       expect(trigger).toHaveTextContent("All intents");
       fireEvent.keyDown(trigger, { key: "Enter" });
 
-      expect(screen.getAllByRole("menuitemcheckbox").map((option) => option.textContent)).toEqual([
-        "All intents", "Considering", "Submitting", "Attending", "Presented", "Not specified",
+      expect(
+        screen
+          .getAllByRole("menuitemcheckbox")
+          .map((option) => option.textContent),
+      ).toEqual([
+        "All intents",
+        "Considering",
+        "Submitting",
+        "Attending",
+        "Presented",
+        "Not specified",
       ]);
     });
 
     it.each([
       {
-        label: "Intent: Considering",
+        label: "Considering",
         choices: ["Considering"],
-        events: ["Considering conference"],
+        intents: ["Considering"],
       },
       {
-        label: "Intent: Considering, Submitting",
+        label: "Considering, Submitting",
         choices: ["Submitting", "Considering"],
-        events: ["Considering conference", "Submitting conference"],
+        intents: ["Considering", "Submitting"],
       },
+      { label: "Not specified", choices: ["Not specified"], intents: ["none"] },
       {
-        label: "Intent: Not specified",
-        choices: ["Not specified"],
-        events: ["Blank conference"],
-      },
-      {
-        label: "Intent: Considering, Not specified",
+        label: "Considering, Not specified",
         choices: ["Not specified", "Considering"],
-        events: ["Blank conference", "Considering conference"],
+        intents: ["Considering", "none"],
       },
-    ])("shows only matching conferences for $label", ({ label, choices, events }) => {
-      renderPage();
-      chooseConferenceOptions("intents", ...choices);
+    ])(
+      "sends the choices for Intent: $label",
+      ({ label, choices, intents }) => {
+        renderPage();
+        chooseConferenceOptions("intents", ...choices);
 
-      expect(visibleEvents()).toEqual(events);
-      expect(screen.getByRole("button", { name: /^Filter by intents/ })).toHaveTextContent(label);
-      expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
-    });
+        expectRequest({ intents });
+        expect(
+          screen.getByRole("button", { name: /^Filter by intents/ }),
+        ).toHaveTextContent("Intent: " + label);
+        expect(
+          screen.getByRole("button", { name: "Clear filters" }),
+        ).toBeVisible();
+      },
+    );
 
     it("combines Intent and Type, restores both after remounting, and clears them", () => {
       const view = renderPage();
-      chooseConferenceOptions("intents", "Considering", "Submitting", "Not specified");
+      chooseConferenceOptions(
+        "intents",
+        "Considering",
+        "Submitting",
+        "Not specified",
+      );
       chooseConferenceOptions("types", "Poster");
 
-      const matching = ["Blank conference", "Considering conference"];
-      expect(visibleEvents()).toEqual(matching);
+      const filters = {
+        intents: ["Considering", "Submitting", "none"],
+        types: ["Poster"],
+      };
+      expectRequest(filters);
       view.unmount();
 
       renderPage();
-      const intent = screen.getByRole("button", { name: "Filter by intents: Considering, Submitting, Not specified" });
+      const intent = screen.getByRole("button", {
+        name: "Filter by intents: Considering, Submitting, Not specified",
+      });
       expect(intent).toHaveTextContent("Intent: Considering, Submitting");
       expect(within(intent).getByText("+1 other")).toBeVisible();
-      expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
-      expect(visibleEvents()).toEqual(matching);
+      expect(
+        screen.getByRole("button", { name: "Filter by types: Poster" }),
+      ).toBeVisible();
+      expectRequest(filters);
 
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-      expect(screen.getByRole("button", { name: "Filter by intents" })).toHaveTextContent("All intents");
-      expect(screen.getByRole("button", { name: "Filter by types" })).toHaveTextContent("All types");
-      expect(visibleEvents()).toEqual([
-        "Attending conference", "Blank conference", "Considering conference", "Submitting conference",
-      ]);
-    });
-
-    it("returns to page 1 when the Intent filter changes", () => {
-      fixtures.totalPages = 2;
-      renderPage();
-
-      fireEvent.click(screen.getByRole("button", { name: "Next" }));
-      expect(fixtures.requestConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 2);
-      expect(screen.getByText("Page 2 of 2")).toBeVisible();
-
-      chooseConferenceOptions("intents", "Considering");
-
-      expect(fixtures.requestConferences).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
-      expect(screen.getByText("Page 1 of 2")).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Filter by intents" }),
+      ).toHaveTextContent("All intents");
+      expect(
+        screen.getByRole("button", { name: "Filter by types" }),
+      ).toHaveTextContent("All types");
+      expectRequest({ intents: [], types: [] });
     });
   });
 
+  it.each([
+    ["events", "Workshop", "eventTypes", "Workshop"],
+    ["types", "Poster", "types", "Poster"],
+    ["intents", "Considering", "intents", "Considering"],
+    ["deadlines", "This week", "deadlines", "week"],
+  ])(
+    "resets to page 1 as the %s filter changes",
+    (filter, choice, field, value) => {
+      fixtures.totalPages = 2;
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expectRequest({}, 2);
+      fixtures.requestConferences.mockClear();
+
+      chooseConferenceOptions(filter, choice);
+      expectRequest({ [field]: [value] });
+      expect(
+        fixtures.requestConferences.mock.calls.map(([, page]) => page),
+      ).not.toContain(2);
+    },
+  );
+
   it("drops a saved conference type that is no longer offered", () => {
-    const key = sessionListStateKey("user-owner", fixtures.tenantId, "conferences:types");
-    window.sessionStorage.setItem(key, JSON.stringify({ kind: "set", value: ["Retired type"] }));
+    const key = sessionListStateKey(
+      "user-owner",
+      fixtures.tenantId,
+      "conferences:types",
+    );
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ kind: "set", value: ["Retired type"] }),
+    );
     renderPage();
 
     expect(screen.getByText("All types")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "International Conference on Machine Learning" })).toBeInTheDocument();
-    expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
+    expectRequest({ types: [] });
+    expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({
+      kind: "set",
+      value: [],
+    });
   });
 
-  it("filters the list by search text", () => {
-    renderPage();
+  it("debounces page search, resets to page 1 with the new term, and restores it after remounting", () => {
+    vi.useFakeTimers();
+    try {
+      fixtures.totalPages = 2;
+      const view = renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      const search = screen.getByPlaceholderText(
+        "Search conference, project, or location…",
+      );
+      fireEvent.change(search, { target: { value: "NI" } });
+      act(() => vi.advanceTimersByTime(200));
+      fireEvent.change(search, { target: { value: "  NIPS  " } });
+      act(() => vi.advanceTimersByTime(399));
+      expectRequest({ pageSearch: "" }, 2);
+      fixtures.requestConferences.mockClear();
 
-    fireEvent.change(
-      screen.getByPlaceholderText("Search conference, project, or location…"),
-      {
-        target: { value: "NIPS" },
-      },
+      act(() => vi.advanceTimersByTime(1));
+      expectRequest({ pageSearch: "NIPS" });
+      expect(
+        fixtures.requestConferences.mock.calls.map(([, page]) => page),
+      ).not.toContain(2);
+      view.unmount();
+
+      renderPage();
+      expect(
+        screen.getByPlaceholderText("Search conference, project, or location…"),
+      ).toHaveValue("  NIPS  ");
+      expectRequest({ pageSearch: "NIPS" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears just the conference search immediately and restores focus while results load", () => {
+    const searchKey = sessionListStateKey(
+      "user-owner",
+      fixtures.tenantId,
+      "conferences:search",
     );
-
-    expect(
-      screen.getByRole("link", {
-        name: "Neural Information Processing Systems",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", {
-        name: "International Conference on Machine Learning",
-      }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("clears the conference search and restores rows within the selected type", () => {
-    const base = fixtures.conferences[0]!;
-    fixtures.conferences = [
-      { ...base, id: "alpha", name: "Alpha conference", submissionType: "Poster" },
-      { ...base, id: "beta", name: "Beta conference", submissionType: "Poster" },
-      { ...base, id: "gamma", name: "Gamma conference", submissionType: "Abstract" },
-    ];
+    window.sessionStorage.setItem(
+      searchKey,
+      JSON.stringify({ kind: "value", value: "NIPS" }),
+    );
     renderPage();
     chooseConferenceOptions("types", "Poster");
+    expectRequest({ pageSearch: "NIPS", types: ["Poster"] });
 
-    const search = screen.getByPlaceholderText("Search conference, project, or location…");
-    expect(screen.getByRole("link", { name: "Beta conference" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
-
-    fireEvent.change(search, { target: { value: "Alpha" } });
-    expect(screen.getByRole("link", { name: "Alpha conference" })).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Beta conference" })).not.toBeInTheDocument();
-    const clearSearch = screen.getByRole("button", { name: "Clear conference search" });
-    clearSearch.focus();
-    expect(clearSearch).toHaveFocus();
-    fireEvent.click(clearSearch);
+    const search = screen.getByPlaceholderText(
+      "Search conference, project, or location…",
+    );
+    fixtures.isPending = true;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear conference search" }),
+    );
 
     expect(search).toHaveValue("");
     expect(search).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Clear conference search" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Filter by types: Poster" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Alpha conference" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Beta conference" })).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Gamma conference" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Clear conference search" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Filter by types: Poster" }),
+    ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading conferences…",
+    );
+    expect(
+      screen.queryByRole("link", {
+        name: "Neural Information Processing Systems",
+      }),
+    ).not.toBeInTheDocument();
+    expectRequest({ pageSearch: "", types: ["Poster"] });
   });
 
-  it("shows an empty state when no conference matches the filters", () => {
+  it("clears search and filters together without a request for the old search", () => {
+    const searchKey = sessionListStateKey(
+      "user-owner",
+      fixtures.tenantId,
+      "conferences:search",
+    );
+    window.sessionStorage.setItem(
+      searchKey,
+      JSON.stringify({ kind: "value", value: "NIPS" }),
+    );
     renderPage();
+    chooseConferenceOptions("types", "Poster");
+    fixtures.requestConferences.mockClear();
 
-    fireEvent.change(
-      screen.getByPlaceholderText("Search conference, project, or location…"),
-      {
-        target: { value: "nothing matches this" },
-      },
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expectRequest({ pageSearch: "", types: [] });
+    expect(fixtures.requestConferences).not.toHaveBeenCalledWith(
+      fixtures.tenantId,
+      1,
+      true,
+      expect.objectContaining({ pageSearch: "NIPS" }),
+    );
+  });
+
+  it("keeps the menu open while a new filter loads", () => {
+    renderPage();
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Filter by intents" }),
+      { key: "Enter" },
+    );
+    fixtures.isPending = true;
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "Considering" }),
     );
 
+    expect(screen.getByRole("menu")).toBeVisible();
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Considering" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expectRequest({ intents: ["Considering"] });
+  });
+
+  it("shows an empty server result and keeps the page-size selector", () => {
+    fixtures.conferences = [];
+    renderPage();
     expect(
       screen.getByText("No conferences match the current filters."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Items per page" }),
+    ).toHaveValue("20");
+  });
+
+  it("uses the default sort, local date, server row order and server totals", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 14, 0, 15));
+    try {
+      fixtures.totalPages = 2;
+      renderPage();
+      expectRequest({
+        sortBy: "submissionDue",
+        sortDirection: "asc",
+        today: "2026-12-14",
+        pageSize: 20,
+      });
+      expect(screen.getByText("Showing 1–20 of 22")).toBeVisible();
+      expect(
+        screen
+          .getAllByRole("link", {
+            name: /International Conference|Neural Information/,
+          })
+          .map((link) => link.textContent),
+      ).toEqual([
+        "International Conference on Machine Learning",
+        "Neural Information Processing Systems",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["Conference", "conference"],
+    ["Event", "eventType"],
+    ["Submission Due", "submissionDue"],
+    ["Event Dates", "conferenceDates"],
+    ["Type", "type"],
+    ["Intent", "intent"],
+    ["Linked Projects/Papers", "linkedProjects"],
+  ])("sends both directions for %s and resets the page", (header, sortBy) => {
+    fixtures.totalPages = 2;
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fixtures.requestConferences.mockClear();
+
+    const sortButton = screen.getByRole("button", {
+      name: "Sort by " + header,
+    });
+    const firstDirection = sortBy === "submissionDue" ? "desc" : "asc";
+    fireEvent.click(sortButton);
+    expectRequest({ sortBy, sortDirection: firstDirection });
+    expect(
+      fixtures.requestConferences.mock.calls.map(([, page]) => page),
+    ).not.toContain(2);
+
+    fireEvent.click(sortButton);
+    expectRequest({
+      sortBy,
+      sortDirection: firstDirection === "asc" ? "desc" : "asc",
+    });
+  });
+
+  it("shows the Intent workflow hint and restores the saved sort", () => {
+    const view = renderPage();
+    const intent = screen.getByRole("button", { name: "Sort by Intent" });
+    fireEvent.click(intent);
+    expect(screen.getByText("Workflow order")).toBeVisible();
+    fireEvent.click(intent);
+    expect(screen.getByText("Reverse order")).toBeVisible();
+    view.unmount();
+
+    renderPage();
+    expectRequest({ sortBy: "intent", sortDirection: "desc" });
+    expect(screen.getByText("Reverse order")).toBeVisible();
+  });
+
+  it.each([50, 100, "all"] as const)(
+    "sends page size %s and starts on page 1",
+    (pageSize) => {
+      fixtures.totalPages = 2;
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      fixtures.requestConferences.mockClear();
+      fireEvent.change(
+        screen.getByRole("combobox", { name: "Items per page" }),
+        {
+          target: { value: String(pageSize) },
+        },
+      );
+
+      expectRequest({ pageSize });
+      expect(
+        fixtures.requestConferences.mock.calls.map(([, page]) => page),
+      ).not.toContain(2);
+    },
+  );
+
+  it("lets the user choose a smaller page after an All limit error", () => {
+    fixtures.rejectAll = true;
+    renderPage();
+    const size = screen.getByRole("combobox", { name: "Items per page" });
+    fireEvent.change(size, { target: { value: "all" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "All is limited to 5000 items",
+    );
+    expect(size).toHaveValue("all");
+
+    fireEvent.change(size, { target: { value: "20" } });
+    expectRequest({ pageSize: 20 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows a name-only conference and allows creating one without a project", () => {
