@@ -14,6 +14,10 @@ export interface BreakState {
   snoozeUntil: number | null;
   /** The break being taken ends at this time (ms). */
   breakEndsAt: number | null;
+  /** Open timer entries paused by this break. */
+  pausedTimerIds: string[];
+  /** The break end whose in-app prompt was dismissed. */
+  dismissedBreakEnd: number | null;
   /** The reminder time a system notification was already shown for. */
   notifiedFor: number | null;
   /** The break end a "break's over" notification was already shown for. */
@@ -29,6 +33,8 @@ export const EMPTY_BREAK_STATE: BreakState = {
   lastSeenRunningAt: null,
   snoozeUntil: null,
   breakEndsAt: null,
+  pausedTimerIds: [],
+  dismissedBreakEnd: null,
   notifiedFor: null,
   notifiedBreakEnd: null,
   chimedFor: null,
@@ -60,6 +66,10 @@ function parse(raw: string | null): BreakState {
       lastSeenRunningAt: time(value.lastSeenRunningAt),
       snoozeUntil: time(value.snoozeUntil),
       breakEndsAt: time(value.breakEndsAt),
+      pausedTimerIds: Array.isArray(value.pausedTimerIds)
+        ? [...new Set(value.pausedTimerIds.filter((id) => typeof id === "string" && id.length > 0))]
+        : [],
+      dismissedBreakEnd: time(value.dismissedBreakEnd),
       notifiedFor: time(value.notifiedFor),
       notifiedBreakEnd: time(value.notifiedBreakEnd),
       chimedFor: time(value.chimedFor),
@@ -82,6 +92,10 @@ export function getBreakState(): BreakState {
 
 export function setBreakState(update: Partial<BreakState>) {
   const next = { ...getBreakState(), ...update };
+  if (next.breakEndsAt === null) {
+    next.pausedTimerIds = [];
+    next.dismissedBreakEnd = null;
+  }
   memory = next;
   const raw = JSON.stringify(next);
   cachedRaw = raw;
