@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Pencil, Presentation, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { useConferenceFilters } from "@/hooks/use-conference-filters";
+import { useListSearch } from "@/hooks/use-list-search";
 
 import {
   useConferences,
@@ -35,15 +36,14 @@ import {
   conferenceUrgencyLabel,
   formatConferenceDate,
   formatConferenceDateRange,
-  matchesConferenceDeadline,
-  matchesEventFilter,
-  matchesIntentFilter,
+  UNSET_CONFERENCE_INTENT,
 } from "@/lib/conference-format";
 import { cn } from "@/lib/utils";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { getSortHint } from "@/lib/sort-hints";
 import { ConferenceNotesPreview } from "@/components/dashboard/conference-notes-preview";
 import { EventCountdown } from "@/components/conferences/event-countdown";
+import { localDateKey } from "@/lib/task-due-filter";
 
 const CONFERENCE_COLUMNS = [
   { id: "conference", label: "Conference", width: "minmax(260px,2fr)", hintKind: "text" },
@@ -51,7 +51,7 @@ const CONFERENCE_COLUMNS = [
   { id: "submissionDue", label: "Submission Due", width: "150px", hintKind: "due" },
   { id: "conferenceDates", label: "Event Dates", width: "180px", hintKind: "due" },
   { id: "type", label: "Type", width: "120px", hintKind: "text" },
-  { id: "intent", label: "Intent", width: "150px", hintKind: "text" },
+  { id: "intent", label: "Intent", width: "150px", hintKind: "order" },
   {
     id: "linkedProjects",
     label: "Linked Projects/Papers",
@@ -63,28 +63,39 @@ const CONFERENCE_COLUMNS = [
 type SortColumn = (typeof CONFERENCE_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
 
+const DEADLINE_PARAMS = {
+  "This week": "week",
+  "This month": "month",
+  Later: "later",
+  Past: "past",
+} as const;
+const PAGE_SEARCH_LIMIT = 200;
+
 export default function ConferencesPage() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const [page, setPage] = useState(1);
-
-  const conferencesQuery = useConferences(tenantId, page);
-  const conferences = conferencesQuery.data?.data;
-  const paginationMeta = conferencesQuery.data?.meta;
   const meQuery = useMe();
   const createConference = useCreateConference(tenantId);
   const updateConference = useUpdateConference(tenantId);
   const deleteConference = useDeleteConference(tenantId);
   const trackEvent = useTrackEvent(tenantId);
 
-  const [search, setSearch] = useSessionListState<string>(
+  const { page, setPage, search, setSearch, clearSearch, requestSearch } =
+    useListSearch({
+      userId: meQuery.data?.id,
+      workspaceId: tenantId,
+      preferenceKey: "conferences",
+    });
+  const [pageSize, setPageSize] = useSessionListState<number | "all">(
     meQuery.data?.id,
     tenantId,
-    "conferences:search",
-    "",
+    "conferences:page-size",
+    20,
   );
   const filters = useConferenceFilters(
-    meQuery.data?.id, tenantId, "conferences",
+    meQuery.data?.id,
+    tenantId,
+    "conferences",
   );
   const {
     event: { selected: eventTypes },
@@ -104,19 +115,23 @@ export default function ConferencesPage() {
     "conferences:sort-direction",
     "asc",
   );
-  useEffect(() => {
-    setPage(1);
-  }, [
-    meQuery.data?.id,
-    tenantId,
-    search,
-    types,
-    eventTypes,
-    intents,
-    deadlines,
-    sortColumn,
+  const conferencesQuery = useConferences(tenantId, page, !meQuery.isPending, {
+    sortBy: sortColumn,
     sortDirection,
-  ]);
+    today: localDateKey(new Date()),
+    eventTypes: [...eventTypes],
+    types: [...types],
+    intents: [...intents].map((intent) =>
+      intent === UNSET_CONFERENCE_INTENT ? "none" : intent,
+    ),
+    deadlines: Object.entries(DEADLINE_PARAMS)
+      .filter(([label]) => deadlines.has(label))
+      .map(([, value]) => value),
+    pageSearch: requestSearch.slice(0, PAGE_SEARCH_LIMIT),
+    pageSize,
+  });
+  const conferences = conferencesQuery.data?.data ?? [];
+  const paginationMeta = conferencesQuery.data?.meta;
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingConference, setEditingConference] =
@@ -134,6 +149,7 @@ export default function ConferencesPage() {
     .join(" ");
 
   function handleSort(column: SortColumn) {
+    setPage(1);
     if (column === sortColumn) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -141,81 +157,6 @@ export default function ConferencesPage() {
       setSortDirection("asc");
     }
   }
-
-  function compareConferences(
-    a: ApiConference,
-    b: ApiConference,
-    column: SortColumn,
-  ) {
-    switch (column) {
-      case "conference":
-        return a.name.localeCompare(b.name);
-      case "eventType":
-        return (a.eventType ?? "Conference").localeCompare(
-          b.eventType ?? "Conference",
-        );
-      case "submissionDue":
-        return (a.submissionDue ?? "").localeCompare(b.submissionDue ?? "");
-      case "conferenceDates":
-        return (a.startDate ?? a.endDate ?? "").localeCompare(
-          b.startDate ?? b.endDate ?? "",
-        );
-      case "type":
-        return (a.submissionType ?? "").localeCompare(b.submissionType ?? "");
-      case "intent":
-        return a.intents.join(", ").localeCompare(b.intents.join(", "));
-      case "linkedProjects":
-        return (
-          a.projects.length +
-          (a.papers ?? []).length -
-          (b.projects.length + (b.papers ?? []).length)
-        );
-    }
-  }
-
-  const visibleConferences = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const filtered = (conferences ?? []).filter((conference) => {
-      if (types.size > 0 && !types.has(conference.submissionType ?? "")) return false;
-      if (!matchesEventFilter(conference.eventType, eventTypes)) return false;
-      if (!matchesIntentFilter(conference.intents, intents)) return false;
-      if (!matchesConferenceDeadline(conference.daysRemaining, deadlines))
-        return false;
-      return (
-        !query ||
-        conference.name.toLowerCase().includes(query) ||
-        conference.acronym?.toLowerCase().includes(query) ||
-        conference.location?.toLowerCase().includes(query) ||
-        conference.projects.some((project) =>
-          project.title.toLowerCase().includes(query),
-        ) ||
-        (conference.papers ?? []).some((paper) =>
-          paperDisplayTitle(paper).toLowerCase().includes(query),
-        )
-      );
-    });
-    return [...filtered].sort((a, b) => {
-      const aDate =
-        sortColumn === "submissionDue"
-          ? a.submissionDue
-          : sortColumn === "conferenceDates"
-            ? (a.startDate ?? a.endDate)
-            : undefined;
-      const bDate =
-        sortColumn === "submissionDue"
-          ? b.submissionDue
-          : sortColumn === "conferenceDates"
-            ? (b.startDate ?? b.endDate)
-            : undefined;
-      if (aDate === null && bDate !== null) return 1;
-      if (aDate !== null && bDate === null) return -1;
-      return (
-        compareConferences(a, b, sortColumn) *
-        (sortDirection === "asc" ? 1 : -1)
-      );
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conferences, search, types, eventTypes, intents, deadlines, sortColumn, sortDirection]);
 
   const hasActiveFilters =
     search !== "" ||
@@ -225,11 +166,20 @@ export default function ConferencesPage() {
     deadlines.size > 0;
 
   function clearFilters() {
-    setSearch("");
+    clearSearch();
     filters.type.onClear();
     filters.event.onClear();
     filters.intent.onClear();
     filters.deadline.onClear();
+  }
+
+  function resetPageOnChange<Args extends unknown[]>(
+    change: (...args: Args) => void,
+  ) {
+    return (...args: Args) => {
+      setPage(1);
+      change(...args);
+    };
   }
 
   async function handleCreateConference(input: ConferenceSubmissionInput) {
@@ -265,22 +215,8 @@ export default function ConferencesPage() {
     }
   }
 
-  const isLoading =
-    workspace.isPending || conferencesQuery.isPending || meQuery.isPending;
-
-  if (isLoading) {
-    return (
-      <LoadingState title="Loading conferences" layout="list" />
-    );
-  }
-  if (conferencesQuery.isError) {
-    return (
-      <ErrorState
-        title="Conferences/Events could not be loaded"
-        description={conferencesQuery.error.message}
-        onRetry={() => void conferencesQuery.refetch()}
-      />
-    );
+  if (workspace.isPending || meQuery.isPending) {
+    return <LoadingState title="Loading conferences" layout="list" />;
   }
 
   return (
@@ -332,15 +268,44 @@ export default function ConferencesPage() {
         <SearchInput
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          onClear={() => setSearch("")}
+          onClear={clearSearch}
+          maxLength={PAGE_SEARCH_LIMIT}
           clearLabel="Clear conference search"
           placeholder="Search conference, project, or location…"
           className="sm:max-w-xs"
         />
-        <MultiSelectFilter {...filters.event} label="Event type" pluralLabel="events" triggerClassName="sm:min-w-48" />
-        <MultiSelectFilter {...filters.type} label="Type" pluralLabel="types" triggerClassName="sm:min-w-40" />
-        <MultiSelectFilter {...filters.intent} label="Intent" pluralLabel="intents" triggerClassName="sm:min-w-40" />
-        <MultiSelectFilter {...filters.deadline} label="Deadline" pluralLabel="deadlines" triggerClassName="sm:min-w-40" />
+        <MultiSelectFilter
+          {...filters.event}
+          onToggle={resetPageOnChange(filters.event.onToggle)}
+          onClear={resetPageOnChange(filters.event.onClear)}
+          label="Event type"
+          pluralLabel="events"
+          triggerClassName="sm:min-w-48"
+        />
+        <MultiSelectFilter
+          {...filters.type}
+          onToggle={resetPageOnChange(filters.type.onToggle)}
+          onClear={resetPageOnChange(filters.type.onClear)}
+          label="Type"
+          pluralLabel="types"
+          triggerClassName="sm:min-w-40"
+        />
+        <MultiSelectFilter
+          {...filters.intent}
+          onToggle={resetPageOnChange(filters.intent.onToggle)}
+          onClear={resetPageOnChange(filters.intent.onClear)}
+          label="Intent"
+          pluralLabel="intents"
+          triggerClassName="sm:min-w-40"
+        />
+        <MultiSelectFilter
+          {...filters.deadline}
+          onToggle={resetPageOnChange(filters.deadline.onToggle)}
+          onClear={resetPageOnChange(filters.deadline.onClear)}
+          label="Deadline"
+          pluralLabel="deadlines"
+          triggerClassName="sm:min-w-40"
+        />
         <ColumnVisibilityMenu
           columns={CONFERENCE_COLUMNS}
           visibleColumns={columns.visibleColumns}
@@ -379,12 +344,25 @@ export default function ConferencesPage() {
           </div>
 
           <div className="flex flex-col gap-1">
-            {visibleConferences.length === 0 ? (
+            {conferencesQuery.isPending ? (
+              <p
+                role="status"
+                className="p-8 text-center text-sm text-muted-foreground"
+              >
+                Loading conferences…
+              </p>
+            ) : conferencesQuery.isError ? (
+              <ErrorState
+                title="Conferences/Events could not be loaded"
+                description={conferencesQuery.error.message}
+                onRetry={() => void conferencesQuery.refetch()}
+              />
+            ) : conferences.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                 No conferences match the current filters.
               </div>
             ) : (
-              visibleConferences.map((conference) => {
+              conferences.map((conference) => {
                 const canManage = conference.ownerUserId === meQuery.data?.id;
                 return (
                   <div
@@ -538,16 +516,20 @@ export default function ConferencesPage() {
               })
             )}
           </div>
-          {paginationMeta ? (
-            <PaginationControls
-              page={paginationMeta.page}
-              pageSize={paginationMeta.pageSize}
-              totalItems={paginationMeta.totalItems}
-              totalPages={paginationMeta.totalPages}
-              isPending={conferencesQuery.isFetching}
-              onPageChange={setPage}
-            />
-          ) : null}
+          <PaginationControls
+            page={paginationMeta?.page ?? page}
+            pageSize={paginationMeta?.pageSize ?? 20}
+            totalItems={paginationMeta?.totalItems ?? 0}
+            totalPages={paginationMeta?.totalPages ?? 1}
+            isPending={conferencesQuery.isFetching}
+            onPageChange={setPage}
+            selectedPageSize={pageSize}
+            onPageSizeChange={(value) => {
+              setPage(1);
+              setPageSize(value);
+            }}
+            showPageSizeWhenEmpty
+          />
         </div>
       </div>
     </div>
