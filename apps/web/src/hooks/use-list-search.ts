@@ -68,9 +68,19 @@ export function useListSearch(scope?: ListSearchScope, debounceMs = 400) {
     [scopeKey],
   );
 
+  function clearSearch() {
+    setSearch("");
+    setRequest((current) =>
+      current.scopeKey === scopeKey
+        ? { ...current, search: "", page: 1 }
+        : current,
+    );
+  }
+
   return {
     search,
     setSearch,
+    clearSearch,
     requestSearch: currentRequest.search,
     page: currentRequest.page,
     setPage,

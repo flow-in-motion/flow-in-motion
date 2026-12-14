@@ -11,6 +11,7 @@ interface PaginationControlsProps {
   onPageChange: (page: number) => void;
   selectedPageSize?: number | "all";
   onPageSizeChange?: (pageSize: number | "all") => void;
+  showPageSizeWhenEmpty?: boolean;
 }
 
 export function PaginationControls({
@@ -23,8 +24,10 @@ export function PaginationControls({
   onPageChange,
   onPageSizeChange,
   selectedPageSize,
+  showPageSizeWhenEmpty = false,
 }: PaginationControlsProps) {
-  if (totalItems === 0) {
+  const hasItems = totalItems > 0;
+  if (!hasItems && !(showPageSizeWhenEmpty && onPageSizeChange)) {
     return null;
   }
 
@@ -40,9 +43,11 @@ export function PaginationControls({
         !compact && "sm:flex-row sm:items-center sm:justify-between",
       )}
     >
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        Showing {firstItem}–{lastItem} of {totalItems}
-      </p>
+      {hasItems && (
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          Showing {firstItem}–{lastItem} of {totalItems}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         {onPageSizeChange ? (
@@ -65,29 +70,33 @@ export function PaginationControls({
             </select>
           </label>
         ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={page <= 1 || isPending}
-          onClick={() => onPageChange(page - 1)}
-        >
-          Previous
-        </Button>
+        {hasItems && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || isPending}
+              onClick={() => onPageChange(page - 1)}
+            >
+              Previous
+            </Button>
 
-        <span className="text-sm tabular-nums text-muted-foreground">
-          Page {page} of {safeTotalPages}
-        </span>
+            <span className="text-sm tabular-nums text-muted-foreground">
+              Page {page} of {safeTotalPages}
+            </span>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={page >= safeTotalPages || isPending}
-          onClick={() => onPageChange(page + 1)}
-        >
-          Next
-        </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page >= safeTotalPages || isPending}
+              onClick={() => onPageChange(page + 1)}
+            >
+              Next
+            </Button>
+          </>
+        )}
       </div>
     </nav>
   );

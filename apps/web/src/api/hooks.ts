@@ -3347,29 +3347,83 @@ export function useDeleteMyNote() {
 // Conferences
 // ---------------------------------------------------------------------------
 
+interface ConferencePageOptions {
+  sortBy:
+    | "conference"
+    | "eventType"
+    | "submissionDue"
+    | "conferenceDates"
+    | "type"
+    | "intent"
+    | "linkedProjects";
+  sortDirection?: "asc" | "desc";
+  today?: string;
+  eventTypes?: readonly string[];
+  types?: readonly string[];
+  intents?: readonly string[];
+  deadlines?: readonly string[];
+  pageSearch?: string;
+  pageSize?: number | "all";
+}
+
+export type ConferenceListOptions = {
+  search?: string;
+  dashboardDate?: string;
+} & (ConferencePageOptions | { sortBy?: never });
+
 export function useConferences(
   tenantId: string,
   page = 1,
   enabled = true,
-  options?: { search?: string; dashboardDate?: string },
+  options?: ConferenceListOptions,
 ) {
   const search = options?.search?.trim() ?? "";
-  return useQuery({
+  const dashboardDate = options?.dashboardDate;
+  const isSortedPage = Boolean(options?.sortBy && !search && !dashboardDate);
+  const params = new URLSearchParams({ page: String(page) });
+  if (search) params.set("search", search);
+  if (dashboardDate) params.set("dashboardDate", dashboardDate);
+  if (options?.sortBy) {
+    params.set("sortBy", options.sortBy);
+    if (options.sortDirection)
+      params.set("sortDirection", options.sortDirection);
+    if (options.today) params.set("today", options.today);
+    for (const field of [
+      "eventTypes",
+      "types",
+      "intents",
+      "deadlines",
+    ] as const) {
+      for (const value of options[field] ?? []) params.append(field, value);
+    }
+    const pageSearch = options.pageSearch?.trim();
+    if (pageSearch) params.set("pageSearch", pageSearch);
+    if (options.pageSize !== undefined)
+      params.set("pageSize", String(options.pageSize));
+  }
+  const query = params.toString();
+  return useQuery<PaginatedResponse<ApiConference>>({
     // Search results share the conferences prefix so writes still invalidate them.
     queryKey: [
       ...apiKeys.conferences(tenantId, page),
       ...(search ? ["search", search] : []),
-      ...(options?.dashboardDate ? ["dashboardDate", options.dashboardDate] : []),
+      ...(dashboardDate ? ["dashboardDate", dashboardDate] : []),
+      ...(options?.sortBy ? ["pageOptions", query] : []),
     ],
     enabled: Boolean(tenantId) && enabled,
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page) });
-      if (search) params.set("search", search);
-      if (options?.dashboardDate) params.set("dashboardDate", options.dashboardDate);
-      return authenticatedJson<PaginatedResponse<ApiConference>>(
-        `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences?${params}`,
-      );
-    },
+    ...(isSortedPage && {
+      // Keep rows only between sorted page requests in the same workspace.
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[2] === tenantId &&
+        previousQuery.queryKey[5] === "pageOptions"
+          ? keepPreviousData(previous)
+          : undefined,
+      retry: false,
+    }),
+    queryFn: () =>
+      authenticatedJson<PaginatedResponse<ApiConference>>(
+        `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences?${query}`,
+      ),
   });
 }
 
