@@ -489,6 +489,63 @@ describe('ConferencesService', () => {
       });
     });
 
+    it('uses local today in deadline labels and starts All requests on page one', async () => {
+      repository.findVisiblePageByUser.mockResolvedValue({
+        data: [{ id: 'conference-1', submissionDue: '2099-12-18' }],
+        totalItems: 1,
+      });
+      repository.findLinkedProjectsForConferences.mockResolvedValue(new Map());
+      repository.findLinkedPapersForConferences.mockResolvedValue(new Map());
+      repository.findSubmissionsForConferences.mockResolvedValue([
+        {
+          conferenceId: 'conference-1',
+          id: 'submission-1',
+          status: 'Planning',
+          submissionDue: '2099-12-10',
+        },
+      ]);
+      const result = await service.list(
+        'tenant-1',
+        'user-1',
+        2,
+        'all',
+        undefined,
+        undefined,
+        {
+          sortBy: 'submissionDue',
+          today: '2099-12-11',
+        },
+      );
+      expect(result.meta).toMatchObject({
+        page: 1,
+        pageSize: 5000,
+        totalItems: 1,
+      });
+      expect(result.data[0]?.daysRemaining).toBe(7);
+      expect(result.data[0]?.upcomingSubmissions[0]?.daysRemaining).toBe(-1);
+    });
+
+    it('rejects All beyond the cap before loading linked records', async () => {
+      repository.findVisiblePageByUser.mockResolvedValue({
+        data: [],
+        totalItems: 5001,
+      });
+      const options = { sortBy: 'conference' } as const;
+      const result = service.list(
+        't',
+        'u',
+        2,
+        'all',
+        undefined,
+        undefined,
+        options,
+      );
+      await expect(result).rejects.toThrow('All is limited to 5000 items');
+      expect(
+        repository.findLinkedProjectsForConferences,
+      ).not.toHaveBeenCalled();
+    });
+
     it("lists each event's submissions that have their own deadline", async () => {
       repository.findVisiblePageByUser.mockResolvedValue({
         data: [

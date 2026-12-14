@@ -11,6 +11,7 @@ import {
 } from '@research-tracker/migrations';
 import {
   and,
+  arrayOverlaps,
   asc,
   eq,
   exists,
@@ -21,14 +22,17 @@ import {
   or,
   sql,
   desc,
+  type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { alias, type SelectedFields } from 'drizzle-orm/pg-core';
 import { searchPattern } from '../../../common/pagination';
 import { DrizzleService } from '../../../db/drizzle.service';
-import type {
-  ConferenceEventType,
-  ConferenceIntent,
+import {
+  CONFERENCE_INTENTS,
+  type ConferenceEventType,
+  type ConferenceIntent,
 } from '../dto/create-conference.dto';
+import type { ConferenceListOptions } from '../dto/list-conferences.dto';
 import type {
   ConferenceSubmissionStatus,
   ConferenceSubmissionType,
@@ -48,6 +52,9 @@ export interface ConferenceSubmissionValues {
 const paperProjects = alias(projects, 'paper_projects');
 /** A project submitted in its own right. */
 const submittedProjects = alias(projects, 'submitted_projects');
+// Keep SQL trimming in step with the paper display title's String.trim().
+const PAPER_TITLE_WHITESPACE =
+  ' \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 
 interface CreateConferenceValues {
   tenantId: string;
@@ -153,6 +160,7 @@ export class ConferencesRepository {
     limit: number,
     search?: string,
     dashboardDate?: string,
+    options?: ConferenceListOptions,
   ) {
     const pattern = search ? searchPattern(search) : undefined;
     const visibility = and(
@@ -172,12 +180,27 @@ export class ConferencesRepository {
             ilike(conferences.eventType, pattern),
           )
         : undefined,
+      options && this.sortedListFilters(tenantId, options),
     );
+    const sortKey =
+      options &&
+      this.listSortKey(tenantId, options.sortBy).as('conference_sort_key');
+    const direction = options?.sortDirection === 'desc' ? sql`desc` : sql`asc`;
+    const order = sortKey
+      ? [
+          sql`${sortKey} ${direction} nulls last`,
+          ...(options?.sortBy === 'submissionDue'
+            ? []
+            : [sql`${conferences.submissionDue} asc nulls last`]),
+          asc(conferences.id),
+        ]
+      : [asc(conferences.submissionDue), asc(conferences.id)];
 
     const [rows, countResult] = await Promise.all([
       this.drizzle.db
         .selectDistinct({
           conference: conferences,
+          ...(sortKey && { sortKey }),
         })
         .from(conferences)
         .leftJoin(
@@ -196,7 +219,7 @@ export class ConferencesRepository {
           ),
         )
         .where(visibility)
-        .orderBy(asc(conferences.submissionDue), asc(conferences.id))
+        .orderBy(...order)
         .limit(limit)
         .offset(offset),
 
@@ -229,6 +252,111 @@ export class ConferencesRepository {
       data: rows.map((row) => row.conference),
       totalItems: countResult[0]?.count ?? 0,
     };
+  }
+
+  private listSortKey(
+    tenantId: string,
+    sortBy: ConferenceListOptions['sortBy'],
+  ) {
+    switch (sortBy) {
+      case 'conference':
+        return sql`nullif(lower(btrim(${conferences.name})), '')`;
+      case 'eventType':
+        return sql`lower(coalesce(${conferences.eventType}, 'Conference'))`;
+      case 'submissionDue':
+        return sql`${conferences.submissionDue}`;
+      case 'conferenceDates':
+        return sql`coalesce(${conferences.startDate}, ${conferences.endDate})`;
+      case 'type':
+        return sql`nullif(lower(btrim(${conferences.submissionType})), '')`;
+      case 'intent': {
+        const ranks = CONFERENCE_INTENTS.map(
+          (intent, index) =>
+            sql`case when ${intent} = any(${conferences.intents}) then ${index + 1}::int end`,
+        );
+        return sql`nullif(array_remove(array[${sql.join(ranks, sql`, `)}], null), '{}'::int[])`;
+      }
+      case 'linkedProjects': {
+        const projectLinks = this.linkedProjectRows(
+          tenantId,
+          eq(conferenceProjects.conferenceId, conferences.id),
+          { count: sql`count(*)` },
+        );
+        const paperLinks = this.linkedPaperRows(
+          tenantId,
+          eq(conferenceModules.conferenceId, conferences.id),
+          { count: sql`count(*)` },
+        );
+        return sql`nullif((${projectLinks}) + (${paperLinks}), 0)`;
+      }
+    }
+  }
+
+  private sortedListFilters(tenantId: string, options: ConferenceListOptions) {
+    const namedIntents = options.intents?.filter((intent) => intent !== 'none');
+    const submittedDue = conferences.submissionDue;
+    const today = sql`${options.today}::date`;
+    const deadlines = {
+      past: sql`${submittedDue} < ${today}`,
+      week: sql`${submittedDue} between ${today} and (${today} + 7)`,
+      month: sql`${submittedDue} between (${today} + 8) and (${today} + 30)`,
+      later: sql`${submittedDue} > (${today} + 30)`,
+    };
+    const search = options.pageSearch?.trim();
+    return and(
+      options.eventTypes?.length
+        ? inArray(
+            sql`coalesce(${conferences.eventType}, 'Conference')`,
+            options.eventTypes,
+          )
+        : undefined,
+      options.types?.length
+        ? inArray(conferences.submissionType, options.types)
+        : undefined,
+      or(
+        namedIntents?.length
+          ? arrayOverlaps(conferences.intents, namedIntents)
+          : undefined,
+        options.intents?.includes('none')
+          ? sql`cardinality(${conferences.intents}) = 0`
+          : undefined,
+      ),
+      options.today
+        ? or(
+            ...(options.deadlines ?? []).map((deadline) => deadlines[deadline]),
+          )
+        : undefined,
+      search ? this.pageSearch(tenantId, searchPattern(search)) : undefined,
+    );
+  }
+
+  private pageSearch(tenantId: string, pattern: string) {
+    const paperTitle = sql`coalesce(nullif(btrim(${modules.shortTitle}, ${PAPER_TITLE_WHITESPACE}), ''), nullif(btrim(${modules.title}, ${PAPER_TITLE_WHITESPACE}), ''), 'Untitled paper')`;
+    return or(
+      ilike(conferences.name, pattern),
+      ilike(conferences.acronym, pattern),
+      ilike(conferences.location, pattern),
+      exists(
+        this.linkedProjectRows(
+          tenantId,
+          and(
+            eq(conferenceProjects.conferenceId, conferences.id),
+            ilike(projects.title, pattern),
+          ),
+          { match: sql`1` },
+        ),
+      ),
+      exists(
+        this.linkedPaperRows(
+          tenantId,
+          and(
+            eq(conferenceModules.conferenceId, conferences.id),
+            ilike(paperTitle, pattern),
+          ),
+          { match: sql`1` },
+        ),
+      ),
+    );
   }
 
   /**
@@ -575,22 +703,16 @@ export class ConferencesRepository {
         { id: string; displayId: string | null; title: string }[]
       >();
 
-    const rows = await this.drizzle.db
-      .select({
+    const rows = await this.linkedProjectRows(
+      tenantId,
+      inArray(conferenceProjects.conferenceId, conferenceIds),
+      {
         conferenceId: conferenceProjects.conferenceId,
         id: projects.id,
         displayId: projects.displayId,
         title: projects.title,
-      })
-      .from(conferenceProjects)
-      .innerJoin(projects, eq(conferenceProjects.projectId, projects.id))
-      .where(
-        and(
-          eq(conferenceProjects.tenantId, tenantId),
-          inArray(conferenceProjects.conferenceId, conferenceIds),
-          eq(projects.tenantId, tenantId),
-        ),
-      );
+      },
+    );
 
     const byConference = new Map<
       string,
@@ -619,27 +741,18 @@ export class ConferencesRepository {
     const byConference = new Map<string, PaperSummary[]>();
     if (conferenceIds.length === 0) return byConference;
 
-    const rows = await this.drizzle.db
-      .select({
+    const rows = await this.linkedPaperRows(
+      tenantId,
+      inArray(conferenceModules.conferenceId, conferenceIds),
+      {
         conferenceId: conferenceModules.conferenceId,
         id: modules.id,
         displayId: modules.displayId,
         shortTitle: modules.shortTitle,
         title: modules.title,
         projectId: modules.projectId,
-      })
-      .from(conferenceModules)
-      .innerJoin(modules, eq(conferenceModules.moduleId, modules.id))
-      .leftJoin(projects, eq(projects.id, modules.projectId))
-      .where(
-        and(
-          eq(conferenceModules.tenantId, tenantId),
-          inArray(conferenceModules.conferenceId, conferenceIds),
-          eq(modules.tenantId, tenantId),
-          isNull(modules.archivedAt),
-          or(isNull(projects.id), isNull(projects.archivedAt)),
-        ),
-      );
+      },
+    );
 
     for (const { conferenceId, ...paper } of rows) {
       byConference.set(conferenceId, [
@@ -648,6 +761,41 @@ export class ConferencesRepository {
       ]);
     }
     return byConference;
+  }
+
+  private linkedProjectRows<T extends SelectedFields>(
+    tenantId: string,
+    conferenceScope: SQL | undefined,
+    fields: T,
+  ) {
+    const query = this.drizzle.db.select(fields).from(conferenceProjects);
+    query.innerJoin(projects, eq(conferenceProjects.projectId, projects.id));
+    return query.where(
+      and(
+        eq(conferenceProjects.tenantId, tenantId),
+        conferenceScope,
+        eq(projects.tenantId, tenantId),
+      ),
+    );
+  }
+
+  private linkedPaperRows<T extends SelectedFields>(
+    tenantId: string,
+    conferenceScope: SQL | undefined,
+    fields: T,
+  ) {
+    const query = this.drizzle.db.select(fields).from(conferenceModules);
+    query.innerJoin(modules, eq(conferenceModules.moduleId, modules.id));
+    query.leftJoin(projects, eq(projects.id, modules.projectId));
+    return query.where(
+      and(
+        eq(conferenceModules.tenantId, tenantId),
+        conferenceScope,
+        eq(modules.tenantId, tenantId),
+        isNull(modules.archivedAt),
+        or(isNull(projects.id), isNull(projects.archivedAt)),
+      ),
+    );
   }
 
   /**

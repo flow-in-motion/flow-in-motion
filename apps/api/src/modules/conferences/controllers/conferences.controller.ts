@@ -62,15 +62,34 @@ export class ConferencesController {
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
 
-    const pageSize = this.configService.get<number>('PAGE_SIZE', 20);
+    const {
+      sortBy,
+      page = 1,
+      pageSize,
+      search,
+      dashboardDate,
+      ...options
+    } = query;
+    const trimmedSearch = search?.trim() || undefined;
+    if (sortBy) {
+      return this.conferencesService.list(
+        tenantId,
+        user.id,
+        page,
+        pageSize ?? 20,
+        trimmedSearch,
+        dashboardDate,
+        { sortBy, ...options },
+      );
+    }
 
     return this.conferencesService.list(
       tenantId,
       user.id,
-      query.page ?? 1,
-      pageSize,
-      query.search?.trim() || undefined,
-      ...(query.dashboardDate ? [query.dashboardDate] : []),
+      page,
+      this.configService.get<number>('PAGE_SIZE', 20),
+      trimmedSearch,
+      ...(dashboardDate ? [dashboardDate] : []),
     );
   }
 
