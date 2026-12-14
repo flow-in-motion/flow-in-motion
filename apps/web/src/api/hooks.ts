@@ -3379,6 +3379,7 @@ export function useConferences(
 ) {
   const search = options?.search?.trim() ?? "";
   const dashboardDate = options?.dashboardDate;
+  const isSortedPage = Boolean(options?.sortBy && !search && !dashboardDate);
   const params = new URLSearchParams({ page: String(page) });
   if (search) params.set("search", search);
   if (dashboardDate) params.set("dashboardDate", dashboardDate);
@@ -3401,7 +3402,7 @@ export function useConferences(
       params.set("pageSize", String(options.pageSize));
   }
   const query = params.toString();
-  return useQuery({
+  return useQuery<PaginatedResponse<ApiConference>>({
     // Search results share the conferences prefix so writes still invalidate them.
     queryKey: [
       ...apiKeys.conferences(tenantId, page),
@@ -3410,6 +3411,15 @@ export function useConferences(
       ...(options?.sortBy ? ["pageOptions", query] : []),
     ],
     enabled: Boolean(tenantId) && enabled,
+    ...(isSortedPage && {
+      // Keep rows only between sorted page requests in the same workspace.
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[2] === tenantId &&
+        previousQuery.queryKey[5] === "pageOptions"
+          ? keepPreviousData(previous)
+          : undefined,
+      retry: false,
+    }),
     queryFn: () =>
       authenticatedJson<PaginatedResponse<ApiConference>>(
         `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences?${query}`,

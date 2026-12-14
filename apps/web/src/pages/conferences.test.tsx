@@ -1,9 +1,17 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ConferencesPage from "@/pages/conferences";
-import type { ConferenceListOptions } from "@/api/hooks";
+import { useConferences, type ConferenceListOptions } from "@/api/hooks";
 import { sessionListStateKey } from "@/hooks/use-session-list-state";
 
 const fixtures = vi.hoisted(() => ({
@@ -22,7 +30,13 @@ const fixtures = vi.hoisted(() => ({
   isPending: false,
   rejectAll: false,
   requestConferences: vi.fn(),
+  fetchConferences: vi.fn(),
   deleteConference: vi.fn(),
+}));
+
+vi.mock("@/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/client")>()),
+  authenticatedJson: fixtures.fetchConferences,
 }));
 
 vi.mock("@/api/hooks", async (importOriginal) => ({
@@ -39,41 +53,43 @@ vi.mock("@/api/hooks", async (importOriginal) => ({
       email: "owner@example.com",
     },
   }),
-  useConferences: (
-    tenantId: string,
-    page = 1,
-    enabled = true,
-    options?: ConferenceListOptions,
-  ) => {
-    fixtures.requestConferences(tenantId, page, enabled, options);
-    const pageSize = options?.sortBy ? options.pageSize : undefined;
-    const requestedSize = pageSize === "all" ? 5000 : (pageSize ?? 20);
-    const error =
-      fixtures.rejectAll && pageSize === "all"
-        ? new Error("All is limited to 5000 items")
-        : null;
-    return {
-      data:
-        fixtures.isPending || error
-          ? undefined
-          : {
-              data: fixtures.conferences,
-              meta: {
-                page,
-                pageSize: requestedSize,
-                totalItems:
-                  (fixtures.totalPages - 1) * requestedSize +
-                  fixtures.conferences.length,
-                totalPages: fixtures.totalPages,
+  useConferences: vi.fn(
+    (
+      tenantId: string,
+      page = 1,
+      enabled = true,
+      options?: ConferenceListOptions,
+    ) => {
+      fixtures.requestConferences(tenantId, page, enabled, options);
+      const pageSize = options?.sortBy ? options.pageSize : undefined;
+      const requestedSize = pageSize === "all" ? 5000 : (pageSize ?? 20);
+      const error =
+        fixtures.rejectAll && pageSize === "all"
+          ? new Error("All is limited to 5000 items")
+          : null;
+      return {
+        data:
+          fixtures.isPending || error
+            ? undefined
+            : {
+                data: fixtures.conferences,
+                meta: {
+                  page,
+                  pageSize: requestedSize,
+                  totalItems:
+                    (fixtures.totalPages - 1) * requestedSize +
+                    fixtures.conferences.length,
+                  totalPages: fixtures.totalPages,
+                },
               },
-            },
-      isPending: fixtures.isPending,
-      isFetching: fixtures.isPending,
-      isError: Boolean(error),
-      error,
-      refetch: vi.fn(),
-    };
-  },
+        isPending: fixtures.isPending,
+        isFetching: fixtures.isPending,
+        isError: Boolean(error),
+        error,
+        refetch: vi.fn(),
+      };
+    },
+  ),
   useProjects: () => ({
     data: {
       data: fixtures.projects,
@@ -142,6 +158,7 @@ describe("ConferencesPage", () => {
     fixtures.isPending = false;
     fixtures.rejectAll = false;
     fixtures.requestConferences.mockClear();
+    fixtures.fetchConferences.mockReset();
     fixtures.projects = [
       {
         id: "project-1",
@@ -672,6 +689,53 @@ describe("ConferencesPage", () => {
     renderPage();
     expectRequest({ sortBy: "intent", sortDirection: "desc" });
     expect(screen.getByText("Reverse order")).toBeVisible();
+  });
+
+  it("keeps the previous rows visible until the new sort returns", async () => {
+    const { useConferences: actualUseConferences } =
+      await vi.importActual<typeof import("@/api/hooks")>("@/api/hooks");
+    const meta = { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 };
+    const initial = { data: fixtures.conferences.slice(0, 1), meta };
+    let finishSort!: (response: typeof initial) => void;
+    const sorted = new Promise<typeof initial>((resolve) => {
+      finishSort = resolve;
+    });
+    fixtures.fetchConferences
+      .mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(sorted);
+
+    await vi
+      .mocked(useConferences)
+      .withImplementation(actualUseConferences, async () => {
+        render(
+          <QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter>
+              <ConferencesPage />
+            </MemoryRouter>
+          </QueryClientProvider>,
+        );
+        const previous = await screen.findByRole("link", {
+          name: "International Conference on Machine Learning",
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Sort by Event" }));
+        await waitFor(() =>
+          expect(fixtures.fetchConferences).toHaveBeenLastCalledWith(
+            expect.stringContaining("sortBy=eventType&sortDirection=asc"),
+          ),
+        );
+        expect(previous).toBeVisible();
+        expect(
+          screen.queryByText("Loading conferences…"),
+        ).not.toBeInTheDocument();
+
+        finishSort({ data: fixtures.conferences.slice(1), meta });
+        expect(
+          await screen.findByRole("link", {
+            name: "Neural Information Processing Systems",
+          }),
+        ).toBeVisible();
+        expect(previous).not.toBeInTheDocument();
+      });
   });
 
   it.each([50, 100, "all"] as const)(

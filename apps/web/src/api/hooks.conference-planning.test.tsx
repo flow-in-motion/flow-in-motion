@@ -7,12 +7,18 @@ vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
   authenticatedJson: mocks.json,
 }));
-import { useConferences, useConferenceCalendar } from "./hooks";
+import {
+  useConferences,
+  useConferenceCalendar,
+  type ConferenceListOptions,
+} from "./hooks";
 describe("Conference planning queries", () => {
-  beforeEach(() => mocks.json.mockReset());
-  function setup() {
+  beforeEach(() => {
+    mocks.json.mockReset();
+  });
+  function setup(retry: number | false = false) {
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry, retryDelay: 0 } },
     });
     return {
       client,
@@ -105,5 +111,65 @@ describe("Conference planning queries", () => {
     expect(client.getQueryData(legacyKey)).toEqual({
       data: [{ id: "legacy" }],
     });
+  });
+
+  const sorted = { sortBy: "submissionDue" } as const;
+  const dashboard = { dashboardDate: "2026-12-14" };
+  const globalSearch = { search: "Paper" };
+
+  it.each([
+    ["across workspaces", sorted, "other-workspace", sorted],
+    ["from dashboard to page", dashboard, "w", sorted],
+    ["from global search to page", globalSearch, "w", sorted],
+    ["from page to dashboard", sorted, "w", dashboard],
+    ["from page to global search", sorted, "w", globalSearch],
+  ] as const)(
+    "does not carry rows %s",
+    async (_label, before, tenantId, after) => {
+      const { wrapper } = setup();
+      mocks.json
+        .mockResolvedValueOnce({ data: [{ id: "old" }] })
+        .mockReturnValueOnce(new Promise(() => {}));
+      const { result, rerender } = renderHook(
+        ({
+          tenantId,
+          options,
+        }: {
+          tenantId: string;
+          options: ConferenceListOptions;
+        }) => useConferences(tenantId, 1, true, options),
+        { wrapper, initialProps: { tenantId: "w", options: before } },
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      rerender({ tenantId, options: after });
+      await waitFor(() => expect(mocks.json).toHaveBeenCalledTimes(2));
+      expect(result.current.isPending).toBe(true);
+      expect(result.current.data).toBeUndefined();
+    },
+  );
+
+  it("reports sorted page errors without retrying", async () => {
+    const { wrapper } = setup(1);
+    mocks.json.mockRejectedValue(new Error("Page size limit"));
+    const { result } = renderHook(
+      () => useConferences("w", 1, true, { ...sorted, pageSize: "all" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(mocks.json).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the configured retries for legacy requests", async () => {
+    const { wrapper } = setup(1);
+    mocks.json
+      .mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce({ data: [] });
+    const { result } = renderHook(
+      () => useConferences("w", 1, true, dashboard),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mocks.json).toHaveBeenCalledTimes(2);
   });
 });
