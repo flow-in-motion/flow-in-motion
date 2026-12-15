@@ -1,8 +1,7 @@
-import {
-  PaperFormSection,
-  PaperMoreDetails,
-} from "@/components/modules/paper-form-section";
+import { PaperFormStep } from "@/components/modules/paper-form-step";
+import { PaperMoreDetails } from "@/components/modules/paper-form-section";
 import { PAPER_FORM_DESCRIPTIONS } from "@/components/modules/paper-form-descriptions";
+import { PaperStepProgress } from "@/components/modules/paper-step-progress";
 import { PaperReferenceFields, PaperPlanningFields, PaperFileFields, JournalPublisherFields } from "@/components/modules/paper-reference-fields";
 import { savedJournalPublishers, type PaperReferenceForm } from "@/lib/paper-references";
 import {
@@ -12,6 +11,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
@@ -80,6 +80,55 @@ const INDEPENDENT_PAPER_OPTION: LinkExistingOption = {
   label: "Independent paper",
   sublabel: "No project",
 };
+
+interface CreatePaperStep {
+  title: string;
+  description?: string;
+  optional?: boolean;
+}
+
+/** The steps of the new paper modal, in order. */
+const CREATE_PAPER_STEPS: readonly CreatePaperStep[] = [
+  { title: "Paper details" },
+  {
+    title: "Status and planning",
+    description: PAPER_FORM_DESCRIPTIONS.statusAndPlanning,
+  },
+  {
+    title: "Publication targets",
+    description: PAPER_FORM_DESCRIPTIONS.publicationTargets,
+    optional: true,
+  },
+  {
+    title: "Collaborators",
+    description: PAPER_FORM_DESCRIPTIONS.collaborators,
+    optional: true,
+  },
+  {
+    title: "Links and files",
+    description: PAPER_FORM_DESCRIPTIONS.linksAndFiles,
+    optional: true,
+  },
+  {
+    title: "Connect to existing work",
+    description: PAPER_FORM_DESCRIPTIONS.connectToExistingWork,
+    optional: true,
+  },
+];
+const CREATE_PAPER_STEP_TITLES = CREATE_PAPER_STEPS.map((step) => step.title);
+const LAST_CREATE_PAPER_STEP = CREATE_PAPER_STEPS.length - 1;
+
+type ValidatedField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+/** The first field in a step that fails its native constraints (required, URL pattern, min/max). */
+function firstInvalidField(panel: HTMLElement | null | undefined) {
+  if (!panel) return null;
+  return (
+    Array.from(
+      panel.querySelectorAll<ValidatedField>("input, textarea, select"),
+    ).find((field) => !field.checkValidity()) ?? null
+  );
+}
 
 export interface ModuleFormInput extends PaperReferenceForm {
   shortTitle: string;
@@ -193,6 +242,23 @@ export function ModuleDialog({
   // The saved paper, kept if logging its submission fails, so Save then only
   // retries the submission instead of saving the paper again.
   const savedForSubmissionRef = useRef<ApiModule | null>(null);
+  // Which step of the new paper modal is shown (create mode only).
+  const [step, setStep] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  // Start each new paper on the first step. This runs during render rather
+  // than in an effect, so the first step is already showing when its fields
+  // mount and Short title's autoFocus works.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setStep(0);
+  }
+  const stepPanelRefs = useRef<(HTMLElement | null)[]>([]);
+  const stepHeadingRefs = useRef<(HTMLHeadingElement | null)[]>([]);
+  // Set when Next or Back changes the step, so focus moves to the new step's
+  // heading instead of being left on a button that may no longer be shown.
+  const focusStepHeadingRef = useRef(false);
+  // An invalid field on another step, to point out once that step is shown.
+  const invalidFieldToRevealRef = useRef<ValidatedField | null>(null);
   const createPaperSubmission = useCreatePaperSubmission(tenantId);
   const isEditing = Boolean(module);
   const isCreateStageLoading = !isEditing && stagesQuery.isPending;
@@ -323,6 +389,75 @@ export function ModuleDialog({
       pipelineStage: visibleStages[0]!.value,
     }));
   }, [open, module, form.pipelineStage, visibleStages]);
+
+  useEffect(() => {
+    const invalidField = invalidFieldToRevealRef.current;
+    if (invalidField) {
+      invalidFieldToRevealRef.current = null;
+      focusStepHeadingRef.current = false;
+      invalidField.reportValidity();
+      return;
+    }
+    if (focusStepHeadingRef.current) {
+      focusStepHeadingRef.current = false;
+      stepHeadingRefs.current[step]?.focus();
+    }
+  }, [step]);
+
+  function goToStep(nextStep: number) {
+    focusStepHeadingRef.current = true;
+    setStep(nextStep);
+  }
+
+  function goToNextStep() {
+    const invalidField = firstInvalidField(stepPanelRefs.current[step]);
+    if (invalidField) {
+      invalidField.reportValidity();
+      return;
+    }
+    goToStep(Math.min(step + 1, LAST_CREATE_PAPER_STEP));
+  }
+
+  function goToPreviousStep() {
+    goToStep(Math.max(step - 1, 0));
+  }
+
+  // The form doesn't use the browser's own validation in create mode, because
+  // it can't point to a field on a hidden step. Check every step here
+  // instead, and show the first one with a problem.
+  function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSaving) return;
+    for (let index = 0; index < CREATE_PAPER_STEPS.length; index += 1) {
+      const invalidField = firstInvalidField(stepPanelRefs.current[index]);
+      if (!invalidField) continue;
+      if (index === step) {
+        invalidField.reportValidity();
+      } else {
+        invalidFieldToRevealRef.current = invalidField;
+        setStep(index);
+      }
+      return;
+    }
+    void handleSubmit(event);
+  }
+
+  // Enter in a text field moves to the next step rather than creating the
+  // paper before the remaining steps have been seen. Fields that use Enter
+  // themselves (tags, pickers) prevent the default, so they're left alone.
+  function handleCreateKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (
+      event.key !== "Enter" ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !(event.target instanceof HTMLInputElement) ||
+      step === LAST_CREATE_PAPER_STEP
+    ) {
+      return;
+    }
+    event.preventDefault();
+    goToNextStep();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -625,9 +760,8 @@ export function ModuleDialog({
     />
   );
 
-  const paperDetails = (
+  const titleFields = (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
       <FormField label="Short title" htmlFor="module-short-title" required>
         <Input
           id="module-short-title"
@@ -656,11 +790,11 @@ export function ModuleDialog({
           placeholder="Add once the paper has a formal title"
         />
       </FormField>
-      </div>
-      <PaperMoreDetails
-        description={PAPER_FORM_DESCRIPTIONS.moreDetails}
-        initiallyOpen={Boolean(module?.description || module?.abstract)}
-      >
+    </>
+  );
+
+  const descriptionFields = (
+    <>
       <FormField label="Description" htmlFor="module-description">
         <Textarea
           id="module-description"
@@ -689,7 +823,26 @@ export function ModuleDialog({
           rows={isEditing ? 5 : 3}
         />
       </FormField>
+    </>
+  );
+
+  // Editing keeps the form compact: titles side by side, description and
+  // abstract folded. Adding a paper shows one step at a time, so its first
+  // step has room to show them all.
+  const paperDetails = isEditing ? (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">{titleFields}</div>
+      <PaperMoreDetails
+        description={PAPER_FORM_DESCRIPTIONS.moreDetails}
+        initiallyOpen={Boolean(module?.description || module?.abstract)}
+      >
+        {descriptionFields}
       </PaperMoreDetails>
+    </>
+  ) : (
+    <>
+      {titleFields}
+      {descriptionFields}
     </>
   );
 
@@ -723,6 +876,66 @@ export function ModuleDialog({
     </DialogFooter>
   );
 
+  function stepProps(index: number) {
+    const { title, description, optional } = CREATE_PAPER_STEPS[index]!;
+    return {
+      number: index + 1,
+      title,
+      description,
+      optional,
+      active: step === index,
+      panelRef: (element: HTMLElement | null) => {
+        stepPanelRefs.current[index] = element;
+      },
+      headingRef: (element: HTMLHeadingElement | null) => {
+        stepHeadingRefs.current[index] = element;
+      },
+    };
+  }
+
+  const isLastStep = step === LAST_CREATE_PAPER_STEP;
+  const createFormActions = (
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t pt-4">
+      <div className="flex justify-start">
+        {step === 0 ? (
+          <DialogClose asChild>
+            <Button type="button" variant="outline" disabled={isSaving}>
+              Cancel
+            </Button>
+          </DialogClose>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={goToPreviousStep}
+            disabled={isSaving}
+          >
+            Back
+          </Button>
+        )}
+      </div>
+      <PaperStepProgress steps={CREATE_PAPER_STEP_TITLES} current={step} />
+      <div className="flex flex-wrap justify-end gap-2">
+        {/* Only the short title is required, so a paper can be created from
+            step 2 onwards; the later steps are optional. */}
+        {step > 0 ? (
+          <Button
+            type="submit"
+            variant={isLastStep ? "default" : "outline"}
+            disabled={isSaving || isCreateStageLoading}
+          >
+            {isSaving ? "Saving…" : "Create Paper"}
+          </Button>
+        ) : null}
+        {!isLastStep ? (
+          <Button type="button" onClick={goToNextStep} disabled={isSaving}>
+            Next
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -737,7 +950,11 @@ export function ModuleDialog({
           </DialogHeader>
 
           <form
-            onSubmit={(event) => void handleSubmit(event)}
+            onSubmit={(event) =>
+              isEditing ? void handleSubmit(event) : handleCreateSubmit(event)
+            }
+            onKeyDown={isEditing ? undefined : handleCreateKeyDown}
+            noValidate={!isEditing}
             className={isEditing ? "grid gap-5" : "grid grid-cols-1 gap-6"}
           >
             {isEditing ? formActions : null}
@@ -763,16 +980,10 @@ export function ModuleDialog({
                 {workflowFields}
               </>
             ) : (
-              <>
-                <PaperFormSection number={1} title="Paper details">
-                  {paperDetails}
-                </PaperFormSection>
-                <PaperFormSection
-                  number={2}
-                  title="Status and planning"
-                  description={PAPER_FORM_DESCRIPTIONS.statusAndPlanning}
-                  collapsible
-                >
+              // A minimum height keeps the footer still as the steps change.
+              <div className="sm:min-h-[28rem]">
+                <PaperFormStep {...stepProps(0)}>{paperDetails}</PaperFormStep>
+                <PaperFormStep {...stepProps(1)}>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {pipelineStageField}
                     {statusField}
@@ -788,13 +999,8 @@ export function ModuleDialog({
                       useDatePicker
                     />
                   </div>
-                </PaperFormSection>
-                <PaperFormSection
-                  number={3}
-                  title="Publication targets"
-                  description={PAPER_FORM_DESCRIPTIONS.publicationTargets}
-                  optional
-                >
+                </PaperFormStep>
+                <PaperFormStep {...stepProps(2)}>
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div className="grid content-start gap-4">
                       <h4 className="text-sm font-semibold">Journals</h4>
@@ -809,13 +1015,8 @@ export function ModuleDialog({
                     </div>
                   </div>
                   {publicationHint}
-                </PaperFormSection>
-                <PaperFormSection
-                  number={4}
-                  title="Collaborators"
-                  description={PAPER_FORM_DESCRIPTIONS.collaborators}
-                  optional
-                >
+                </PaperFormStep>
+                <PaperFormStep {...stepProps(3)}>
                   <OptionalCollaboratorEntries
                     value={draftCollaborators}
                     onChange={setDraftCollaborators}
@@ -824,29 +1025,17 @@ export function ModuleDialog({
                     entityLabel="paper"
                     embedded
                   />
-                </PaperFormSection>
-                <PaperFormSection
-                  number={5}
-                  title="Links and files"
-                  description={PAPER_FORM_DESCRIPTIONS.linksAndFiles}
-                  optional
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <PaperFileFields
-                      id="module"
-                      value={form}
-                      onChange={(patch) =>
-                        setForm((current) => ({ ...current, ...patch }))
-                      }
-                    />
-                  </div>
-                </PaperFormSection>
-                <PaperFormSection
-                  number={6}
-                  title="Connect to existing work"
-                  description={PAPER_FORM_DESCRIPTIONS.connectToExistingWork}
-                  optional
-                >
+                </PaperFormStep>
+                <PaperFormStep {...stepProps(4)}>
+                  <PaperFileFields
+                    id="module"
+                    value={form}
+                    onChange={(patch) =>
+                      setForm((current) => ({ ...current, ...patch }))
+                    }
+                  />
+                </PaperFormStep>
+                <PaperFormStep {...stepProps(5)}>
                   <FormField label="Project" htmlFor="module-project">
                     <LinkExistingField
                       id="module-project"
@@ -904,8 +1093,8 @@ export function ModuleDialog({
                       }
                     />
                   </FormField>
-                </PaperFormSection>
-              </>
+                </PaperFormStep>
+              </div>
             )}
 
             {saveError ? (
@@ -917,7 +1106,7 @@ export function ModuleDialog({
               </p>
             ) : null}
 
-            {!isEditing ? formActions : null}
+            {!isEditing ? createFormActions : null}
           </form>
           <SubmissionDialog
             journalPublishers={form.journalPublishers}
