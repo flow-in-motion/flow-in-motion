@@ -1,10 +1,13 @@
 import { ProjectPapersPanel } from "@/components/projects/project-papers-panel";
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import { paperReferenceInput } from "@/lib/paper-references";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
 import { PAPER_STATUSES } from "@/lib/paper-status";
 import {
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -254,6 +257,16 @@ export default function ProjectDetailPage() {
     () => searchParams.get("edit") === "true",
   );
   const [form, setForm] = useState<EditableProject | null>(null);
+  const initialForm = useRef<{ id: string; values: EditableProject } | null>(null);
+  const startEditing = useCallback((project: ApiProject) => {
+    const values = editableValues(project);
+    initialForm.current = { id: projectId, values };
+    setForm(values);
+  }, [projectId]);
+  const confirmDiscardChanges = useUnsavedChangesWarning(
+    form !== null &&
+      JSON.stringify(form) !== JSON.stringify(initialForm.current?.values),
+  );
 
   const [isHeaderSaving, setIsHeaderSaving] = useState(false);
   const [headerError, setHeaderError] = useState<string | null>(null);
@@ -262,9 +275,17 @@ export default function ProjectDetailPage() {
   const [headerDraft, setHeaderDraft] = useState("");
   useEffect(() => {
     if (project && isEditing && form === null) {
-      setForm(editableValues(project));
+      startEditing(project);
     }
-  }, [project, isEditing, form]);
+  }, [project, isEditing, form, startEditing]);
+
+  useEffect(() => {
+    if (initialForm.current && initialForm.current.id !== projectId) {
+      initialForm.current = null;
+      setForm(null);
+      setIsEditing(searchParams.get("edit") === "true");
+    }
+  }, [projectId, searchParams]);
 
   if (workspace.isPending || projectQuery.isPending) {
     return <LoadingState title="Loading project" layout="detail" />;
@@ -297,11 +318,12 @@ export default function ProjectDetailPage() {
   const projectPath = `/projects/${project.id}`;
 
   function beginEditing() {
-    setForm(editableValues(project!));
+    startEditing(project!);
     setIsEditing(true);
   }
 
   function cancelEditing() {
+    if (!confirmDiscardChanges()) return;
     setForm(null);
     setIsEditing(false);
     if (searchParams.get("edit") === "true") {
@@ -537,7 +559,7 @@ async function saveHeaderText(event: FormEvent<HTMLFormElement>) {
 
   return (
     <div className="page-stack">
-      <BackButton fallback="/projects" label="Back" />
+      <BackButton fallback="/projects" label="Back" confirmNavigation={confirmDiscardChanges} />
 
       {headerError && !headerField ? (
         <div

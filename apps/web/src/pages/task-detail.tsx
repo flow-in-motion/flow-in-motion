@@ -1,5 +1,7 @@
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import { InlineFieldSelect } from "@/components/shared/inline-field-select";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -413,6 +415,16 @@ export default function TaskDetailPage() {
 
   const taskQuery = useMyTask(taskId);
   const [form, setForm] = useState<TaskEditForm | null>(null);
+  const initialForm = useRef<{ id: string; values: TaskEditForm } | null>(null);
+  const startEditing = useCallback((task: ApiTaskDetail) => {
+    const values = formValues(task);
+    initialForm.current = { id: taskId, values };
+    setForm(values);
+  }, [taskId]);
+  const confirmDiscardChanges = useUnsavedChangesWarning(
+    form !== null &&
+      JSON.stringify(form) !== JSON.stringify(initialForm.current?.values),
+  );
   const projectsQuery = useProjects(tenantId, 1, Boolean(form));
   const projects = projectsQuery.data?.data ?? [];
   const modulesQuery = useModules(tenantId, undefined, 1, Boolean(form));
@@ -440,10 +452,18 @@ export default function TaskDetailPage() {
 
   useEffect(() => {
     if (!openedRequestedEdit && searchParams.get("edit") === "true" && task) {
-      setForm(formValues(task));
+      startEditing(task);
       setOpenedRequestedEdit(true);
     }
-  }, [openedRequestedEdit, searchParams, task]);
+  }, [openedRequestedEdit, searchParams, task, startEditing]);
+
+  useEffect(() => {
+    if (initialForm.current && initialForm.current.id !== taskId) {
+      initialForm.current = null;
+      setForm(null);
+      setOpenedRequestedEdit(false);
+    }
+  }, [taskId]);
 
   if (workspace.isPending || taskQuery.isPending) {
     return <LoadingState title="Loading task" layout="detail" />;
@@ -644,6 +664,7 @@ export default function TaskDetailPage() {
   }
 
   function cancelEditing() {
+    if (!confirmDiscardChanges()) return;
     setForm(null);
     if (searchParams.get("edit") === "true") {
       if (location.key === "default") {
@@ -690,7 +711,7 @@ export default function TaskDetailPage() {
 
   return (
     <div className="page-stack">
-      <BackButton fallback="/tasks" label="Back" />
+      <BackButton fallback="/tasks" label="Back" confirmNavigation={confirmDiscardChanges} />
       <Dialog
         open={headerField !== null}
         onOpenChange={(open) => {
@@ -838,6 +859,9 @@ export default function TaskDetailPage() {
                 if (status === "Complete" && task.status !== "Complete") {
                   trackEvent({ name: "task_completed" });
                 }
+                if (initialForm.current?.id === taskId) {
+                  initialForm.current.values = { ...initialForm.current.values, status };
+                }
                 setForm((current) => current ? { ...current, status } : current);
               }}
               onError={setActionError}
@@ -874,7 +898,7 @@ export default function TaskDetailPage() {
             {!form ? (
               <Button
                 type="button"
-                onClick={() => setForm(formValues(task))}
+                onClick={() => startEditing(task)}
                 disabled={isSaving}
               >
                 <Pencil />

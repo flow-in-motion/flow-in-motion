@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { useRef, useState, type FormEvent } from "react";
 import {
   usePaperVenueSuggestions,
   type ApiModule,
@@ -18,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -63,12 +65,21 @@ export default function PaperSectionEditor({
     otherFilesUrl: paper.otherFilesUrl ?? "",
     journalPublishers: paper.journalPublishers ?? [],
   }));
+  const initialValues = useRef(values);
   const venues = usePaperVenueSuggestions(
     tenantId,
     section === "publishing" && paper.tenantId === tenantId,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(values) !== JSON.stringify(initialValues.current),
+    saving,
+    (open) => {
+      if (!open) onClose();
+    },
+  );
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -116,12 +127,7 @@ export default function PaperSectionEditor({
     }
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{TITLES[section]}</DialogTitle>
@@ -258,14 +264,15 @@ export default function PaperSectionEditor({
             </p>
           ) : null}
           <DialogFooter className="border-t pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+              >
+                Cancel
+              </Button>
+            </DialogClose>
             <Button
               type="submit"
               disabled={

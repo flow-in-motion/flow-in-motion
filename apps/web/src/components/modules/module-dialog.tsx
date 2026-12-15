@@ -1,3 +1,4 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import {
   PaperFormSection,
   PaperMoreDetails,
@@ -174,6 +175,7 @@ export function ModuleDialog({
 }: ModuleDialogProps) {
   const stagesQuery = useModulePipelineStagePool(tenantId, open);
   const [form, setForm] = useState<ModuleFormInput>(INITIAL_FORM);
+  const initialForm = useRef(INITIAL_FORM);
   const [selectedProject, setSelectedProject] =
     useState<LinkExistingOption | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -256,8 +258,9 @@ export function ModuleDialog({
     setLinkedTasks([]);
     setLinkedNotes([]);
     setDraftCollaborators([]);
+    let values: ModuleFormInput;
     if (module) {
-      setForm({
+      values = {
         shortTitle: module.shortTitle ?? "",
         title: module.title ?? "",
         description: module.description ?? "",
@@ -286,7 +289,7 @@ export function ModuleDialog({
               ? "me"
               : "collaborator"
             : null),
-      });
+      };
       setSelectedProject(
         module.projectId
           ? projects.find((project) => project.id === module.projectId)
@@ -300,7 +303,7 @@ export function ModuleDialog({
           : INDEPENDENT_PAPER_OPTION,
       );
     } else if (initialProjectId) {
-      setForm({ ...INITIAL_FORM, projectId: initialProjectId });
+      values = { ...INITIAL_FORM, projectId: initialProjectId };
       const initialProject = projects.find(
         (project) => project.id === initialProjectId,
       );
@@ -310,19 +313,33 @@ export function ModuleDialog({
           : { id: initialProjectId, label: "Unknown project" },
       );
     } else {
-      setForm({ ...INITIAL_FORM, projectId: null });
+      values = { ...INITIAL_FORM, projectId: null };
       setSelectedProject(INDEPENDENT_PAPER_OPTION);
     }
+    initialForm.current = values;
+    setForm(values);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, module, initialProjectId]);
 
   useEffect(() => {
     if (!open || module || form.pipelineStage || !visibleStages.length) return;
-    setForm((current) => ({
-      ...current,
-      pipelineStage: visibleStages[0]!.value,
-    }));
+    const pipelineStage = visibleStages[0]!.value;
+    initialForm.current = { ...initialForm.current, pipelineStage };
+    setForm((current) => ({ ...current, pipelineStage }));
   }, [open, module, form.pipelineStage, visibleStages]);
+
+  const projectId =
+    selectedProject && selectedProject.id !== INDEPENDENT_PAPER_OPTION.id
+      ? selectedProject.id
+      : null;
+  const isDirty =
+    JSON.stringify({ ...form, projectId }) !==
+      JSON.stringify({ ...initialForm.current, projectId: initialForm.current.projectId || null }) ||
+    linkedTasks.length > 0 ||
+    linkedNotes.length > 0 ||
+    draftCollaborators.length > 0 ||
+    pendingSubmission !== null;
+  const handleOpenChange = useUnsavedDialogClose(isDirty, isSaving, onOpenChange);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -358,10 +375,7 @@ export function ModuleDialog({
         targetConference: form.targetConference.trim(),
         backupConference: form.backupConference.trim(),
         // No project selected, or "Independent paper": no project.
-        projectId:
-          selectedProject && selectedProject.id !== INDEPENDENT_PAPER_OPTION.id
-            ? selectedProject.id
-            : null,
+        projectId,
       });
       if (!isEditing && savedModule && !alreadySaved) {
         await Promise.all([
@@ -725,7 +739,7 @@ export function ModuleDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className={isEditing ? "max-w-4xl" : "max-w-6xl"}>
           <DialogHeader>
             <DialogTitle>

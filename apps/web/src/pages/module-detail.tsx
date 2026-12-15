@@ -1,3 +1,4 @@
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import {
   PaperFormSection,
   PaperMoreDetails,
@@ -649,59 +650,10 @@ export default function ModuleDetailPage() {
   const hasUnsavedChanges =
     form !== null &&
     JSON.stringify(form) !== JSON.stringify(initialForm.current?.values);
-  const confirmDiscardChanges = useCallback(
-    () => !hasUnsavedChanges || window.confirm(DISCARD_PAPER_CHANGES),
-    [hasUnsavedChanges],
-  );
-
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-
-    function onBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-
-    function onLinkClick(event: MouseEvent) {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey ||
-        !(event.target instanceof Element)
-      ) {
-        return;
-      }
-
-      const link = event.target.closest<HTMLAnchorElement>("a[href]");
-      if (
-        !link ||
-        link.hasAttribute("download") ||
-        (link.target && link.target.toLowerCase() !== "_self") ||
-        link.origin !== window.location.origin ||
-        (link.pathname === location.pathname && link.search === location.search)
-      ) {
-        return;
-      }
-
-      if (!confirmDiscardChanges()) event.preventDefault();
-    }
-
-    window.addEventListener("beforeunload", onBeforeUnload);
-    // Capture links in the surrounding app as well as links on the paper page.
-    document.addEventListener("click", onLinkClick, true);
-    return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      document.removeEventListener("click", onLinkClick, true);
-    };
-  }, [
+  const confirmDiscardChanges = useUnsavedChangesWarning(
     hasUnsavedChanges,
-    confirmDiscardChanges,
-    location.pathname,
-    location.search,
-  ]);
+    DISCARD_PAPER_CHANGES,
+  );
 
   // Submission details given when the edit form's stage is set to
   // "Submitted, Under Review"; logged once the paper is saved.
