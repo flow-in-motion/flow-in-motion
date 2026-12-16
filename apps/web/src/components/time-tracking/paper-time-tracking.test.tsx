@@ -1,3 +1,4 @@
+import { checkTimeEntryDraft } from "@/test/time-entry-draft-check";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -297,6 +298,17 @@ describe("PaperTimeCard", () => {
         screen.queryByRole("form", { name: "Add time" }),
       ).toBeNull(),
     );
+  });
+
+  it("keeps manual paper time when Cancel or entry switching is declined", async () => {
+    server.paperTime = {
+      moduleId: "paper-1",
+      entries: [finished, { ...finished, id: "entry-2", note: "Second entry" }],
+      mySeconds: 7200,
+      totalSeconds: 7200,
+    };
+    renderWithClient(<PaperTimeCard paper={{ id: "paper-1" }} />);
+    await checkTimeEntryDraft();
   });
 
   it("corrects and deletes paper entries through the shared entry endpoints", async () => {

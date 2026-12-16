@@ -1,4 +1,5 @@
-import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { confirmDiscard, useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { CLEAN_TIME_ENTRY_DRAFT } from "@/components/time-tracking/use-time-entry-editor";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
 import { useRef, useState, type FormEvent } from "react";
@@ -81,9 +82,10 @@ export function HdrPersonDialog({
     paperIds: selectedPapers.map(({ id }) => id).sort(),
   };
   const initialDraft = useRef(draft);
+  const [timeDraft, setTimeDraft] = useState(CLEAN_TIME_ENTRY_DRAFT);
   const handleOpenChange = useUnsavedDialogClose(
-    JSON.stringify(draft) !== JSON.stringify(initialDraft.current),
-    saving,
+    timeDraft.dirty || JSON.stringify(draft) !== JSON.stringify(initialDraft.current),
+    saving || timeDraft.saving,
     (open) => {
       if (!open) onClose();
     },
@@ -91,7 +93,11 @@ export function HdrPersonDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim() || saving) return;
+    if (!name.trim() || saving || timeDraft.saving) return;
+    if (!confirmDiscard(
+      timeDraft.dirty,
+      "You have an unsaved time entry. Discard it and save this HDR record?",
+    )) return;
     setSaving(true);
     setError(null);
     try {
@@ -128,7 +134,7 @@ export function HdrPersonDialog({
           Cancel
         </Button>
       </DialogClose>
-      <Button type="submit" disabled={saving || !name.trim()}>
+      <Button type="submit" disabled={saving || timeDraft.saving || !name.trim()}>
         {saving ? "Saving…" : person ? "Save changes" : "Add record"}
       </Button>
     </DialogFooter>
@@ -374,7 +380,12 @@ export function HdrPersonDialog({
           <HdrDiscussionNotesPanel tenantId={tenantId} personId={person.id} />
         ) : null}
         {person ? (
-          <WorkTimeCard key={person.id} kind="hdr" targetId={person.id} />
+          <WorkTimeCard
+            key={person.id}
+            kind="hdr"
+            targetId={person.id}
+            onDraftStateChange={setTimeDraft}
+          />
         ) : null}
       </DialogContent>
     </Dialog>

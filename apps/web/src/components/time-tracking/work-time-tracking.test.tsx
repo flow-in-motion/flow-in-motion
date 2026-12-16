@@ -1,3 +1,7 @@
+import { ReviewRecordDialog } from "@/components/reviews/review-record-dialog";
+import { renderDraftDialog } from "@/test/dialog-draft-check";
+import { checkTimeEntryDraft } from "@/test/time-entry-draft-check";
+import { WorkTimeDialog } from "./work-time-dialog";
 import { HdrPersonDialog } from "@/components/hdr/hdr-person-dialog";
 import { PaperTimerButton } from "./paper-timer-button";
 import { TaskTimerButton } from "./task-timer-button";
@@ -29,6 +33,15 @@ const server = vi.hoisted(() => ({
 vi.mock("@/auth/auth-provider", () => ({
   useAuth: () => ({ user: { id: "owner" } }),
 }));
+vi.mock("@/api/reviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/reviews")>()),
+  useReview: () => ({
+    data: { id: "target", kind: "journal", status: "To do", manuscriptTitle: "Review", notes: [] },
+  }),
+  useSaveReview: () => ({ isPending: false }),
+  useReviewNoteMutation: () => ({ isPending: false }),
+}));
+
 function timer(kind: WorkTimeKind, targetId = "target"): WorkTimer {
   return {
     id: `${kind}-${targetId}`,
@@ -371,6 +384,88 @@ describe("Project, Note and HDR timers", () => {
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/Name/)).toHaveValue("Student");
   });
+
+  it("keeps manual work time when Cancel or entry switching is declined", async () => {
+    const finished = {
+      ...timer("note"),
+      isOpen: false,
+      isRunning: false,
+      endedAt: "2026-11-01T12:03:00Z",
+      runningSeconds: 0,
+    };
+    server.entries = [finished, { ...finished, id: "entry-2", note: "Second entry" }];
+    show("note", true);
+    await checkTimeEntryDraft();
+  });
+
+  it.each(["timer", "HDR", "review"] as const)(
+    "protects a manual entry when the %s dialog closes",
+    async (kind) => {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+      const open = renderDraftDialog((isOpen, onOpenChange) => {
+        if (!isOpen) return null;
+        const onClose = () => onOpenChange(false);
+        return (
+          <QueryClientProvider client={client}>
+            {kind === "timer" ? (
+              <WorkTimeDialog kind="note" targetId="target" title="Time" onClose={onClose} />
+            ) : kind === "HDR" ? (
+              <HdrPersonDialog
+                tenantId="tenant"
+                person={{
+                  id: "target", name: "Student", type: "PhD", category: "Current",
+                  email: null, researchTopic: null, projects: [], papers: [],
+                }}
+                onSave={vi.fn()}
+                onClose={onClose}
+              />
+            ) : (
+              <ReviewRecordDialog tenantId="tenant" kind="journal" id="target" onClose={onClose} />
+            )}
+          </QueryClientProvider>
+        );
+      });
+      const close = () => fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      try {
+        open();
+        close();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(confirm).not.toHaveBeenCalled();
+
+        open();
+        const panel = await screen.findByRole("region", { name: "Time" });
+        fireEvent.click(within(panel).getByRole("button", { name: "Add time" }));
+        const form = within(panel).getByRole("form", { name: "Add time" });
+        const minutes = within(form).getByLabelText("Minutes");
+        fireEvent.change(minutes, { target: { value: "20" } });
+
+        close();
+        fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+        // Radix registers the outside pointer listener on the next tick.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        fireEvent.pointerDown(document.body);
+        expect(confirm).toHaveBeenCalledTimes(3);
+        expect(minutes).toBeVisible();
+        expect(minutes).toHaveValue(20);
+
+        server.fail = true;
+        fireEvent.click(within(form).getByRole("button", { name: "Add time" }));
+        expect(await within(form).findByRole("alert")).toHaveTextContent("Access has changed");
+        expect(minutes).toHaveValue(20);
+        expect(confirm).toHaveBeenCalledTimes(3);
+
+        server.fail = false;
+        fireEvent.click(within(form).getByRole("button", { name: "Add time" }));
+        await waitFor(() => expect(within(panel).queryByRole("form")).not.toBeInTheDocument());
+        close();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(confirm).toHaveBeenCalledTimes(3);
+      } finally {
+        confirm.mockRestore();
+      }
+    },
+  );
 
   it("adds a running stretch exactly once, and never ticks paused entries", () => {
     const entry = timer("project");

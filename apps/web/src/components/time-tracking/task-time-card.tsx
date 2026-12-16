@@ -16,6 +16,7 @@ import { estimateSeconds, formatDuration } from "@/lib/time-format";
 
 import { TimeEntryForm } from "./time-entry-form";
 import { TimeProgress } from "./time-progress";
+import { useTimeEntryEditor } from "./use-time-entry-editor";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -36,8 +37,6 @@ function whenLabel(entry: ApiTimeEntry) {
   return `${day} · ${clockFormat.format(start)}–${clockFormat.format(new Date(entry.endedAt))}`;
 }
 
-type FormState = { mode: "add" } | { mode: "edit"; entry: ApiTimeEntry } | null;
-
 /**
  * Estimated vs logged time on a task, and the caller's own time entries,
  * which can be added by hand, corrected or deleted. (The task page header
@@ -53,7 +52,9 @@ export function TaskTimeCard({
   const addEntry = useAddTimeEntry(task.id);
   const updateEntry = useUpdateTimeEntry();
   const deleteEntry = useDeleteTimeEntry();
-  const [form, setForm] = useState<FormState>(null);
+  const { form, changeForm, closeForm, setDirty } = useTimeEntryEditor(
+    addEntry.isPending || updateEntry.isPending,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const running = live.extraSecondsFor(task.id);
@@ -90,7 +91,7 @@ export function TaskTimeCard({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setForm({ mode: "add" })}
+              onClick={() => changeForm({ mode: "add" })}
               disabled={form?.mode === "add"}
             >
               <Plus /> Add time
@@ -121,10 +122,11 @@ export function TaskTimeCard({
             <TimeEntryForm
               idPrefix="add-time"
               isSaving={addEntry.isPending}
-              onCancel={() => setForm(null)}
+              onCancel={closeForm}
+              onDirtyChange={setDirty}
               onSubmit={async (input) => {
                 await addEntry.mutateAsync(input);
-                setForm(null);
+                closeForm();
               }}
             />
           ) : null}
@@ -155,13 +157,14 @@ export function TaskTimeCard({
                         entry={entry}
                         idPrefix={`edit-time-${entry.id}`}
                         isSaving={updateEntry.isPending}
-                        onCancel={() => setForm(null)}
+                        onCancel={closeForm}
+                        onDirtyChange={setDirty}
                         onSubmit={async (input) => {
                           await updateEntry.mutateAsync({
                             entryId: entry.id,
                             input,
                           });
-                          setForm(null);
+                          closeForm();
                         }}
                       />
                     </li>
@@ -204,7 +207,7 @@ export function TaskTimeCard({
                         <span className="flex shrink-0 items-center">
                           <button
                             type="button"
-                            onClick={() => setForm({ mode: "edit", entry })}
+                            onClick={() => changeForm({ mode: "edit", entry })}
                             aria-label={`Edit time logged ${whenLabel(entry)}`}
                             title="Edit"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

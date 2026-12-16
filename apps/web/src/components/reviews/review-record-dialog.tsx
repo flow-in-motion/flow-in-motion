@@ -1,4 +1,4 @@
-import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { confirmDiscard, useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { useReview, type ReviewKind } from "@/api/reviews";
@@ -17,6 +17,7 @@ import { ReviewForm } from "./review-form";
 import { ReviewStatusSelect } from "./review-status-select";
 import { ReviewNotesPanel } from "./review-notes-panel";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
+import { CLEAN_TIME_ENTRY_DRAFT } from "@/components/time-tracking/use-time-entry-editor";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 
 const CLEAN_EDIT = { dirty: false, saving: false };
@@ -37,11 +38,12 @@ export function ReviewRecordDialog({
   const [recordId, setRecordId] = useState(id);
   const [editing, setEditing] = useState(!id || edit);
   const [editState, setEditState] = useState(CLEAN_EDIT);
+  const [timeDraft, setTimeDraft] = useState(CLEAN_TIME_ENTRY_DRAFT);
   const query = useReview(tenantId, kind, recordId);
   const record = query.data;
   const handleOpenChange = useUnsavedDialogClose(
-    editing && editState.dirty,
-    editing && editState.saving,
+    editing ? editState.dirty : timeDraft.dirty,
+    editing ? editState.saving : timeDraft.saving,
     (open) => {
       if (!open) onClose();
     },
@@ -106,7 +108,15 @@ export function ReviewRecordDialog({
                 title={recordTitle(record)}
                 variant="button"
               />
-              <Button variant="outline" onClick={() => setEditing(true)}>
+              <Button
+                variant="outline"
+                disabled={timeDraft.saving}
+                onClick={() => {
+                  if (!confirmDiscard(timeDraft.dirty)) return;
+                  setTimeDraft(CLEAN_TIME_ENTRY_DRAFT);
+                  setEditing(true);
+                }}
+              >
                 <Pencil className="h-4 w-4" />
                 {kind === "examination" ? "Edit examination" : "Edit review"}
               </Button>
@@ -162,6 +172,7 @@ export function ReviewRecordDialog({
             <WorkTimeCard
               kind={kind === "journal" ? "review" : "examination"}
               targetId={record.id}
+              onDraftStateChange={setTimeDraft}
             />
           </div>
         ) : null}

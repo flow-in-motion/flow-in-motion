@@ -3,13 +3,17 @@ import { useLocation } from "react-router-dom";
 
 const DISCARD_CHANGES = "You have unsaved changes. Discard them?";
 
+export function confirmDiscard(isDirty: boolean, message = DISCARD_CHANGES) {
+  return !isDirty || window.confirm(message);
+}
+
 export function useUnsavedChangesWarning(
   isDirty: boolean,
   message = DISCARD_CHANGES,
 ) {
   const location = useLocation();
   const confirmDiscardChanges = useCallback(
-    () => !isDirty || window.confirm(message),
+    () => confirmDiscard(isDirty, message),
     [isDirty, message],
   );
 
@@ -72,7 +76,7 @@ export function useUnsavedDialogClose(
 ) {
   return useCallback(
     (open: boolean) => {
-      if (!open && (isSaving || (isDirty && !window.confirm(DISCARD_CHANGES)))) {
+      if (!open && (isSaving || !confirmDiscard(isDirty))) {
         return;
       }
       onOpenChange(open);
