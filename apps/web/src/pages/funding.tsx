@@ -191,13 +191,13 @@ export default function FundingPage() {
   }
 
   if (workspace.isPending || fundingsQuery.isPending || meQuery.isPending) {
-    return <LoadingState title="Loading funding" layout="list" />;
+    return <LoadingState title="Loading funding opportunities" layout="list" />;
   }
 
   if (fundingsQuery.isError) {
     return (
       <ErrorState
-        title="Funding could not be loaded"
+        title="Funding opportunities could not be loaded"
         description={fundingsQuery.error.message}
         onRetry={() => void fundingsQuery.refetch()}
       />
@@ -210,7 +210,7 @@ export default function FundingPage() {
         icon={DollarSign}
         tone="emerald"
         eyebrow="Planning"
-        title="Funding"
+        title="Funding opportunities"
         description="Track funding opportunities and connect them to your projects and papers."
         actions={
           <Button onClick={() => setIsCreateOpen(true)}>Add Funding</Button>
@@ -302,8 +302,8 @@ export default function FundingPage() {
             {fundings.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                 {requestSearch
-                  ? "No funding records match your search."
-                  : "No funding records have been added yet."}
+                  ? "No funding opportunities match your search."
+                  : "No funding opportunities have been added yet."}
               </div>
             ) : (
               fundings.map((funding) => {

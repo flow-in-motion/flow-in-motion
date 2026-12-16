@@ -61,7 +61,7 @@ export const navGroups: NavGroup[] = [
       { label: "Calendar", to: "/calendar", icon: Calendar },
       { label: "Conferences/Events", to: "/conferences", icon: Presentation },
       { label: "Ethics management", to: "/ethics", icon: ShieldCheck },
-      { label: "Funding", to: "/funding", icon: DollarSign },
+      { label: "Funding opportunities", to: "/funding", icon: DollarSign },
       {
         label: "HDR students",
         to: "/future/hdr-students",

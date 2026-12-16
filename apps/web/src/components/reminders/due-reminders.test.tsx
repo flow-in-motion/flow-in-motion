@@ -260,6 +260,11 @@ describe("DueReminderSettingsCard", () => {
     const weekBefore = await screen.findByRole("button", { name: "1 week before" });
     await waitFor(() => expect(weekBefore).toBeEnabled());
     expect(weekBefore).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", {
+        name: "Funding opportunities (deadlines & follow-ups)",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "3 days before" })).toHaveAttribute(
       "aria-pressed",
       "false",

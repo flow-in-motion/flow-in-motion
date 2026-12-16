@@ -10,7 +10,7 @@ const featureNames: Record<string, string> = {
   "cv-builder": "CV Builder",
   dissemination: "Dissemination",
   documents: "Documents",
-  funding: "Funding",
+  funding: "Funding opportunities",
   "hdr-students": "HDR students",
   "journal-rankings-research-lists": "Journal rankings & research lists",
   "log-real-time-activity": "Log real time activity",

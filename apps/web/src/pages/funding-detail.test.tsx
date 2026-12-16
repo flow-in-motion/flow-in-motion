@@ -199,9 +199,12 @@ describe("FundingDetailPage", () => {
     ).toBeDisabled();
   });
 
-  it("shows the description, follow-up date, and clickable linked work", () => {
+  it("shows the funding opportunities overview and clickable linked work", () => {
     renderPage();
 
+    expect(
+      screen.getByRole("heading", { name: "Funding opportunities overview" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("A concise funding description."),
     ).toBeInTheDocument();

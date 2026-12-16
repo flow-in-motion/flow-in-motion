@@ -256,12 +256,12 @@ export default function FundingDetailPage() {
   });
 
   if (workspace.isPending || fundingQuery.isPending || meQuery.isPending) {
-    return <LoadingState title="Loading funding" layout="detail" />;
+    return <LoadingState title="Loading funding opportunity" layout="detail" />;
   }
   if (fundingQuery.isError) {
     return (
       <ErrorState
-        title="Funding could not be loaded"
+        title="Funding opportunity could not be loaded"
         description={fundingQuery.error.message}
         onRetry={() => void fundingQuery.refetch()}
       />
@@ -272,11 +272,11 @@ export default function FundingDetailPage() {
   if (!funding) {
     return (
       <EmptyState
-        title="Funding not found"
-        description="This funding record does not exist, or you no longer have access to it."
+        title="Funding opportunity not found"
+        description="This funding opportunity does not exist, or you no longer have access to it."
         action={
           <Button asChild variant="outline">
-            <Link to="/funding">Back to Funding</Link>
+            <Link to="/funding">Back to Funding opportunities</Link>
           </Button>
         }
       />
@@ -530,7 +530,7 @@ export default function FundingDetailPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Funding overview</CardTitle>
+            <CardTitle>Funding opportunities overview</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-5 text-sm sm:grid-cols-2">
             <DetailItem label="Scheme / opportunity">
@@ -611,7 +611,7 @@ export default function FundingDetailPage() {
 
       <LinkedTasksPanel
         tasks={funding.tasks ?? []}
-        entityLabel="funding"
+        entityLabel="funding opportunity"
         contentId="funding-tasks-content"
         visible={isTasksVisible}
         onToggleVisible={() => setIsTasksVisible((visible) => !visible)}
@@ -639,7 +639,7 @@ export default function FundingDetailPage() {
 
       <LinkedNotesPanel
         notes={funding.linkedNotes ?? []}
-        entityLabel="funding"
+        entityLabel="funding opportunity"
         contentId="funding-notes-content"
         visible={isNotesVisible}
         onToggleVisible={() => setIsNotesVisible((visible) => !visible)}

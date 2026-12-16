@@ -45,7 +45,7 @@ export const DUE_REMINDER_TYPES = [
   { id: "papers", label: "Papers" },
   { id: "projects", label: "Projects" },
   { id: "events", label: "Conference & event deadlines" },
-  { id: "funding", label: "Funding deadlines & follow-ups" },
+  { id: "funding", label: "Funding opportunities (deadlines & follow-ups)" },
   { id: "notes", label: "Note follow-ups" },
 ] as const;
 
