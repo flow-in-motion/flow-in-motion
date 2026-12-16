@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -77,7 +77,10 @@ vi.mock("@/api/hooks", () => ({
         ])
       : empty;
   },
-  useFundings: () => empty,
+  useFundings: (_tenantId: string, _page: number, enabled: boolean) =>
+    enabled
+      ? page([{ id: "funding-1", fundingBody: "Reef research grant" }])
+      : empty,
 }));
 
 function renderSearch() {
@@ -137,6 +140,12 @@ describe("GlobalSearch", () => {
         name: /ICRS — International Coral Reef Symposium/,
       }),
     ).toHaveAttribute("href", "/conferences/conf-1");
+    const fundingResults = screen.getByRole("region", {
+      name: "Funding opportunities results",
+    });
+    expect(
+      within(fundingResults).getByRole("link", { name: "Reef research grant" }),
+    ).toHaveAttribute("href", "/funding/funding-1");
     expect(screen.getByText("Showing 1 of 7")).toBeInTheDocument();
     expect(screen.queryByText("Tasks")).not.toBeInTheDocument();
   });

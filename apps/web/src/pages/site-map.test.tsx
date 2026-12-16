@@ -47,5 +47,8 @@ describe("SiteMapPage", () => {
         expect(link).toHaveAttribute("href", item.to);
       }
     }
+    expect(
+      screen.getByRole("link", { name: "Funding opportunities" }),
+    ).toHaveAttribute("href", "/funding");
   });
 });

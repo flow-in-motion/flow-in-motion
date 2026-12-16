@@ -202,7 +202,7 @@ export function GlobalSearch({ tenantId }: { tenantId: string }) {
     },
     {
       key: "funding",
-      label: "Funding",
+      label: "Funding opportunities",
       icon: DollarSign,
       results: (funding.data?.data ?? []).map((item) => ({
         id: item.id,

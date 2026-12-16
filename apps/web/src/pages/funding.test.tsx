@@ -106,7 +106,7 @@ describe("FundingPage", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Funding" }),
+      screen.getByRole("heading", { name: "Funding opportunities" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Australian Research Council" }),
@@ -120,6 +120,15 @@ describe("FundingPage", () => {
       "href",
       "/modules/paper-1",
     );
+  });
+
+  it("names funding opportunities in the empty state", () => {
+    fixtures.fundings = [];
+    renderPage();
+
+    expect(
+      screen.getByText("No funding opportunities have been added yet."),
+    ).toBeInTheDocument();
   });
 
   it("opens a form where only Funding body is required", () => {
