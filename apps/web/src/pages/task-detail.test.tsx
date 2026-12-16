@@ -1,3 +1,4 @@
+import { checkDialogDraft } from "@/test/dialog-draft-check";
 import {
   fireEvent,
   render,
@@ -453,7 +454,21 @@ describe("TaskDetailPage", () => {
     );
   });
 
-  it("discards an estimated-hours draft when cancelled", () => {
+  it("protects the estimated-hours draft until a successful save", async () => {
+    fixtures.task.estimatedHours = "2";
+    renderTask();
+    await checkDialogDraft({
+      open: () => fireEvent.click(screen.getByRole("button", { name: "Change estimated hours" })),
+      field: () => screen.getByRole("spinbutton", { name: "Estimated hours" }),
+      draftValue: 5,
+      submit: () => fireEvent.click(screen.getByRole("button", { name: "Save" })),
+      save: fixtures.updateTask,
+    });
+  });
+
+  it("discards an estimated-hours draft when confirmed", () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
     fixtures.task.estimatedHours = "2";
     renderTask();
 
@@ -473,6 +488,7 @@ describe("TaskDetailPage", () => {
       within(dialog).getByRole("button", { name: "Cancel" }),
     );
 
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(fixtures.updateTask).not.toHaveBeenCalled();
 
     fireEvent.click(

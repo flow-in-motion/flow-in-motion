@@ -1,3 +1,4 @@
+import { checkDialogDraft, renderDraftDialog } from "@/test/dialog-draft-check";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -681,4 +682,23 @@ describe("ConferenceSubmissionDialog", () => {
     await waitFor(()=>expect(onSave).toHaveBeenCalledWith(expect.objectContaining({preparationDate:null})));
   });
 
+});
+
+it("protects conference event edits until a successful save", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  const open = renderDraftDialog((isOpen, onOpenChange) => (
+    <ConferenceSubmissionDialog
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      tenantId="tenant-1"
+      conference={linkedConference}
+      onSave={save}
+    />
+  ));
+  await checkDialogDraft({
+    open,
+    field: () => screen.getByRole("textbox", { name: /Conference name/i }),
+    submit: () => fireEvent.click(screen.getByRole("button", { name: "Save Changes" })),
+    save,
+  });
 });

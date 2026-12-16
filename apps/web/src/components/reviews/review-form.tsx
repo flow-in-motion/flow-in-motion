@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   useSaveReview,
   type ReviewInput,
@@ -18,12 +18,14 @@ export function ReviewForm({
   record,
   onSaved,
   onCancel,
+  onDraftStateChange,
 }: {
   tenantId: string;
   kind: ReviewKind;
   record?: ReviewRecord;
   onSaved: (record: { id: string }) => void;
   onCancel: () => void;
+  onDraftStateChange: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
   const fields = fieldsFor(kind);
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -33,6 +35,13 @@ export function ReviewForm({
   const [initialNote, setInitialNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const save = useSaveReview(tenantId, kind);
+  const initialDraft = useRef({ values, status, initialNote });
+  const dirty = JSON.stringify({ values, status, initialNote }) !==
+    JSON.stringify(initialDraft.current);
+  useLayoutEffect(() => {
+    onDraftStateChange({ dirty, saving: save.isPending });
+  }, [dirty, save.isPending, onDraftStateChange]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (save.isPending) return;

@@ -1,3 +1,4 @@
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
 import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { useReview, type ReviewKind } from "@/api/reviews";
@@ -18,6 +19,8 @@ import { ReviewNotesPanel } from "./review-notes-panel";
 import { WorkTimerControls } from "@/components/time-tracking/work-timer-controls";
 import { WorkTimeCard } from "@/components/time-tracking/work-time-card";
 
+const CLEAN_EDIT = { dirty: false, saving: false };
+
 export function ReviewRecordDialog({
   tenantId,
   kind,
@@ -33,15 +36,29 @@ export function ReviewRecordDialog({
 }) {
   const [recordId, setRecordId] = useState(id);
   const [editing, setEditing] = useState(!id || edit);
+  const [editState, setEditState] = useState(CLEAN_EDIT);
   const query = useReview(tenantId, kind, recordId);
   const record = query.data;
+  const handleOpenChange = useUnsavedDialogClose(
+    editing && editState.dirty,
+    editing && editState.saving,
+    (open) => {
+      if (!open) onClose();
+    },
+  );
+  const handleEditCancel = useUnsavedDialogClose(
+    editState.dirty,
+    editState.saving,
+    (open) => {
+      if (open) return;
+      setEditState(CLEAN_EDIT);
+      if (recordId) setEditing(false);
+      else onClose();
+    },
+  );
+
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>
@@ -73,13 +90,12 @@ export function ReviewRecordDialog({
             kind={kind}
             record={record}
             onSaved={(saved) => {
+              setEditState(CLEAN_EDIT);
               setRecordId(saved.id);
               setEditing(false);
             }}
-            onCancel={() => {
-              if (recordId) setEditing(false);
-              else onClose();
-            }}
+            onCancel={() => handleEditCancel(false)}
+            onDraftStateChange={setEditState}
           />
         ) : record ? (
           <div className="space-y-6">

@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from "react";
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import {
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -46,7 +48,7 @@ function PresentationForm({
   defaultPaperTitle,
   saving,
   onSave,
-  onCancel,
+  onClose,
 }: Props & {
   presentation: ApiConferencePresentation | null;
   existingConferenceIds: Set<string>;
@@ -55,7 +57,7 @@ function PresentationForm({
     conferenceId: string,
     input: ConferencePresentationInput,
   ) => Promise<void>;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const fieldId = useId();
   const options = usePresentationConferenceOptions(
@@ -72,7 +74,13 @@ function PresentationForm({
     abstract: presentation?.abstract ?? "",
     notes: presentation?.notes ?? "",
   });
+  const initialForm = useRef(form);
   const [error, setError] = useState<string | null>(null);
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(form) !== JSON.stringify(initialForm.current),
+    saving,
+    (open) => { if (!open) onClose(); },
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,7 +110,7 @@ function PresentationForm({
     }
   }
 
-  return (
+  const formContent = (
     <form onSubmit={submit} className="space-y-5">
       <DialogHeader>
         <DialogTitle>
@@ -256,14 +264,11 @@ function PresentationForm({
       ) : null}
 
       <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={saving}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={saving}>
+            Cancel
+          </Button>
+        </DialogClose>
         <Button
           type="submit"
           disabled={
@@ -276,6 +281,14 @@ function PresentationForm({
         </Button>
       </DialogFooter>
     </form>
+  );
+
+  return (
+    <Dialog open onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        {formContent}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -459,28 +472,19 @@ export function ConferencePresentationHistory(props: Props) {
         ) : null}
       </Card>
 
-      <Dialog
-        open={editorOpen}
-        onOpenChange={(open) => {
-          if (!save.isPending) setEditorOpen(open);
-        }}
-      >
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          {editorOpen ? (
-            <PresentationForm
-              key={editing?.conferenceId ?? "new"}
-              {...props}
-              presentation={editing}
-              existingConferenceIds={
-                new Set(presentations.map((item) => item.conferenceId))
-              }
-              saving={save.isPending}
-              onSave={savePresentation}
-              onCancel={() => setEditorOpen(false)}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {editorOpen ? (
+        <PresentationForm
+          key={editing?.conferenceId ?? "new"}
+          {...props}
+          presentation={editing}
+          existingConferenceIds={
+            new Set(presentations.map((item) => item.conferenceId))
+          }
+          saving={save.isPending}
+          onSave={savePresentation}
+          onClose={() => setEditorOpen(false)}
+        />
+      ) : null}
 
       <Dialog
         open={Boolean(removing)}

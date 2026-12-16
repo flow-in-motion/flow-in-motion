@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useUnsavedDialogClose } from "@/hooks/use-unsaved-changes-warning";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -235,16 +236,25 @@ export function SubmissionFormDialog({
   const [form, setForm] = useState<SubmissionFormState>(() =>
     initialForm(submission, fixedPaper),
   );
+  const initialValues = useRef(form);
   const [error, setError] = useState<string | null>(null);
   const isEditing = Boolean(submission);
   const isSaving = addSubmission.isPending || updateSubmission.isPending;
 
   useEffect(() => {
     if (open) {
-      setForm(initialForm(submission, fixedPaper));
+      const values = initialForm(submission, fixedPaper);
+      initialValues.current = values;
+      setForm(values);
       setError(null);
     }
   }, [open, submission, fixedPaper]);
+
+  const handleOpenChange = useUnsavedDialogClose(
+    JSON.stringify(form) !== JSON.stringify(initialValues.current),
+    isSaving,
+    onOpenChange,
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -302,7 +312,7 @@ export function SubmissionFormDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="overflow-y-auto sm:max-w-2xl">
         <form onSubmit={submit} className="grid gap-5">
           <DialogHeader>

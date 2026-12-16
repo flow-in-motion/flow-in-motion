@@ -1,3 +1,4 @@
+import { checkDialogDraft, renderDraftDialog } from "@/test/dialog-draft-check";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,5 +249,28 @@ describe("Service and ethics forms", () => {
     expect(
       screen.getByRole("button", { name: "Remove Twenty fourth paper" }),
     ).toBeInTheDocument();
+  });
+});
+
+it.each(["service", "ethics"] as const)("protects an unsaved %s record", async (kind) => {
+  const save = vi.fn().mockResolvedValue({});
+  const open = renderDraftDialog((isOpen, onOpenChange) => (
+    isOpen ? (
+      <MemoryRouter>
+        <RecordDialog
+          tenantId="tenant"
+          kind={kind}
+          record={null}
+          onSave={save}
+          onClose={() => onOpenChange(false)}
+        />
+      </MemoryRouter>
+    ) : null
+  ));
+  await checkDialogDraft({
+    open,
+    field: () => screen.getByRole("textbox", { name: /^(Activity|Record) name/ }),
+    submit: () => fireEvent.click(screen.getByRole("button", { name: "Add record" })),
+    save,
   });
 });

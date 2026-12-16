@@ -1,3 +1,4 @@
+import { ReviewRecordDialog } from "@/components/reviews/review-record-dialog";
 import {
   fireEvent,
   render,
@@ -303,6 +304,49 @@ describe("Reviews and HDR examinations page", () => {
     );
     expect(fixture.save).not.toHaveBeenCalled();
   });
+  it("guards the review draft and returns to the record view after Cancel or save", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const close = vi.fn();
+    fixture.save.mockResolvedValue({ id: "journal" });
+    try {
+      render(
+        <MemoryRouter>
+          <ReviewRecordDialog tenantId="workspace" kind="journal" id="journal" edit onClose={close} />
+        </MemoryRouter>,
+      );
+      const cancel = () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      const edit = () => screen.getByRole("button", { name: "Edit review" });
+      cancel();
+      expect(edit()).toBeVisible();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+
+      fireEvent.click(edit());
+      const title = screen.getByRole("textbox", { name: /Manuscript title/ });
+      fireEvent.change(title, { target: { value: "Draft manuscript" } });
+      cancel();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      // Radix registers the outside pointer listener on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.pointerDown(document.body);
+      expect(title).toHaveValue("Draft manuscript");
+      expect(confirm).toHaveBeenCalledTimes(4);
+      expect(close).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(await screen.findByRole("button", { name: "Edit review" })).toBeVisible();
+      expect(fixture.save).toHaveBeenCalledWith(expect.objectContaining({
+        input: expect.objectContaining({ manuscriptTitle: "Draft manuscript" }),
+      }));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledTimes(4);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("retains inputs and note text after failed saves", async () => {
     fixture.save.mockRejectedValue(new Error("Save failed"));
     render(<MemoryRouter><ReviewsExaminationsPage /></MemoryRouter>);
@@ -319,7 +363,15 @@ describe("Reviews and HDR examinations page", () => {
     expect(screen.getByLabelText(/Manuscript title/)).toHaveValue(
       "Keep this title",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByLabelText(/Manuscript title/)).toHaveValue("Keep this title");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Sample Student" }));
     noteSave.mockRejectedValue(new Error("Note failed"));
     fireEvent.change(screen.getByLabelText("New note"), {
