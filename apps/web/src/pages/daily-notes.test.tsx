@@ -287,6 +287,17 @@ describe("DailyNotesPage", () => {
     ]);
   });
 
+  it("sizes the table to its columns so the last one stays inside the row", () => {
+    renderPage();
+
+    // A fixed min-width narrower than the grid's columns lets the last columns
+    // overflow. jsdom has no layout engine, so assert on the class instead.
+    const wrapper = screen
+      .getByRole("button", { name: "Sort by Created" })
+      .closest(".overflow-x-auto")?.firstElementChild;
+    expect(wrapper).toHaveClass("min-w-min");
+  });
+
   it("lists notes using the flat table layout shared with Projects/Papers/Tasks", () => {
     renderPage();
 
