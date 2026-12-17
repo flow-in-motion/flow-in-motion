@@ -122,6 +122,17 @@ describe("FundingPage", () => {
     );
   });
 
+  it("sizes the table to its columns so the last one stays inside the row", () => {
+    renderPage();
+
+    // A fixed min-width narrower than the grid's columns lets the last column
+    // overflow. jsdom has no layout engine, so assert on the class instead.
+    const wrapper = screen
+      .getByRole("button", { name: "Sort by Linked Projects/Papers" })
+      .closest(".overflow-x-auto")?.firstElementChild;
+    expect(wrapper).toHaveClass("min-w-min");
+  });
+
   it("names funding opportunities in the empty state", () => {
     fixtures.fundings = [];
     renderPage();

@@ -278,7 +278,7 @@ export default function FundingPage() {
       </div>
 
       <div className="overflow-x-auto rounded-xl border bg-muted/20 p-1">
-        <div className="min-w-[1260px]">
+        <div className="min-w-min">
           <div
             className="grid gap-4 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
             style={{ gridTemplateColumns: gridTemplate }}
