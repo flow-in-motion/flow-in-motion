@@ -462,7 +462,7 @@ export default function DailyNotesPage() {
       ) : null}
 
       <div className="overflow-x-auto rounded-lg border bg-card p-2 sm:p-3">
-        <div className="min-w-[1050px]">
+        <div className="min-w-min">
           <div
             className="mb-1 grid gap-4 rounded-md bg-muted/65 px-4 py-3 text-[0.6875rem] font-semibold uppercase tracking-[0.07em] text-muted-foreground"
             style={{ gridTemplateColumns: gridTemplate }}

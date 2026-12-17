@@ -534,6 +534,21 @@ describe("ModulesPage", () => {
     },
   );
 
+  it("sizes the table to its columns so the last one stays inside the row", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    // A fixed min-width narrower than the grid's columns lets the last columns
+    // overflow. jsdom has no layout engine, so assert on the class instead.
+    const wrapper = screen
+      .getByRole("button", { name: "Sort by Currently With" })
+      .closest(".overflow-x-auto")?.firstElementChild;
+    expect(wrapper).toHaveClass("min-w-min");
+  });
+
   it("shows when an under-review paper has no active submission logged", () => {
     store.setModules(
       store.getModules().map((paper) => ({
