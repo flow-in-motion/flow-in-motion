@@ -103,7 +103,8 @@ describe('FeedbackEmailService screenshot handling', () => {
     const configService = {
       get: jest.fn((key: string) => {
         if (key === 'FEEDBACK_EMAIL_TO') return 'feedback@example.com';
-        if (key === 'INVITATION_EMAIL_FROM') return 'verified-sender@example.com';
+        if (key === 'INVITATION_EMAIL_FROM')
+          return 'verified-sender@example.com';
         return undefined;
       }),
     };
@@ -150,7 +151,8 @@ describe('FeedbackEmailService screenshot handling', () => {
     const configService = {
       get: jest.fn((key: string) => {
         if (key === 'FEEDBACK_EMAIL_TO') return 'feedback@example.com';
-        if (key === 'INVITATION_EMAIL_FROM') return 'verified-sender@example.com';
+        if (key === 'INVITATION_EMAIL_FROM')
+          return 'verified-sender@example.com';
         return undefined;
       }),
     };

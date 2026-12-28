@@ -6,12 +6,31 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: flow-db-ci-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Read Node version
         run: echo "NODE_VERSION=$(cat .nvmrc)" >> $GITHUB_ENV
@@ -41,6 +60,12 @@ jobs:
             
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Verify migrations on disposable PostgreSQL
+        timeout-minutes: 10
+        env:
+          FLOW_DB_CI_ADMIN_URL: postgresql://postgres:flow-db-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+        run: pnpm --filter @research-tracker/migrations db:ci
 
       - name: Build database schema package
         run: pnpm --filter @research-tracker/migrations build

@@ -98,15 +98,15 @@ export class ModuleCollaboratorsRepository {
 
   async delete(tenantId: string, moduleId: string, userId: string) {
     const [row] = await this.drizzle.db
-        .delete(moduleCollaborators)
-        .where(
-          and(
-            eq(moduleCollaborators.tenantId, tenantId),
-            eq(moduleCollaborators.moduleId, moduleId),
-            eq(moduleCollaborators.userId, userId),
-          ),
-        )
-        .returning();
+      .delete(moduleCollaborators)
+      .where(
+        and(
+          eq(moduleCollaborators.tenantId, tenantId),
+          eq(moduleCollaborators.moduleId, moduleId),
+          eq(moduleCollaborators.userId, userId),
+        ),
+      )
+      .returning();
     return row;
   }
   /**

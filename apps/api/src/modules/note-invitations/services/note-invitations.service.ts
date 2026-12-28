@@ -15,6 +15,10 @@ import { NoteMembersRepository } from '../../note-members/repositories/note-memb
 import { NotesRepository } from '../../notes/repositories/notes.repository';
 import { DrizzleService } from '../../../db/drizzle.service';
 import {
+  completeInvitationAcceptance,
+  mapInvitationWriteError,
+} from '../../../common/invitation-acceptance';
+import {
   DUPLICATE_COLLABORATOR_MESSAGE,
   isEmailAlreadyOnEntity,
 } from '../../../common/collaborator-email-check';
@@ -129,10 +133,12 @@ export class NoteInvitationsService {
     const tokenHash = hashInvitationToken(rawToken);
     const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
-    const invitation = await this.repository.markSent(id, {
-      token: tokenHash,
-      expiresAt,
-    });
+    const invitation = await this.repository
+      .markSent(id, {
+        token: tokenHash,
+        expiresAt,
+      })
+      .catch(mapInvitationWriteError);
     if (!invitation) {
       throw new ConflictException('Failed to send invitation');
     }
@@ -145,18 +151,20 @@ export class NoteInvitationsService {
   }
 
   async preview(rawToken: string) {
-    const invitation = await this.repository.findByToken(
-      hashInvitationToken(rawToken),
-    );
+    const tokenHash = hashInvitationToken(rawToken);
+    const invitation = await this.repository.findByToken(tokenHash);
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
     const titleResult = await this.drizzle.db.execute(
-      sql`SELECT find_note_title_for_invitation(${invitation.noteId}) as title`,
+      sql`SELECT title FROM public.resolve_invitation_target('note', ${tokenHash})`,
     );
     const noteTitle =
       (titleResult.rows[0] as { title: string | null } | undefined)?.title ??
       null;
+    if (noteTitle === null) {
+      throw new GoneException('This invitation is no longer available');
+    }
     const { token: _hash, ...safeInvitation } = invitation;
     return { ...safeInvitation, noteTitle };
   }
@@ -185,24 +193,18 @@ export class NoteInvitationsService {
       );
     }
 
-    const tenantResult = await this.drizzle.db.execute(
-      sql`SELECT find_note_tenant_for_invitation(${invitation.noteId}) AS tenant_id`,
+    return completeInvitationAcceptance(
+      this.drizzle.db,
+      'note',
+      tokenHash,
+      (tenantId) =>
+        this.noteMembersRepository.create({
+          tenantId,
+          noteId: invitation.noteId,
+          userId,
+        }),
+      () => this.repository.markAccepted(invitation.id),
     );
-    const tenantId =
-      (tenantResult.rows[0] as { tenant_id: string | null } | undefined)
-        ?.tenant_id ?? null;
-
-    if (!tenantId) {
-      throw new NotFoundException('Note not found');
-    }
-
-    await this.noteMembersRepository.create({
-      tenantId,
-      noteId: invitation.noteId,
-      userId,
-    });
-
-    return this.repository.markAccepted(invitation.id);
   }
 
   async revoke(noteId: string, id: string) {

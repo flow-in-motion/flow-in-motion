@@ -3,10 +3,10 @@ import {
   modules,
   projects,
 } from '@research-tracker/migrations';
-import { and, eq, exists, or } from 'drizzle-orm';
+import { and, eq, exists, isNull, or } from 'drizzle-orm';
 import type { DrizzleService } from '../../../db/drizzle.service';
 
-/** The papers list requires direct paper collaboration or parent ownership. */
+/** Explicit paper members, parent-project owners, and standalone paper creators. */
 export function paperListAccess(
   db: Pick<DrizzleService['db'], 'select'>,
   callerUserId: string,
@@ -36,5 +36,6 @@ export function paperListAccess(
           ),
         ),
     ),
+    and(isNull(modules.projectId), eq(modules.createdBy, callerUserId)),
   );
 }

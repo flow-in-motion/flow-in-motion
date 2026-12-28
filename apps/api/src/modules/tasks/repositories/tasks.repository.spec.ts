@@ -147,7 +147,9 @@ describe('TasksRepository list ordering and due filters', () => {
       '"projects"."id" = "modules"."project_id" and "projects"."user_id" =',
     );
     expect(paperJoin).not.toContain('check_module_access');
-    expect(paperJoin).not.toContain('"modules"."created_by"');
+    expect(paperJoin).toContain('"modules"."created_by"');
+    expect(paperJoin).toContain('"modules"."project_id" is null');
+    expect(paperJoin).not.toContain('project_collaborators');
   });
 
   it.each([

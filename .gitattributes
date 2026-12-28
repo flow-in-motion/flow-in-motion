@@ -1,0 +1,3 @@
+# Keep Drizzle SQL checksums consistent across Windows and Linux checkouts.
+database/migrations/sql/*.sql text eol=lf
+scripts/db-bootstrap.sh text eol=lf

@@ -141,9 +141,7 @@ describe('FeedbackService', () => {
 
       expect(
         feedbackEmailService.sendFeedbackNotification,
-      ).toHaveBeenCalledWith(
-        expect.objectContaining({ screenshotDataUrl }),
-      );
+      ).toHaveBeenCalledWith(expect.objectContaining({ screenshotDataUrl }));
     });
   });
 });

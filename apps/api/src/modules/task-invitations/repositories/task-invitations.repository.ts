@@ -83,7 +83,9 @@ export class TaskInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(taskInvitations)
       .set({ ...values, status: 'pending', updatedAt: new Date() })
-      .where(eq(taskInvitations.id, id))
+      .where(
+        and(eq(taskInvitations.id, id), eq(taskInvitations.status, 'draft')),
+      )
       .returning();
     return row;
   }
@@ -92,7 +94,9 @@ export class TaskInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(taskInvitations)
       .set({ status: 'accepted', updatedAt: new Date() })
-      .where(eq(taskInvitations.id, id))
+      .where(
+        and(eq(taskInvitations.id, id), eq(taskInvitations.status, 'pending')),
+      )
       .returning();
     return row;
   }
