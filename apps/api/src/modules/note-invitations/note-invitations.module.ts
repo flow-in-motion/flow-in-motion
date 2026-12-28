@@ -1,5 +1,6 @@
 // apps/api/src/modules/note-invitations/note-invitations.module.ts
 import { Module, forwardRef } from '@nestjs/common';
+import { EnumModule } from '../enum/enum.module';
 import { MembershipsModule } from '../memberships/memberships.module';
 import { NoteMembersModule } from '../note-members/note-members.module';
 import { NotesModule } from '../notes/notes.module';
@@ -10,6 +11,7 @@ import { NoteInvitationsService } from './services/note-invitations.service';
 
 @Module({
   imports: [
+    EnumModule,
     MembershipsModule,
     UsersModule,
     forwardRef(() => NotesModule),

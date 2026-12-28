@@ -340,22 +340,12 @@ export class FundingsRepository {
                 .where(
                   and(
                     eq(moduleCollaborators.moduleId, modules.id),
+                    eq(moduleCollaborators.tenantId, modules.tenantId),
                     eq(moduleCollaborators.userId, userId),
                   ),
                 ),
             ),
             eq(projects.userId, userId),
-            exists(
-              this.drizzle.db
-                .select({ id: projectCollaborators.id })
-                .from(projectCollaborators)
-                .where(
-                  and(
-                    eq(projectCollaborators.projectId, projects.id),
-                    eq(projectCollaborators.userId, userId),
-                  ),
-                ),
-            ),
           ),
         ),
       );

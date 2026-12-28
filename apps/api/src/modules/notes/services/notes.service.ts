@@ -226,6 +226,17 @@ export class NotesService {
       throw new NotFoundException('Note not found');
     }
 
+    const isCreator = existing.createdBy === callerUserId;
+    if (
+      !isCreator &&
+      input.visibility !== undefined &&
+      input.visibility !== existing.visibility
+    ) {
+      throw new ForbiddenException(
+        'Only the note creator can change visibility',
+      );
+    }
+
     if (input.content !== undefined && input.content !== existing.content) {
       throw new BadRequestException(
         'Use Add update to add dated content to this note',
@@ -236,7 +247,7 @@ export class NotesService {
       input.projectId !== undefined || input.moduleId !== undefined;
     const [linkage, visibilityId] = await Promise.all([
       changesLinkage ? this.resolveLinkage(tenantId, input) : undefined,
-      input.visibility
+      isCreator && input.visibility
         ? this.resolveEnum('visibility', input.visibility)
         : undefined,
     ]);
@@ -268,7 +279,7 @@ export class NotesService {
       throw new NotFoundException('Note not found');
     }
 
-    if (input.visibility === 'Private') {
+    if (isCreator && input.visibility === 'Private') {
       await this.noteMembers.deleteAllForNote(tenantId, noteId);
     }
     if (input.content !== undefined && input.content !== existing.content) {

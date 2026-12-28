@@ -298,6 +298,17 @@ export class TasksService {
       throw new NotFoundException('Task not found');
     }
 
+    const isCreator = existing.createdBy === callerUserId;
+    if (
+      !isCreator &&
+      input.visibility !== undefined &&
+      input.visibility !== existing.visibility
+    ) {
+      throw new ForbiddenException(
+        'Only the task creator can change visibility',
+      );
+    }
+
     if (
       input.description !== undefined &&
       input.description !== existing.description
@@ -321,7 +332,7 @@ export class TasksService {
       input.priority
         ? this.resolveEnum('importance', input.priority)
         : undefined,
-      input.visibility
+      isCreator && input.visibility
         ? this.resolveEnum('visibility', input.visibility)
         : undefined,
     ]);
@@ -341,7 +352,7 @@ export class TasksService {
     if (!task) {
       throw new NotFoundException('Task not found');
     }
-    if (input.visibility === 'Private') {
+    if (isCreator && input.visibility === 'Private') {
       await this.taskMembers.deleteAllForTask(tenantId, taskId);
     }
 

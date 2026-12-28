@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   invitations,
   moduleInvitations,
@@ -7,16 +11,13 @@ import {
   taskInvitations,
   users,
 } from '@research-tracker/migrations';
-import { and, eq, sql, type AnyColumn } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../db/drizzle.service';
+import { getRequestContext } from '../../db/request-context';
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
 import { userLookupCache } from './user-lookup-cache';
 
-interface AccountIdentity {
-  id: string;
-  email: string;
-  externalAuthId: string;
-}
+const PENDING = 'deletion_pending';
 
 @Injectable()
 export class AccountDeletionService {
@@ -25,49 +26,83 @@ export class AccountDeletionService {
     private readonly supabaseAdmin: SupabaseAdminService,
   ) {}
 
-  async deleteAccount(identity: AccountIdentity): Promise<void> {
-    const emailMatches = (column: AnyColumn) =>
-      sql`lower(${column}) = lower(${identity.email})`;
+  async deleteAccount(identity: {
+    id: string;
+    externalAuthId: string;
+  }): Promise<void> {
+    if (getRequestContext()) {
+      throw new Error('Deletion requires an independent commit');
+    }
 
-    // Invitations addressed to this email are personal data even when a
-    // different user created them, so remove those before deleting the user.
-    await this.drizzle.db
-      .delete(invitations)
-      .where(emailMatches(invitations.email));
-    await this.drizzle.db
-      .delete(projectInvitations)
-      .where(emailMatches(projectInvitations.email));
-    await this.drizzle.db
-      .delete(moduleInvitations)
-      .where(emailMatches(moduleInvitations.email));
-    await this.drizzle.db
-      .delete(taskInvitations)
-      .where(emailMatches(taskInvitations.email));
-    await this.drizzle.db
-      .delete(noteInvitations)
-      .where(emailMatches(noteInvitations.email));
+    // Check configuration and the current identity before disabling access.
+    await this.supabaseAdmin.assertUserExists(identity.externalAuthId);
 
-    userLookupCache.forget(identity);
-
-    const [deletedUser] = await this.drizzle.db
-      .delete(users)
+    // Autocommit the intent first. A timeout, process exit or failed final
+    // commit must never roll a deleted Auth identity back to active access.
+    const [pending] = await this.drizzle.db
+      .update(users)
+      .set({ status: PENDING, updatedAt: new Date() })
       .where(
         and(
           eq(users.id, identity.id),
           eq(users.externalAuthId, identity.externalAuthId),
+          eq(users.status, 'active'),
         ),
       )
       .returning({ id: users.id });
 
     userLookupCache.forget(identity);
 
-    if (!deletedUser) {
+    if (!pending) {
       throw new NotFoundException('User not found');
     }
 
-    // This executes before the request transaction commits. If Supabase
-    // rejects the Auth deletion, throwing here rolls the application-data
-    // deletion back instead of leaving a partially deleted account.
-    await this.supabaseAdmin.deleteUser(identity.externalAuthId);
+    try {
+      await this.finishPendingDeletion(pending.id);
+    } catch {
+      throw new ServiceUnavailableException(
+        'Account deletion is pending. Contact support to complete it.',
+      );
+    }
+  }
+
+  // The operator recovery command can only resume a previously recorded
+  // request. Serialize retries and derive both identifiers from that row.
+  async finishPendingDeletion(userId: string): Promise<void> {
+    await this.drizzle.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.current_user_id', ${userId}, true)`,
+      );
+      const matchesPending = and(
+        eq(users.id, userId),
+        eq(users.status, PENDING),
+      );
+      const [pending] = await tx
+        .select({ email: users.email, externalAuthId: users.externalAuthId })
+        .from(users)
+        .where(matchesPending)
+        .for('update');
+      if (!pending?.externalAuthId) {
+        throw new NotFoundException('No pending account deletion');
+      }
+
+      for (const table of [
+        invitations,
+        projectInvitations,
+        moduleInvitations,
+        taskInvitations,
+        noteInvitations,
+      ]) {
+        await tx
+          .delete(table)
+          .where(sql`lower(${table.email}) = lower(${pending.email})`);
+      }
+      const [removed] = await tx
+        .delete(users)
+        .where(matchesPending)
+        .returning({ id: users.id });
+      if (!removed) throw new NotFoundException('Pending user not found');
+      await this.supabaseAdmin.deleteUser(pending.externalAuthId);
+    });
   }
 }

@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { supabase } from "@/auth/supabase-client";
+import { setApiAccessToken } from "@/api/client";
 
 interface AuthContextValue {
   session: Session | null;
@@ -89,7 +90,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signInWithPassword = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, expectedUserId?: string) => {
       setError(null);
       const { data, error: signInError } =
         await supabase.auth.signInWithPassword({
@@ -101,6 +102,11 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
         setError(nextError);
         throw nextError;
       }
+      if (expectedUserId && data.session?.user.id !== expectedUserId) {
+        throw new Error("Could not confirm the signed-in account.");
+      }
+      // Deletion can run before React renders the refreshed auth bridge.
+      setApiAccessToken(data.session?.access_token);
       setSession(data.session);
     },
     [],
@@ -211,9 +217,9 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
         throw nextError;
       }
 
-      await signInWithPassword(email, currentPassword);
+      await signInWithPassword(email, currentPassword, session.user.id);
     },
-    [session?.user.email, signInWithPassword],
+    [session?.user, signInWithPassword],
   );
 
   const isSessionExpired = Boolean(

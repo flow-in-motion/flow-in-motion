@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AccountDeletionService } from './account-deletion.service';
 import { MeController } from './me.controller';
 import { UsersService } from './users.service';
@@ -50,8 +50,8 @@ describe('MeController', () => {
       });
 
       const req = {
-        user: { sub: 'supabase-user-1', accessToken: 'access-token-1' },
-      } as any;
+        user: { sub: 'supabase-user-1' },
+      } as Parameters<MeController['getMe']>[0];
       const result = await controller.getMe(req);
 
       expect(usersService.findOrProvisionFromPrincipal).toHaveBeenCalledWith(
@@ -89,8 +89,8 @@ describe('MeController', () => {
       });
 
       const req = {
-        user: { sub: 'supabase-user-2', accessToken: 'access-token-2' },
-      } as any;
+        user: { sub: 'supabase-user-2' },
+      } as Parameters<MeController['getMe']>[0];
       const result = await controller.getMe(req);
 
       expect(result.email).toBe('real2@example.com');
@@ -107,8 +107,8 @@ describe('MeController', () => {
       usersService.findOrProvisionFromPrincipal.mockResolvedValue(undefined);
 
       const req = {
-        user: { sub: 'supabase-user-3', accessToken: 'access-token-3' },
-      } as any;
+        user: { sub: 'supabase-user-3' },
+      } as Parameters<MeController['getMe']>[0];
 
       await expect(controller.getMe(req)).rejects.toThrow(NotFoundException);
     });
@@ -132,8 +132,8 @@ describe('MeController', () => {
       });
 
       const req = {
-        user: { sub: 'supabase-user-1', accessToken: 'access-token-1' },
-      } as any;
+        user: { sub: 'supabase-user-1' },
+      } as Parameters<MeController['getMe']>[0];
       const input = {
         displayName: 'Dr Real User',
         jobTitle: 'Research Fellow',
@@ -153,6 +153,33 @@ describe('MeController', () => {
   });
 
   describe('deleteMe', () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    it.each([
+      { amr: undefined },
+      { amr: { method: 'password', timestamp: now } },
+      { amr: [null, { method: 'password', timestamp: String(now) }] },
+      { amr: [{ method: 'password', timestamp: now + 600 }] },
+      { amr: [{ method: 'recovery', timestamp: now }] },
+      {
+        amr: [
+          { method: 'password', timestamp: now - 600 },
+          { method: 'token_refresh', timestamp: now },
+        ],
+      },
+    ])(
+      'requires a recent password sign-in for deletion (case %#)',
+      async ({ amr }) => {
+        const req = {
+          user: { sub: 'supabase-user-1', amr },
+        } as Parameters<MeController['deleteMe']>[0];
+        await expect(controller.deleteMe(req)).rejects.toThrow(
+          ForbiddenException,
+        );
+        expect(accountDeletion.deleteAccount).not.toHaveBeenCalled();
+      },
+    );
+
     it('deletes the authenticated application and Supabase account', async () => {
       usersService.findByExternalAuthId.mockResolvedValue({
         id: 'user-uuid-1',
@@ -160,14 +187,16 @@ describe('MeController', () => {
       });
       accountDeletion.deleteAccount.mockResolvedValue(undefined);
       const req = {
-        user: { sub: 'supabase-user-1' },
+        user: {
+          sub: 'supabase-user-1',
+          amr: [{ method: 'password', timestamp: now - 1 }],
+        },
       } as Parameters<MeController['deleteMe']>[0];
 
       await expect(controller.deleteMe(req)).resolves.toBeUndefined();
 
       expect(accountDeletion.deleteAccount).toHaveBeenCalledWith({
         id: 'user-uuid-1',
-        email: 'real@example.com',
         externalAuthId: 'supabase-user-1',
       });
     });

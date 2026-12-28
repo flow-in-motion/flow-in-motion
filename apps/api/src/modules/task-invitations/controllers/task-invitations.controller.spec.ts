@@ -1,6 +1,11 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { TaskInvitationsController } from './task-invitations.controller';
 import { TaskInvitationsService } from '../services/task-invitations.service';
+import { EnumRepository } from '../../enum/repositories/enum.repository';
 import { UsersService } from '../../users/users.service';
 import { TasksRepository } from '../../tasks/repositories/tasks.repository';
 
@@ -15,7 +20,9 @@ describe('TaskInvitationsController', () => {
   let usersService: { findByExternalAuthId: jest.Mock };
   let tasksRepository: { findById: jest.Mock };
 
-  const req = { user: { sub: 'supabase-user' } } as any;
+  const req = { user: { sub: 'supabase-user' } } as Parameters<
+    TaskInvitationsController['list']
+  >[2];
 
   beforeEach(() => {
     service = {
@@ -31,6 +38,9 @@ describe('TaskInvitationsController', () => {
       service as unknown as TaskInvitationsService,
       usersService as unknown as UsersService,
       tasksRepository as unknown as TasksRepository,
+      {
+        findByCategoryAndValue: jest.fn().mockResolvedValue({ id: 'shared' }),
+      } as unknown as EnumRepository,
     );
   });
 
@@ -67,6 +77,30 @@ describe('TaskInvitationsController', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(service.createDraft).not.toHaveBeenCalled();
   });
+
+  it.each(['Private', 'Shared'])(
+    'checks %s visibility when the creator sends an invitation',
+    async (visibility) => {
+      usersService.findByExternalAuthId.mockResolvedValue({ id: 'user-owner' });
+      tasksRepository.findById.mockResolvedValue({
+        id: 'task-1',
+        createdBy: 'user-owner',
+        visibilityId: visibility.toLowerCase(),
+      });
+      service.send.mockResolvedValue({ acceptanceToken: 'synthetic-token' });
+
+      const result = controller.send('tenant-1', 'task-1', 'invite-1', req);
+      if (visibility === 'Private') {
+        await expect(result).rejects.toBeInstanceOf(ConflictException);
+        expect(service.send).not.toHaveBeenCalled();
+      } else {
+        await expect(result).resolves.toEqual({
+          acceptanceToken: 'synthetic-token',
+        });
+        expect(service.send).toHaveBeenCalledWith('task-1', 'invite-1');
+      }
+    },
+  );
 
   it('forbids a non-creator from sending an invitation', async () => {
     usersService.findByExternalAuthId.mockResolvedValue({ id: 'user-other' });

@@ -3,6 +3,7 @@ import {
   Get,
   INestApplication,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -11,8 +12,10 @@ import { Test } from '@nestjs/testing';
 import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { DrizzleService } from '../../db/drizzle.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { AuthenticatedPrincipal, JwtStrategy } from './jwt.strategy';
+import { SupabaseAdminService } from './supabase-admin.service';
 
 let mockPublicKey = '';
 
@@ -49,6 +52,8 @@ describe('JwtAuthGuard with Supabase access tokens', () => {
   const supabaseUrl = 'https://test-project.supabase.co';
   const issuer = `${supabaseUrl}/auth/v1`;
   const audience = 'authenticated';
+  const lookupAccount = jest.fn();
+  const assertUserExists = jest.fn();
 
   let app: INestApplication<App>;
   let privateKey = '';
@@ -120,6 +125,20 @@ describe('JwtAuthGuard with Supabase access tokens', () => {
         JwtStrategy,
         JwtAuthGuard,
         {
+          provide: DrizzleService,
+          useValue: {
+            db: {
+              select: () => ({
+                from: () => ({ where: () => ({ limit: lookupAccount }) }),
+              }),
+            },
+          },
+        },
+        {
+          provide: SupabaseAdminService,
+          useValue: { assertUserExists },
+        },
+        {
           provide: ConfigService,
           useValue: {
             get: jest.fn(
@@ -143,6 +162,13 @@ describe('JwtAuthGuard with Supabase access tokens', () => {
     await app.init();
   });
 
+  beforeEach(() => {
+    lookupAccount
+      .mockReset()
+      .mockResolvedValue([{ id: 'user-123', status: 'active' }]);
+    assertUserExists.mockReset().mockResolvedValue(undefined);
+  });
+
   afterAll(async () => {
     await app.close();
   });
@@ -157,6 +183,56 @@ describe('JwtAuthGuard with Supabase access tokens', () => {
         email: 'test@example.com',
         displayName: 'Test User',
       });
+    expect(assertUserExists).not.toHaveBeenCalled();
+  });
+
+  it('rejects the same valid token immediately after the account is suspended', async () => {
+    const authorization = 'Bearer ' + createToken();
+    await request(app.getHttpServer())
+      .get('/auth-test')
+      .set('Authorization', authorization)
+      .expect(200);
+
+    lookupAccount.mockResolvedValue([{ id: 'user-123', status: 'suspended' }]);
+    await request(app.getHttpServer())
+      .get('/auth-test')
+      .set('Authorization', authorization)
+      .expect(403);
+
+    expect(lookupAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['pending', 'inactive', 'deletion_pending'])(
+    'rejects access for an account with status %s',
+    async (status) => {
+      lookupAccount.mockResolvedValue([{ id: 'user-123', status }]);
+
+      await request(app.getHttpServer())
+        .get('/auth-test')
+        .set('Authorization', 'Bearer ' + createToken())
+        .expect(403);
+    },
+  );
+
+  it('allows an existing Auth identity to onboard without an application account', async () => {
+    lookupAccount.mockResolvedValue([]);
+
+    await request(app.getHttpServer())
+      .get('/auth-test')
+      .set('Authorization', 'Bearer ' + createToken())
+      .expect(200);
+
+    expect(assertUserExists).toHaveBeenCalledWith('supabase-user-123');
+  });
+
+  it('rejects a still-valid token after the user and Auth identity are deleted', async () => {
+    lookupAccount.mockResolvedValue([]);
+    assertUserExists.mockRejectedValue(new UnauthorizedException());
+
+    await request(app.getHttpServer())
+      .get('/auth-test')
+      .set('Authorization', 'Bearer ' + createToken())
+      .expect(401);
   });
 
   it('rejects a missing bearer token', async () => {
