@@ -1,4 +1,5 @@
 import {
+  hashKey,
   keepPreviousData,
   useMutation,
   useQuery,
@@ -4245,7 +4246,12 @@ export function useAcceptInvitation(token: string) {
         { method: "POST" },
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries();
+      // A used link reports itself as unavailable. Keep its loaded details so
+      // the page can confirm the acceptance.
+      const accepted = hashKey(apiKeys.invitation(token));
+      await queryClient.invalidateQueries({
+        predicate: ({ queryHash }) => queryHash !== accepted,
+      });
     },
   });
 }
