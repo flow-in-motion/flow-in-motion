@@ -77,4 +77,14 @@ describe('SupabaseAdminService', () => {
       ServiceUnavailableException,
     );
   });
+
+  it('completes a retry only on an explicit already-deleted response', async () => {
+    const service = new SupabaseAdminService(config);
+    deleteUser.mockResolvedValueOnce({ error: { code: 'user_not_found' } });
+    await expect(service.deleteUser('auth-user-1')).resolves.toBeUndefined();
+    deleteUser.mockResolvedValueOnce({ error: { status: 404 } });
+    await expect(service.deleteUser('auth-user-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
 });

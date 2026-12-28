@@ -6,6 +6,7 @@ import pino from 'pino';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { envValidationSchema } from './config/env.validation';
+import { safeRequestUrl } from './config/safe-request-url';
 import { DbModule } from './db/db.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
@@ -71,7 +72,7 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
                 return {
                   id: req.id,
                   method: req.method,
-                  url: req.url,
+                  url: safeRequestUrl(req.url),
                 };
               },
             },

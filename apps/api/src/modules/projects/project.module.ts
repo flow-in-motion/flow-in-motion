@@ -1,5 +1,5 @@
 // apps/api/src/modules/projects/project.module.ts
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { EnumModule } from '../enum/enum.module';
 import { MembershipsModule } from '../memberships/memberships.module';
 import { UsersModule } from '../users/users.module';
@@ -15,7 +15,7 @@ import { ProjectsService } from './services/projects.service';
   imports: [
     UsersModule,
     EnumModule,
-    ProjectCollaboratorsModule,
+    forwardRef(() => ProjectCollaboratorsModule),
     TenantSequencesModule,
     MembershipsModule,
   ],

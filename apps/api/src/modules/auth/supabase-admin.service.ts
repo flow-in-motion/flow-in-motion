@@ -38,7 +38,7 @@ export class SupabaseAdminService {
     const { data, error } =
       await this.getClient().auth.admin.getUserById(authUserId);
 
-    if (error || !data.user) {
+    if (error || data.user?.id !== authUserId) {
       throw new UnauthorizedException(
         'Authentication account no longer exists',
       );
@@ -48,7 +48,9 @@ export class SupabaseAdminService {
   async deleteUser(authUserId: string): Promise<void> {
     const { error } = await this.getClient().auth.admin.deleteUser(authUserId);
 
-    if (error) {
+    // Retrying a committed deletion after a lost response or failed SQL
+    // commit is safe only when Auth explicitly confirms this user is gone.
+    if (error && error.code !== 'user_not_found') {
       throw new ServiceUnavailableException(
         'The authentication account could not be deleted',
       );

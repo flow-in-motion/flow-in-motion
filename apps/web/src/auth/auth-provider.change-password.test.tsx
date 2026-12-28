@@ -22,10 +22,13 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   onAuthStateChange: vi.fn(),
   signInWithPassword: vi.fn(),
+  setApiAccessToken: vi.fn(),
   signOut: vi.fn(),
   updateUser: vi.fn(),
   unsubscribe: vi.fn(),
 }));
+
+vi.mock("@/api/client", () => ({ setApiAccessToken: mocks.setApiAccessToken }));
 
 vi.mock("@/auth/supabase-client", () => ({
   supabase: {
@@ -43,6 +46,7 @@ import { AppAuthProvider, useAuth } from "@/auth/auth-provider";
 
 describe("AppAuthProvider password changes", () => {
   beforeEach(() => {
+    mocks.setApiAccessToken.mockReset();
     mocks.getSession.mockReset().mockResolvedValue({
       data: { session },
       error: null,
@@ -59,6 +63,34 @@ describe("AppAuthProvider password changes", () => {
       error: null,
     });
     mocks.signOut.mockReset().mockResolvedValue({ error: null });
+  });
+
+  it("uses the fresh session immediately after password confirmation", async () => {
+    mocks.signInWithPassword.mockResolvedValueOnce({
+      data: { session: { ...session, access_token: "fresh-token" } },
+      error: null,
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.verifyCurrentPassword("current-password");
+      expect(mocks.setApiAccessToken).toHaveBeenCalledWith("fresh-token");
+    });
+  });
+
+  it("rejects confirmation for a different account", async () => {
+    mocks.signInWithPassword.mockResolvedValueOnce({
+      data: { session: { ...session, user: { ...session.user, id: "other" } } },
+      error: null,
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await expect(
+      result.current.verifyCurrentPassword("current-password"),
+    ).rejects.toThrow("Could not confirm");
+    expect(mocks.setApiAccessToken).not.toHaveBeenCalled();
   });
 
   function wrapper({ children }: { children: ReactNode }) {

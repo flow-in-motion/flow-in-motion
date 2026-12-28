@@ -56,8 +56,10 @@ export class TaskMembersController {
     @Param('tenantId') tenantId: string,
     @Param('taskId') taskId: string,
     @Body() dto: AddMemberDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.add(tenantId, taskId, dto.userId);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.add(tenantId, taskId, dto.userId, user.id);
   }
 
   @ApiOperation({ summary: "Remove a user's access to this shared task" })
@@ -67,7 +69,9 @@ export class TaskMembersController {
     @Param('tenantId') tenantId: string,
     @Param('taskId') taskId: string,
     @Param('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.remove(tenantId, taskId, userId);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.remove(tenantId, taskId, userId, user.id);
   }
 }

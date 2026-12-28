@@ -1,10 +1,12 @@
 // apps/api/src/modules/project-collaborators/services/project-collaborators.service.ts
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { EnumRepository } from '../../enum/repositories/enum.repository';
+import { ProjectsRepository } from '../../projects/repositories/projects.repository';
 import { UsersService } from '../../users/users.service';
 import { ProjectCollaboratorsRepository } from '../repositories/project-collaborators.repository';
 
@@ -12,29 +14,40 @@ import { ProjectCollaboratorsRepository } from '../repositories/project-collabor
 export class ProjectCollaboratorsService {
   constructor(
     private readonly repository: ProjectCollaboratorsRepository,
+    private readonly projectsRepository: ProjectsRepository,
     private readonly enumRepository: EnumRepository,
     private readonly usersService: UsersService,
   ) {}
 
   /**
-   * The collaborator list is itself only visible to someone who is already
-   * a collaborator on the project (the project owner is always inserted as
-   * a collaborator at creation time, so this single check covers both).
+   * Only the project owner and existing collaborators can view the roster.
    */
   async list(tenantId: string, projectId: string, callerUserId: string) {
-    const membership = await this.repository.findByProjectAndUser(
-      tenantId,
-      projectId,
-      callerUserId,
-    );
-    if (!membership) {
+    const project = await this.projectsRepository.findById(tenantId, projectId);
+    if (
+      !project ||
+      (project.userId !== callerUserId &&
+        !(await this.repository.findByProjectAndUser(
+          tenantId,
+          projectId,
+          callerUserId,
+        )))
+    ) {
       throw new NotFoundException('Project not found');
     }
     const rows = await this.repository.findByProject(tenantId, projectId);
     return this.withDisplayValues(rows);
   }
 
-  async add(tenantId: string, projectId: string, userId: string, role: string) {
+  async add(
+    tenantId: string,
+    projectId: string,
+    userId: string,
+    role: string,
+    callerUserId: string,
+  ) {
+    await this.assertOwner(tenantId, projectId, callerUserId);
+
     const existing = await this.repository.findByProjectAndUser(
       tenantId,
       projectId,
@@ -66,7 +79,13 @@ export class ProjectCollaboratorsService {
     projectId: string,
     userId: string,
     role: string,
+    callerUserId: string,
   ) {
+    await this.assertOwner(tenantId, projectId, callerUserId);
+    if (userId === callerUserId && role !== 'Owner') {
+      throw new ForbiddenException('The project owner role cannot be changed');
+    }
+
     const roleId = await this.resolveRole(role);
 
     const row = await this.repository.updateRole(
@@ -82,12 +101,38 @@ export class ProjectCollaboratorsService {
     return shaped;
   }
 
-  async remove(tenantId: string, projectId: string, userId: string) {
+  async remove(
+    tenantId: string,
+    projectId: string,
+    userId: string,
+    callerUserId: string,
+  ) {
+    await this.assertOwner(tenantId, projectId, callerUserId);
+    if (userId === callerUserId) {
+      throw new ForbiddenException('The project owner cannot be removed');
+    }
+
     const row = await this.repository.delete(tenantId, projectId, userId);
     if (!row) {
       throw new NotFoundException('Collaborator not found on this project');
     }
     return row;
+  }
+
+  private async assertOwner(
+    tenantId: string,
+    projectId: string,
+    callerUserId: string,
+  ) {
+    const project = await this.projectsRepository.findById(tenantId, projectId);
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+    if (project.userId !== callerUserId) {
+      throw new ForbiddenException(
+        'Only the project owner can manage collaborators',
+      );
+    }
   }
 
   private async withDisplayValues<T extends { roleId: string; userId: string }>(

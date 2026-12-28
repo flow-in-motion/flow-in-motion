@@ -87,7 +87,7 @@
             "bearer": []
           }
         ],
-        "summary": "Search users by name or email, across all workspaces",
+        "summary": "Search known collaborators and contacts from previous invitations",
         "tags": [
           "users"
         ]

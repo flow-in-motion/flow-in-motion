@@ -13,7 +13,6 @@ import type { PoolClient } from 'pg';
 import * as schema from '@research-tracker/migrations';
 import { DrizzleService } from './drizzle.service';
 import { requestContextStorage } from './request-context';
-import { UsersService } from '../modules/users/users.service';
 import type { AuthenticatedPrincipal } from '../modules/auth/jwt.strategy';
 
 interface AuthenticatedRequest extends Request {
@@ -42,7 +41,6 @@ export function buildRequestSetupSql(
 export class RequestContextInterceptor implements NestInterceptor {
   constructor(
     private readonly drizzle: DrizzleService,
-    private readonly usersService: UsersService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -66,7 +64,9 @@ export class RequestContextInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const handler = context.getHandler();
     if (
+      Reflect.getMetadata('ownsRequestTransaction', handler) === true ||
       req.originalUrl === '/health' ||
       req.originalUrl.startsWith('/health/')
     ) {
@@ -82,17 +82,8 @@ export class RequestContextInterceptor implements NestInterceptor {
     const tenantIdMatch = req.originalUrl.match(/\/tenant\/([^/]+)/);
     const tenantId = tenantIdMatch?.[1] ?? null;
 
-    // req.user only exists here because JwtAuthGuard already ran and
-    // cryptographically verified the token — this interceptor runs AFTER
-    // guards, so we only ever trust an identity that's already been proven
-    // genuine. Never decode the raw JWT ourselves here.
-    let userId: string | null = null;
-    if (req.user?.sub) {
-      const user = await this.usersService
-        .findByExternalAuthId(req.user.sub)
-        .catch(() => undefined);
-      userId = user?.id ?? null;
-    }
+    // The JWT strategy checked the identity and loaded its application user ID.
+    const userId = req.user?.applicationUserId ?? null;
 
     const client = await this.drizzle.getClient();
     const tx = drizzle(client, { schema });

@@ -745,6 +745,50 @@ describe('NotesService', () => {
     });
   });
 
+  describe('visibility permissions', () => {
+    const shared = {
+      id: 'note-1',
+      tenantId: 'tenant-1',
+      createdBy: 'owner-1',
+      visibilityId: 'visibility-shared-id',
+    };
+
+    beforeEach(() => {
+      repository.findById.mockResolvedValue(shared);
+      enumRepository.findValuesByIds.mockResolvedValue(
+        new Map([['visibility-shared-id', 'Shared']]),
+      );
+      noteMembers.findByNoteAndUser.mockResolvedValue({
+        userId: 'member-1',
+      });
+    });
+
+    it('denies collaborators from changing visibility and clearing the roster', async () => {
+      await expect(
+        service.update('tenant-1', 'note-1', 'member-1', {
+          visibility: 'Private',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(noteMembers.deleteAllForNote).not.toHaveBeenCalled();
+    });
+
+    it('lets collaborators edit other fields when the form echoes visibility', async () => {
+      repository.update.mockResolvedValue({ ...shared, title: 'Renamed' });
+
+      await service.update('tenant-1', 'note-1', 'member-1', {
+        title: 'Renamed',
+        visibility: 'Shared',
+      });
+
+      expect(repository.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        expect.objectContaining({ title: 'Renamed', visibilityId: undefined }),
+      );
+    });
+  });
+
   describe('update', () => {
     it.each([
       ['sets', '2026-11-20'],

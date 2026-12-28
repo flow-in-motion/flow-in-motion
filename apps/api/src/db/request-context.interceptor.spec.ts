@@ -8,14 +8,16 @@ import {
   buildRequestSetupSql,
   RequestContextInterceptor,
 } from './request-context.interceptor';
-import { UsersService } from '../modules/users/users.service';
-
-function executionContext(originalUrl: string): ExecutionContext {
+function executionContext(
+  originalUrl: string,
+  handler = () => undefined,
+): ExecutionContext {
   return {
+    getHandler: () => handler,
     switchToHttp: () => ({
       getRequest: () => ({
         originalUrl,
-        user: { sub: 'supabase-user-1' },
+        user: { sub: 'supabase-user-1', applicationUserId: 'user-1' },
       }),
     }),
   } as unknown as ExecutionContext;
@@ -51,13 +53,10 @@ describe('RequestContextInterceptor', () => {
     const drizzle = {
       getClient,
     } as unknown as DrizzleService;
-    const users = {
-      findByExternalAuthId: jest.fn().mockResolvedValue({ id: 'user-1' }),
-    } as unknown as UsersService;
     const config = {
       get: jest.fn().mockReturnValue(7_500),
     } as unknown as ConfigService;
-    const interceptor = new RequestContextInterceptor(drizzle, users, config);
+    const interceptor = new RequestContextInterceptor(drizzle, config);
     const next = { handle: () => of({ ok: true }) } as CallHandler;
 
     await expect(
@@ -88,7 +87,6 @@ describe('RequestContextInterceptor', () => {
     } as unknown as DrizzleService;
     const interceptor = new RequestContextInterceptor(
       drizzle,
-      {} as UsersService,
       {} as ConfigService,
     );
 
@@ -99,6 +97,26 @@ describe('RequestContextInterceptor', () => {
         }),
       ),
     ).resolves.toEqual({ status: 'ok' });
+
+    expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('lets a handler with its own transaction manage the connection', async () => {
+    const getClient = jest.fn();
+    const interceptor = new RequestContextInterceptor(
+      { getClient } as unknown as DrizzleService,
+      {} as ConfigService,
+    );
+    const handler = () => undefined;
+    Reflect.defineMetadata('ownsRequestTransaction', true, handler);
+
+    await expect(
+      lastValueFrom(
+        interceptor.intercept(executionContext('/api/v1/me', handler), {
+          handle: () => of(undefined),
+        }),
+      ),
+    ).resolves.toBeUndefined();
 
     expect(getClient).not.toHaveBeenCalled();
   });
