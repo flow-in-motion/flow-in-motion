@@ -78,4 +78,36 @@ describe('envValidationSchema', () => {
 
     expect(error).toBeUndefined();
   });
+
+  describe('Supabase project verification', () => {
+    const staging = {
+      NODE_ENV: 'production',
+      APP_URL: 'https://staging.flow-in-motion.example',
+      POSTGRES_HOST: 'aws-0-ap-southeast-2.pooler.supabase.com',
+      POSTGRES_PORT: 6543,
+      POSTGRES_DB: 'postgres',
+      POSTGRES_SSL_MODE: 'verify-full',
+      POSTGRES_SSL_CA: 'certificate',
+      POSTGRES_VERIFY_SUPABASE_PROJECT: 'true',
+      POSTGRES_RUNTIME_USER: 'runtime-user.abcdefghijklmnopqrst',
+      POSTGRES_RUNTIME_PASSWORD: 'runtime-password',
+      SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    };
+
+    it('accepts the staging project’s verified transaction pooler', () => {
+      expect(envValidationSchema.validate(staging).error).toBeUndefined();
+    });
+
+    it.each([
+      { POSTGRES_RUNTIME_USER: 'runtime-user.zyxwvutsrqponmlkjihg' },
+      { POSTGRES_SSL_MODE: 'require' },
+      { POSTGRES_HOST: 'pooler.supabase.com.example.org' },
+    ])('rejects a mismatched database connection (%j)', (overrides) => {
+      const { error } = envValidationSchema.validate({
+        ...staging,
+        ...overrides,
+      });
+      expect(error?.message).toContain('configured Supabase project');
+    });
+  });
 });

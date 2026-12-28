@@ -11,6 +11,12 @@ const DATABASE_ENV_KEYS = [
   'POSTGRES_RUNTIME_PASSWORD',
 ] as const;
 
+const OPTIONAL_DATABASE_ENV_KEYS = [
+  'POSTGRES_SSL_MODE',
+  'POSTGRES_SSL_CA',
+  'SUPABASE_SECRET_KEY',
+] as const;
+
 type FetchSecret = (secretId: string) => Promise<string | undefined>;
 
 const secretsManager = new SecretsManagerClient({});
@@ -74,15 +80,10 @@ export async function loadDatabaseSecretEnvironment(
     process.env[key] = value;
   }
 
-  const sslMode = values.POSTGRES_SSL_MODE;
-
-  if (typeof sslMode === 'string' && sslMode.length > 0) {
-    process.env.POSTGRES_SSL_MODE = sslMode;
-  }
-
-  const supabaseSecretKey = values.SUPABASE_SECRET_KEY;
-
-  if (typeof supabaseSecretKey === 'string' && supabaseSecretKey.length > 0) {
-    process.env.SUPABASE_SECRET_KEY = supabaseSecretKey;
+  for (const key of OPTIONAL_DATABASE_ENV_KEYS) {
+    const value = values[key];
+    if (typeof value === 'string' && value.length > 0) {
+      process.env[key] = value;
+    }
   }
 }

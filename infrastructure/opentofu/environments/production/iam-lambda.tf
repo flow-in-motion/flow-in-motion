@@ -60,6 +60,12 @@ resource "aws_iam_role" "cleanup_lambda" {
 
 data "aws_iam_policy_document" "cleanup_lambda" {
   statement {
+    sid       = "SendFailedCleanupRecords"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.cleanup_failures.arn]
+  }
+
+  statement {
     sid = "WriteLambdaLogs"
 
     actions = [
