@@ -8,6 +8,7 @@ const DATABASE_KEYS = [
   'POSTGRES_RUNTIME_USER',
   'POSTGRES_RUNTIME_PASSWORD',
   'POSTGRES_SSL_MODE',
+  'POSTGRES_SSL_CA',
   'SUPABASE_SECRET_KEY',
 ] as const;
 
@@ -52,6 +53,8 @@ describe('loadDatabaseSecretEnvironment', () => {
 
   it('loads database variables from the configured secret', async () => {
     process.env.DATABASE_SECRET_ARN = 'database-secret';
+    const certificate =
+      '-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----';
 
     const getSecret = jest.fn().mockResolvedValue(
       JSON.stringify({
@@ -60,7 +63,8 @@ describe('loadDatabaseSecretEnvironment', () => {
         POSTGRES_DB: 'postgres',
         POSTGRES_RUNTIME_USER: 'runtime-user',
         POSTGRES_RUNTIME_PASSWORD: 'runtime-password',
-        POSTGRES_SSL_MODE: 'require',
+        POSTGRES_SSL_MODE: 'verify-full',
+        POSTGRES_SSL_CA: certificate,
         SUPABASE_SECRET_KEY: 'sb_secret_test-key',
       }),
     );
@@ -71,7 +75,8 @@ describe('loadDatabaseSecretEnvironment', () => {
     expect(process.env.POSTGRES_HOST).toBe('pooler.example.com');
     expect(process.env.POSTGRES_PORT).toBe('6543');
     expect(process.env.POSTGRES_RUNTIME_USER).toBe('runtime-user');
-    expect(process.env.POSTGRES_SSL_MODE).toBe('require');
+    expect(process.env.POSTGRES_SSL_MODE).toBe('verify-full');
+    expect(process.env.POSTGRES_SSL_CA).toBe(certificate);
     expect(process.env.SUPABASE_SECRET_KEY).toBe('sb_secret_test-key');
   });
 

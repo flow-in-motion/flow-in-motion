@@ -27,5 +27,6 @@ resource "aws_scheduler_schedule" "cleanup" {
 
   depends_on = [
     aws_iam_role_policy.cleanup_scheduler,
+    aws_lambda_function_event_invoke_config.cleanup,
   ]
 }

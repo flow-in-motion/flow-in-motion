@@ -77,15 +77,54 @@ data "aws_iam_policy_document" "github_deployment" {
       "iam:PutRolePolicy",
       "iam:GetRolePolicy",
       "iam:DeleteRolePolicy",
-      "iam:PassRole",
       "iam:ListAttachedRolePolicies",
       "iam:ListInstanceProfilesForRole",
       "iam:ListRolePolicies",
     ]
 
     resources = [
-      "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/flow-in-motion-*",
+      aws_iam_role.api_lambda.arn,
+      aws_iam_role.cleanup_lambda.arn,
+      aws_iam_role.cleanup_scheduler.arn,
     ]
+  }
+
+  statement {
+    sid = "ReadDeploymentRole"
+
+    actions = [
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListInstanceProfilesForRole",
+      "iam:ListRolePolicies",
+    ]
+
+    resources = [aws_iam_role.github_deployment.arn]
+  }
+
+  statement {
+    sid       = "PassLambdaExecutionRoles"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.api_lambda.arn, aws_iam_role.cleanup_lambda.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "PassCleanupSchedulerRole"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.cleanup_scheduler.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["scheduler.amazonaws.com"]
+    }
   }
 
   statement {
@@ -131,7 +170,6 @@ data "aws_iam_policy_document" "github_deployment" {
       "secretsmanager:DescribeSecret",
       "secretsmanager:TagResource",
       "secretsmanager:UntagResource",
-      "secretsmanager:UpdateSecret",
       "secretsmanager:GetResourcePolicy",
     ]
 
@@ -155,7 +193,20 @@ data "aws_iam_policy_document" "github_deployment" {
   }
 
   statement {
-    sid = "ManageStateObjects"
+    sid = "ReadWriteState"
+
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+    ]
+
+    resources = [
+      "arn:${data.aws_partition.current.partition}:s3:::${local.state_bucket_name}/${local.state_key}",
+    ]
+  }
+
+  statement {
+    sid = "ManageStateLock"
 
     actions = [
       "s3:GetObject",
@@ -164,7 +215,7 @@ data "aws_iam_policy_document" "github_deployment" {
     ]
 
     resources = [
-      "arn:${data.aws_partition.current.partition}:s3:::${local.state_bucket_name}/${local.state_key}*",
+      "arn:${data.aws_partition.current.partition}:s3:::${local.state_bucket_name}/${local.state_key}.tflock",
     ]
   }
 }
