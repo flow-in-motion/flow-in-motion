@@ -6,14 +6,17 @@
   "scripts": {
     "test": "echo \"No tests yet\" && exit 0",
     "db:generate": "dotenv -e ../../.env -- drizzle-kit generate",
-    "db:migrate": "dotenv -e ../../.env -- drizzle-kit migrate",
+    "db:migrate": "dotenv -e ../../.env -- node scripts/run-migrations.mjs apply",
     "db:bootstrap:supabase": "dotenv -e ../../.env -- node scripts/bootstrap-roles.mjs",
-    "db:dry-run": "dotenv -e ../../.env -- node scripts/dry-run-migrations.mjs",
+    "db:dry-run": "dotenv -e ../../.env -- node scripts/run-migrations.mjs rehearse",
     "db:verify": "dotenv -e ../../.env -- node scripts/verify-database.mjs",
     "feedback:export": "dotenv -e ../../.env -- node scripts/export-feedback.mjs",
     "analytics:report": "dotenv -e ../../.env -- node scripts/export-usage-analytics.mjs",
     "build": "tsc -p tsconfig.json",
-    "prepare": "tsc -p tsconfig.json"
+    "prepare": "tsc -p tsconfig.json",
+    "db:plan": "dotenv -e ../../.env -- node scripts/run-migrations.mjs plan",
+    "db:bootstrap:local": "dotenv -e ../../.env -- node scripts/bootstrap-roles.mjs --local",
+    "db:ci": "node scripts/ci-database.mjs"
   },
   "keywords": [],
   "author": "",

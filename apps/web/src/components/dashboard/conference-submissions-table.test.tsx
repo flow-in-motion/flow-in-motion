@@ -994,7 +994,12 @@ describe("ConferenceSubmissionsTable", () => {
     })]);
     render(<MemoryRouter><ConferenceSubmissionsTable dashboardView /></MemoryRouter>);
     expect(screen.getByRole("link", { name: "Still attending" })).toBeInTheDocument();
-    expect(screen.getByText(/Preparation:/)).toHaveTextContent("Preparation: Feb 15, 2027");
+    const expectedDate = new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(2027, 1, 15));
+    expect(screen.getByText(/Preparation:/)).toHaveTextContent(`Preparation: ${expectedDate}`);
     expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
   });
 

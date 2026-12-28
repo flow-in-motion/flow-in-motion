@@ -1,6 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class PaginationQueryDto {
   @ApiPropertyOptional({ example: 1, minimum: 1, default: 1 })
@@ -10,9 +20,16 @@ export class PaginationQueryDto {
   @Min(1)
   page?: number = 1;
 
-  @ApiPropertyOptional({ oneOf: [{ type: 'integer', minimum: 1, maximum: 100 }, { type: 'string', enum: ['all'] }] })
+  @ApiPropertyOptional({
+    oneOf: [
+      { type: 'integer', minimum: 1, maximum: 100 },
+      { type: 'string', enum: ['all'] },
+    ],
+  })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => value === 'all' ? value : Number(value))
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'all' ? value : Number(value),
+  )
   @ValidateIf((_object, value: unknown) => value !== 'all')
   @IsInt()
   @Min(1)
@@ -24,7 +41,6 @@ export class PaginationQueryDto {
   @IsString()
   @MaxLength(200)
   search?: string;
-
 }
 
 /**
@@ -42,7 +58,9 @@ export class ProjectScopedPaginationQueryDto extends PaginationQueryDto {
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => value === 'true' ? true : value === 'false' ? false : value)
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
   @IsBoolean()
   projectOnly?: boolean;
 }

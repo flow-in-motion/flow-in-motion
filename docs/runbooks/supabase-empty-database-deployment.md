@@ -1,14 +1,15 @@
 # Supabase empty-database deployment
 
 Use this procedure once for a new Flow in Motion Supabase project. Do not
-create application tables manually in the dashboard.
+create application tables manually in the dashboard. For an authorized release,
+follow the [database release runbook](database-release.md).
 
 ## 1. Create two database passwords
 
 Generate and store two different strong passwords in the team password
 manager:
 
-- `research_tracker_migration`: used only by Drizzle during deployment.
+- `research_tracker_migration`: used only for application schema migrations.
 - `research_tracker_app`: used only by the NestJS Lambda at runtime.
 
 Do not reuse the Supabase `postgres` password and do not commit any password.
@@ -68,18 +69,9 @@ This must use `POSTGRES_MIGRATION_USER`, not `POSTGRES_RUNTIME_USER`.
 pnpm --filter @research-tracker/migrations db:verify
 ```
 
-The verifier fails unless:
-
-- all 27 expected application tables exist and have RLS plus a policy;
-- the complete Drizzle migration journal is present;
-- required functions exist and SECURITY DEFINER functions have a safe search path;
-- `research_tracker_app` has DML access but no elevated role attributes;
-- Supabase `anon` and `authenticated` have no direct application-table access;
-- exactly the required 34 enum/reference rows exist; and
-- every user, workspace, project, paper, task, note, invitation, and event table is empty.
-
-There are currently no application triggers; the verifier reports this as
-zero expected triggers.
+The verifier validates the complete migration ledger, table and function
+security, and reference data. Add `--empty` for a new project to check that
+application data tables are empty.
 
 ## 6. Configure Lambda
 
@@ -105,8 +97,13 @@ Do not deploy the Supabase database admin password or migration-role password
 to Lambda. The secret key is used only by the authenticated account-deletion
 endpoint and must remain server-side.
 
+On the approved staging project, verify TLS and transaction-local request
+context through the runtime pooler before handing over the API:
+
+~~~sh
+SUPABASE_POOLER_INTEGRATION_TEST=true corepack pnpm --filter @research-tracker/migrations exec dotenv -e ../../.env -- corepack pnpm --filter @research-tracker/api exec jest supabase-transaction-pooler.integration.spec.ts --runInBand
+~~~
+
 ## 7. Future schema changes
 
-Create and commit a new Drizzle migration, test it on an empty or disposable
-database, apply it using the migration role, and rerun `db:verify`. Never edit
-the production schema manually in the Supabase dashboard.
+Use the [database release runbook](database-release.md) for upgrades and recovery.

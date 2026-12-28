@@ -6,7 +6,6 @@ import {
   fundingProjects,
   fundingTasks,
   fundings,
-  moduleCollaborators,
   modules,
   projectCollaborators,
   projects,
@@ -29,6 +28,7 @@ import {
 } from 'drizzle-orm';
 import { searchPattern } from '../../../common/pagination';
 import { DrizzleService } from '../../../db/drizzle.service';
+import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
 import type {
   FundingSortDirection,
   FundingSortField,
@@ -332,31 +332,7 @@ export class FundingsRepository {
           inArray(modules.id, moduleIds),
           isNull(modules.archivedAt),
           or(isNull(projects.id), isNull(projects.archivedAt)),
-          or(
-            exists(
-              this.drizzle.db
-                .select({ id: moduleCollaborators.id })
-                .from(moduleCollaborators)
-                .where(
-                  and(
-                    eq(moduleCollaborators.moduleId, modules.id),
-                    eq(moduleCollaborators.userId, userId),
-                  ),
-                ),
-            ),
-            eq(projects.userId, userId),
-            exists(
-              this.drizzle.db
-                .select({ id: projectCollaborators.id })
-                .from(projectCollaborators)
-                .where(
-                  and(
-                    eq(projectCollaborators.projectId, projects.id),
-                    eq(projectCollaborators.userId, userId),
-                  ),
-                ),
-            ),
-          ),
+          paperListAccess(this.drizzle.db, userId),
         ),
       );
   }

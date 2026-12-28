@@ -15,24 +15,49 @@ describe('list query scope and summaries', () => {
     return { queries, service: { db } as unknown as DrizzleService };
   }
 
-  it.each([TasksRepository, NotesRepository])('filters direct project items before LIMIT and uses the same scope for counts', async (Repository) => {
-    const { queries, service } = setup();
-    await new Repository(service).findVisibleByTenant('tenant-a', 'user-a', 20, 20, 'project-a', '50%', true);
-    expect(queries).toHaveLength(2);
-    for (const query of queries) {
-      expect(query.sql).toContain('"module_id" is null');
-      expect(query.sql).toContain('ilike');
-      expect(query.params).toEqual(expect.arrayContaining(['tenant-a', 'user-a', 'project-a', '%50\\%%']));
-      expect(query.sql).toContain('exists');
-    }
-    const page = queries.find((query) => query.sql.includes('limit'))!;
-    expect(page.sql.indexOf('"module_id" is null')).toBeLessThan(page.sql.indexOf('limit'));
-    expect(page.params.slice(-2)).toEqual([20, 20]);
-  });
+  it.each([TasksRepository, NotesRepository])(
+    'filters direct project items before LIMIT and uses the same scope for counts',
+    async (Repository) => {
+      const { queries, service } = setup();
+      await new Repository(service).findVisibleByTenant(
+        'tenant-a',
+        'user-a',
+        20,
+        20,
+        'project-a',
+        '50%',
+        true,
+      );
+      expect(queries).toHaveLength(2);
+      for (const query of queries) {
+        expect(query.sql).toContain('"module_id" is null');
+        expect(query.sql).toContain('ilike');
+        expect(query.params).toEqual(
+          expect.arrayContaining([
+            'tenant-a',
+            'user-a',
+            'project-a',
+            '%50\\%%',
+          ]),
+        );
+        expect(query.sql).toContain('exists');
+      }
+      const page = queries.find((query) => query.sql.includes('limit'))!;
+      expect(page.sql.indexOf('"module_id" is null')).toBeLessThan(
+        page.sql.indexOf('limit'),
+      );
+      expect(page.params.slice(-2)).toEqual([20, 20]);
+    },
+  );
 
   it('counts review stages by value across global and tenant stage IDs in the existing count query', async () => {
     const { queries, service } = setup();
-    await new ProjectModulesRepository(service).findVisibleActiveByTenant('tenant-a', 'user-a', 0, 20);
+    await new ProjectModulesRepository(service).findVisibleActiveByTenant(
+      'tenant-a',
+      'user-a',
+      0,
+      20,
+    );
     expect(queries).toHaveLength(2);
     const count = queries.find((query) => query.sql.includes('count(*)'))!;
     expect(count.sql).toContain('Submitted, Under Review');
@@ -48,13 +73,29 @@ describe('list query scope and summaries', () => {
     const repository = new ProjectModulesRepository(service);
 
     await repository.findVisibleActiveByTenant(
-      'tenant-a', 'user-a', 0, 20, undefined, undefined, 'alphabetical', 'asc',
+      'tenant-a',
+      'user-a',
+      0,
+      20,
+      undefined,
+      undefined,
+      'alphabetical',
+      'asc',
     );
     await repository.findVisibleActiveByTenant(
-      'tenant-a', 'user-a', 0, 20, undefined, undefined, 'progress', 'desc',
+      'tenant-a',
+      'user-a',
+      0,
+      20,
+      undefined,
+      undefined,
+      'progress',
+      'desc',
     );
 
-    const pageQueries = queries.filter((query) => !query.sql.includes('count(*)'));
+    const pageQueries = queries.filter(
+      (query) => !query.sql.includes('count(*)'),
+    );
     expect(pageQueries).toHaveLength(2);
     expect(pageQueries[0]!.sql).toContain('btrim');
     expect(pageQueries[0]!.sql).toContain('order by');
@@ -65,7 +106,12 @@ describe('list query scope and summaries', () => {
 
   it('counts open tasks including unset statuses without another query', async () => {
     const { queries, service } = setup();
-    await new TasksRepository(service).findVisibleByTenant('tenant-a', 'user-a', 0, 20);
+    await new TasksRepository(service).findVisibleByTenant(
+      'tenant-a',
+      'user-a',
+      0,
+      20,
+    );
     expect(queries).toHaveLength(2);
     const count = queries.find((query) => query.sql.includes('count(*)'))!;
     expect(count.sql).toContain('"status_id" is null');

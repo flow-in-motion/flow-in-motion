@@ -100,7 +100,12 @@ export class ProjectInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(projectInvitations)
       .set({ ...values, status: 'pending', updatedAt: new Date() })
-      .where(eq(projectInvitations.id, id))
+      .where(
+        and(
+          eq(projectInvitations.id, id),
+          eq(projectInvitations.status, 'draft'),
+        ),
+      )
       .returning();
     return row;
   }
@@ -109,7 +114,12 @@ export class ProjectInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(projectInvitations)
       .set({ status: 'accepted', updatedAt: new Date() })
-      .where(eq(projectInvitations.id, id))
+      .where(
+        and(
+          eq(projectInvitations.id, id),
+          eq(projectInvitations.status, 'pending'),
+        ),
+      )
       .returning();
     return row;
   }

@@ -14,6 +14,10 @@ import { EnumRepository } from '../../enum/repositories/enum.repository';
 import { ProjectsRepository } from '../../projects/repositories/projects.repository';
 import { DrizzleService } from '../../../db/drizzle.service';
 import {
+  completeInvitationAcceptance,
+  mapInvitationWriteError,
+} from '../../../common/invitation-acceptance';
+import {
   DUPLICATE_COLLABORATOR_MESSAGE,
   isEmailAlreadyOnEntity,
 } from '../../../common/collaborator-email-check';
@@ -131,10 +135,12 @@ export class ProjectInvitationsService {
     const tokenHash = hashInvitationToken(rawToken);
     const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
-    const invitation = await this.repository.markSent(id, {
-      token: tokenHash,
-      expiresAt,
-    });
+    const invitation = await this.repository
+      .markSent(id, {
+        token: tokenHash,
+        expiresAt,
+      })
+      .catch(mapInvitationWriteError);
     if (!invitation) {
       throw new ConflictException('Failed to send invitation');
     }
@@ -148,18 +154,20 @@ export class ProjectInvitationsService {
   }
 
   async preview(rawToken: string) {
-    const invitation = await this.repository.findByToken(
-      hashInvitationToken(rawToken),
-    );
+    const tokenHash = hashInvitationToken(rawToken);
+    const invitation = await this.repository.findByToken(tokenHash);
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
     const titleResult = await this.drizzle.db.execute(
-      sql`SELECT find_project_title_for_invitation(${invitation.projectId}) as title`,
+      sql`SELECT title FROM public.resolve_invitation_target('project', ${tokenHash})`,
     );
     const projectTitle =
       (titleResult.rows[0] as { title: string | null } | undefined)?.title ??
       null;
+    if (projectTitle === null) {
+      throw new GoneException('This invitation is no longer available');
+    }
     const { token: _hash, ...safeInvitation } = invitation;
     return { ...safeInvitation, projectTitle };
   }
@@ -196,25 +204,19 @@ export class ProjectInvitationsService {
       throw new NotFoundException(`Unknown project role: "${invitation.role}"`);
     }
 
-    const tenantResult = await this.drizzle.db.execute(
-      sql`SELECT find_project_tenant_for_invitation(${invitation.projectId}) AS tenant_id`,
+    return completeInvitationAcceptance(
+      this.drizzle.db,
+      'project',
+      tokenHash,
+      (tenantId) =>
+        this.collaboratorsRepository.create({
+          tenantId,
+          projectId: invitation.projectId,
+          userId,
+          roleId: roleId.id,
+        }),
+      () => this.repository.markAccepted(invitation.id),
     );
-    const tenantId =
-      (tenantResult.rows[0] as { tenant_id: string | null } | undefined)
-        ?.tenant_id ?? null;
-
-    if (!tenantId) {
-      throw new NotFoundException('Project not found');
-    }
-
-    await this.collaboratorsRepository.create({
-      tenantId,
-      projectId: invitation.projectId,
-      userId,
-      roleId: roleId.id,
-    });
-
-    return this.repository.markAccepted(invitation.id);
   }
 
   async revoke(projectId: string, id: string) {

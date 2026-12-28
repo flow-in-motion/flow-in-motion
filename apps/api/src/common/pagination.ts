@@ -29,7 +29,9 @@ export function listPageSize(pageSize: number | 'all'): number {
 }
 export function assertAllFits(pageSize: number | 'all', totalItems: number) {
   if (pageSize === 'all' && totalItems > MAX_ALL_ITEMS) {
-    throw new BadRequestException(`All is limited to ${MAX_ALL_ITEMS} items. Choose 20, 50 or 100, or narrow your search.`);
+    throw new BadRequestException(
+      `All is limited to ${MAX_ALL_ITEMS} items. Choose 20, 50 or 100, or narrow your search.`,
+    );
   }
 }
 

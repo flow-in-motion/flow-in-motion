@@ -680,6 +680,41 @@
       "when": 1796875652753,
       "tag": "0112_ethics_application_data_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796947200000,
+      "tag": "0113_restrict_runtime_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1798464439445,
+      "tag": "0114_scope_roster_invitation_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798464439446,
+      "tag": "0115_align_funding_paper_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798464439447,
+      "tag": "0116_account_deletion_invitation_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798464439448,
+      "tag": "0117_bind_invitation_target_to_token",
+      "breakpoints": true
     }
   ]
 }
