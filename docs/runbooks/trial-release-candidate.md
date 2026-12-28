@@ -42,7 +42,7 @@ pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
 | Gate | Needed |
 | --- | --- |
 | Hosted staging | Approve accounts, window and spending, then follow the [staging plan](staging-provisioning-approval.md) |
-| Production database parity | Record the PostgreSQL major version and the migration ledger with `db:plan`. The rehearsed baseline is `0112`. |
+| Production database parity | PostgreSQL is 17.6 (Supabase project metadata, 29 December 2026). The migration ledger is unread. See [Production ledger check](#production-ledger-check). |
 | Coordinated release | Approve a quiet window. Schema and application must ship together. See the [database runbook](database-release.md). |
 | Email | Auth SMTP is off and SES is in its sandbox |
 | Capacity and alerts | Lambda concurrency is 10. Alert recipients and a backup responder are unconfirmed. |
@@ -57,8 +57,39 @@ pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
 - Automated accessibility checks on five pages found one rule failing: small
   sidebar and calendar labels have a contrast of 3.39 to 1 where 4.5 to 1 is
   required. Left for the separate branding work.
-- Development-only packages have 54 advisories, 8 critical, in test, lint and
-  build tools. None ship to production.
+- Development-only packages have 6 advisories: 1 high and 5 moderate, down from
+  54 with 8 critical. None ship to production. The high one is `parse5`, used by
+  jsdom 25 to parse markup from our own tests. jsdom 27 and later clear it but
+  break the outside-click tests. The rest are `esbuild` under drizzle-kit, and
+  `glob` and `minimatch` under the Nest CLI, Jest and ESLint, which read only
+  repository-controlled input.
+- CI tests PostgreSQL 16 while production runs 17. The migration gate and API
+  database tests also pass locally on 17.
 - `apps/web/openapi.json` omits many current endpoints, as it does on `main`.
 - Migrations have no down scripts. Invitation links stop working if the
   application is rolled back without a forward fix.
+
+## Production ledger check
+
+Production's dashboard shows a Supabase migration history ending at
+`ethics_application_data_sharing`, which corresponds to `0112`. The release
+runner reads a different table, `drizzle.__drizzle_migrations`. If that table is
+missing, `db:plan` and `db:migrate` stop and ask for reconciliation, so settle
+this before booking the release window.
+
+These statements only read migration metadata:
+
+```sql
+SELECT current_setting('server_version') AS version,
+       to_regclass('drizzle.__drizzle_migrations') AS drizzle_ledger,
+       to_regclass('supabase_migrations.schema_migrations') AS supabase_ledger;
+
+-- If drizzle_ledger is not null:
+SELECT created_at, hash FROM drizzle.__drizzle_migrations ORDER BY created_at;
+
+-- If supabase_ledger is not null:
+SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version;
+```
+
+A matching ledger proves which migrations were recorded. It does not prove that
+columns, grants and policies are unchanged, which needs a schema-only comparison.
