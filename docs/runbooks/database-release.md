@@ -2,15 +2,16 @@
 
 ## Trial gate for 15 January 2027
 
-CI applies migrations only to a job-scoped PostgreSQL 16 service with
-synthetic credentials. The CI-triggered backend deployment waits for this check. Enabling production
+CI applies migrations only to a job-scoped PostgreSQL 17 service with
+synthetic credentials. That matches production's major version. The
+CI-triggered backend deployment waits for this check. Enabling production
 migration automation requires verified production parity and explicit
 deployment authorization.
 
 ## Developer and CI verification
 
 For application development, follow the [local setup](../../README.md#local-development-setup).
-For the migration gate, start a fresh PostgreSQL 16 cluster bound to
+For the migration gate, start a fresh PostgreSQL 17 cluster bound to
 `127.0.0.1` with no Flow in Motion or Supabase roles. Use a disposable
 admin account that can create databases and roles. Supply its URL in
 `FLOW_DB_CI_ADMIN_URL`, pointing to the cluster's `postgres` database, and run:

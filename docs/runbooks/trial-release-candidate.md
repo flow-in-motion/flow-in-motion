@@ -11,7 +11,7 @@ provisioned. The open gates below decide whether the trial can start.
 
 | Check | Result |
 | --- | --- |
-| Migration gate (`db:ci`): clean install, 103 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 15, 16, 17 and 18. CI uses 16. |
+| Migration gate (`db:ci`): clean install, 103 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 15, 16, 17 and 18. CI uses 17, as production does. |
 | API suite as the restricted runtime role on a freshly migrated database | 19 of 19 on each version |
 | API and web tests | 1,245 and 1,215 passed |
 | Opt-in local suites: account deletion, user directory, trial usage, six earlier migration suites | Pass |
@@ -42,7 +42,7 @@ pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
 | Gate | Needed |
 | --- | --- |
 | Hosted staging | Approve accounts, window and spending, then follow the [staging plan](staging-provisioning-approval.md) |
-| Production database parity | PostgreSQL is 17.6 (Supabase project metadata, 29 December 2026). The migration ledger is unread. See [Production ledger check](#production-ledger-check). |
+| Production database parity | PostgreSQL is 17.6 (Supabase project metadata, 29 December 2026). Both ledger tables exist, but their contents are unread. See [Production ledger check](#production-ledger-check). |
 | Coordinated release | Approve a quiet window. Schema and application must ship together. See the [database runbook](database-release.md). |
 | Email | Auth SMTP is off and SES is in its sandbox |
 | Capacity and alerts | Lambda concurrency is 10. Alert recipients and a backup responder are unconfirmed. |
@@ -63,8 +63,12 @@ pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
   break the outside-click tests. The rest are `esbuild` under drizzle-kit, and
   `glob` and `minimatch` under the Nest CLI, Jest and ESLint, which read only
   repository-controlled input.
-- CI tests PostgreSQL 16 while production runs 17. The migration gate and API
-  database tests also pass locally on 17.
+- The deploy workflow builds in a job without cloud credentials and deploys in
+  one that runs no packages. This stops a compromised build tool from taking
+  the AWS role. It does not stop one from altering the Lambda package itself.
+  The first run on `main` is also the first test on GitHub, and it deploys.
+- `docker-compose.yml` stays on PostgreSQL 16, because changing it would stop
+  existing local database volumes from starting.
 - `apps/web/openapi.json` omits many current endpoints, as it does on `main`.
 - Migrations have no down scripts. Invitation links stop working if the
   application is rolled back without a forward fix.
@@ -77,7 +81,16 @@ runner reads a different table, `drizzle.__drizzle_migrations`. If that table is
 missing, `db:plan` and `db:migrate` stop and ask for reconciliation, so settle
 this before booking the release window.
 
-These statements only read migration metadata:
+On 29 December 2026 the first query below returned version 17.6 and found both
+tables. The other two have not been run.
+
+Use the Supabase dashboard's SQL editor. Do not use
+`supabase db query --linked` or `supabase migration list` without a database
+password: before running anything, the CLI creates or refreshes a temporary
+write-capable role, `cli_login_postgres`, in the target database.
+
+These statements only read migration metadata. Run each `SELECT` between
+`BEGIN TRANSACTION READ ONLY;` and `COMMIT;`:
 
 ```sql
 SELECT current_setting('server_version') AS version,

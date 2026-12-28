@@ -91,3 +91,34 @@ Proposed pass criteria are API p95 at or below 2 seconds for reads and 3 seconds
 | Database release integration | The combined revision is verified locally on the integration branch. The hosted verifier output is pending. The database workstream owns production schema and ledger parity. |
 
 Before provisioning, record approval of the staging AWS account, Supabase organization, spending ceiling, reviewer, window, combined commit and cleanup authority. Before the outbound drills, record approval of the sender, SMTP provider and operations mailbox. Confirm the backup responder before operational sign-off. Keep credential values and participant data outside the approval record.
+
+## Zero-cost alternatives
+
+Checked against published pricing on 29 December 2026. Nothing was provisioned.
+
+| Option | Covers | Does not cover |
+| --- | --- | --- |
+| **Supabase local stack on GitHub Actions**. Standard runners are free for this public repository. | Real Supabase Auth, email templates with a test inbox, migrations on Supabase's PostgreSQL image, browser journeys | Lambda, pooler, delivery to real inboxes, capacity, managed restore |
+| **Supabase Free project** in a separate Free organization | Hosted Auth, pooler, provider roles, migration and ledger verification | Backups are not included. Projects pause after a week idle and hold 500 MB. Built-in email sends 2 messages an hour, to organization members only. Load results would not represent production's compute. |
+| **New AWS account on the Free account plan** | Lambda, HTTP API, alarms and Amplify with no charges while on the plan | Ends after six months or when credits run out. The plan is for new customers, and joining an AWS Organization converts it to a paid plan. |
+
+Constraints to settle first:
+
+- Each person can own or administer two active Free Supabase projects in total.
+- Do not put staging in the production AWS account. It would share the Lambda
+  concurrency of 10, and Amplify's free Basic plan pauses sites once the
+  account's allowance is used.
+- The managed restore drill has no free equivalent. A `pg_dump` restore proves
+  the data can be rebuilt, but not Supabase's own recovery process.
+
+Suggested order: the GitHub Actions rehearsal, then a Supabase Free project with
+a new AWS Free plan account. Keep the paid Micro project for the restore drill.
+At the hourly rate above, three days plus a 24-hour restore target is about
+US$1.30, if spending is approved later.
+
+Sources: [Supabase pricing](https://supabase.com/pricing) ·
+[Supabase billing FAQ](https://supabase.com/docs/guides/platform/billing-faq) ·
+[Built-in email limits](https://supabase.com/docs/guides/auth/auth-smtp) ·
+[AWS Free account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) ·
+[Amplify pricing](https://aws.amazon.com/amplify/pricing/) ·
+[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)

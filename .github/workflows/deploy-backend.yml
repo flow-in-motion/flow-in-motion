@@ -9,30 +9,31 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: production-backend
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Runs repository and dependency code, so it gets no cloud identity,
+  # environment or secrets.
+  build:
+    # CI also runs for pull requests, and a fork's branch can be called main.
+    # Only a push to this repository may reach production.
     if: >-
       (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success') ||
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    environment: production
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
       SAM_CLI_TELEMETRY: "0"
       TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
-      TF_VAR_lambda_package_path: ${{ github.workspace }}/.artifacts/lambda.zip
-      TF_VAR_amplify_test_origin: ${{ vars.AMPLIFY_TEST_ORIGIN }}
 
     steps:
       - name: Checkout tested commit
@@ -40,6 +41,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Gitleaks
         uses: docker://ghcr.io/gitleaks/gitleaks:v8.30.1
@@ -142,6 +144,54 @@ jobs:
             echo "Lambda ZIP exceeds the 50 MiB direct-upload limit"
             exit 1
           fi
+
+      - name: Upload Lambda package
+        uses: actions/upload-artifact@v7
+        with:
+          name: lambda-package
+          path: .artifacts/lambda.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  # Holds the production credentials, so it never installs or runs packages.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_lambda_package_path: ${{ github.workspace }}/.artifacts/lambda.zip
+      TF_VAR_amplify_test_origin: ${{ vars.AMPLIFY_TEST_ORIGIN }}
+
+    steps:
+      - name: Checkout tested infrastructure
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: infrastructure/opentofu
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ vars.OPENTOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Download Lambda package
+        uses: actions/download-artifact@v8
+        with:
+          name: lambda-package
+          path: .artifacts
 
       - name: Configure AWS credentials through OIDC
         uses: aws-actions/configure-aws-credentials@v4
