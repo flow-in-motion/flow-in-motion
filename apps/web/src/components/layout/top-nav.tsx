@@ -41,7 +41,7 @@ export function TopNav() {
       <div className="container flex h-[4.5rem] items-center gap-7">
         <Wordmark />
 
-        <nav className="hidden flex-1 items-center gap-1 xl:flex">
+        <nav aria-label="Main navigation" className="hidden flex-1 items-center gap-1 xl:flex">
           {primaryGroup.items.map((item) => (
             <NavLink
               key={item.to}

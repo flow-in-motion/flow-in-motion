@@ -52,9 +52,21 @@ export class CalendarEventsController {
     @Param('tenantId') tenantId: string,
     @Query() query: PaginationQueryDto,
   ) {
-    const pageSize = this.configService.get<number>('PAGE_SIZE', 20);
+    const pageSize =
+      query.pageSize ?? this.configService.get<number>('PAGE_SIZE', 20);
 
     return this.calendarEventsService.list(tenantId, query.page ?? 1, pageSize);
+  }
+
+  @ApiOperation({ summary: 'Dated research milestones visible to the caller' })
+  @UseGuards(JwtAuthGuard, TenantMemberGuard)
+  @Get('milestones')
+  async milestones(
+    @Param('tenantId') tenantId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.calendarEventsService.milestones(tenantId, user.id);
   }
 
   @ApiOperation({ summary: 'Create a calendar event' })

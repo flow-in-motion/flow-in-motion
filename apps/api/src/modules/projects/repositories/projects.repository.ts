@@ -162,6 +162,7 @@ export class ProjectsRepository {
         .select()
         .from(projects)
         .where(whereCondition)
+        .orderBy(desc(projects.createdAt), desc(projects.id))
         .limit(limit)
         .offset(offset),
 

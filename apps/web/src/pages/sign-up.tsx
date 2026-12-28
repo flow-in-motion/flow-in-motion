@@ -7,6 +7,7 @@ import { AuthScreenBackground } from "@/components/layout/auth-screen-background
 import { Wordmark } from "@/components/layout/wordmark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TrialParticipantMaterialsSection } from "@/components/legal/trial-participant-materials";
 
 export default function SignUpPage() {
   const auth = useAuth();
@@ -99,6 +100,8 @@ export default function SignUpPage() {
             Organise projects, tasks, notes, and submissions in one place.
           </p>
         </div>
+
+        <TrialParticipantMaterialsSection />
 
         <form className="grid w-full gap-4 text-left" onSubmit={submit}>
           <div className="grid gap-1.5">

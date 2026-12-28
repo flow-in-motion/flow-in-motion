@@ -8,6 +8,7 @@ import { paperReferenceInput } from "@/lib/paper-references";
 // import { ActivityOverviewChart } from "@/components/dashboard/activity-overview-chart";
 import {
   ArrowUpRight,
+  CalendarDays,
   ChevronDown,
   FilePenLine,
   FileStack,
@@ -18,7 +19,7 @@ import {
   NotebookPen,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -79,6 +80,8 @@ import {
 } from "@/lib/dashboard-layout";
 import { DashboardResizeHandle } from "@/components/dashboard/dashboard-resize-handle";
 import kpiStyles from "./dashboard-kpis.module.css";
+
+const ResearchAgenda = lazy(() => import("@/pages/calendar"));
 
 function buildSummary(counts: {
   activeProjects: number;
@@ -319,7 +322,7 @@ function loadDashboardLayout(
 export default function DashboardPage() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const projectsQuery = useProjects(tenantId);
+  const projectsQuery = useProjects(tenantId, 1, true, { pageSize: "all" });
   const projects = projectsQuery.data?.data ?? [];
   const tasksQuery = useTasks(tenantId);
   const modulesQuery = useModules(tenantId);
@@ -330,6 +333,7 @@ export default function DashboardPage() {
   const createNote = useCreateNote(tenantId);
   const createConference = useCreateConference(tenantId);
   const trackEvent = useTrackEvent(tenantId);
+  const [showAgenda, setShowAgenda] = useState(false);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
@@ -677,6 +681,15 @@ export default function DashboardPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <Button
+              variant="outline"
+              aria-expanded={showAgenda}
+              aria-controls="dashboard-agenda"
+              onClick={() => setShowAgenda((current) => !current)}
+            >
+              <CalendarDays />
+              Research agenda
+            </Button>
             <Button variant="ghost" onClick={() => setIsCustomizeOpen(true)}>
               <SlidersHorizontal />
               Customise dashboard
@@ -686,6 +699,14 @@ export default function DashboardPage() {
       />
 
       <GlobalSearch tenantId={tenantId} />
+
+      <div id="dashboard-agenda" hidden={!showAgenda}>
+        {showAgenda && (
+          <Suspense fallback={<LoadingState title="Loading agenda" layout="canvas" />}>
+            <ResearchAgenda agenda />
+          </Suspense>
+        )}
+      </div>
 
       <NewProjectDialog
         open={isNewProjectOpen}
