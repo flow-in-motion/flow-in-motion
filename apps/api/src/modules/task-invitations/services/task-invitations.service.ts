@@ -86,14 +86,16 @@ export class TaskInvitationsService {
       throw new ConflictException(DUPLICATE_COLLABORATOR_MESSAGE);
     }
 
-    const invitation = await this.repository.create({
-      taskId,
-      email,
-      name: input.name,
-      affiliation: input.affiliation,
-      invitedBy,
-      status: 'draft',
-    });
+    const invitation = await this.repository
+      .create({
+        taskId,
+        email,
+        name: input.name,
+        affiliation: input.affiliation,
+        invitedBy,
+        status: 'draft',
+      })
+      .catch(mapInvitationWriteError);
 
     if (!invitation) {
       throw new ConflictException('Failed to create invitation');

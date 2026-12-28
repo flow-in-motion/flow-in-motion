@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
+import { ConflictException } from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
-import { lastValueFrom, of } from 'rxjs';
+import { lastValueFrom, of, throwError } from 'rxjs';
 import type { PoolClient } from 'pg';
 import { DrizzleService } from './drizzle.service';
 import { Client } from 'pg';
@@ -77,6 +78,34 @@ describe('RequestContextInterceptor', () => {
         "set_config('app.current_user_id', 'user-1', true);",
     );
     expect(query).toHaveBeenNthCalledWith(2, 'COMMIT');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a deadlock', '40P01', ConflictException],
+    ['any other database error', '23503', Error],
+  ])('rolls back and reports %s', async (_label, code, expected) => {
+    const query = jest.fn().mockResolvedValue({ rows: [] });
+    const release = jest.fn();
+    const interceptor = new RequestContextInterceptor(
+      {
+        getClient: () =>
+          Promise.resolve({ query, release, escapeLiteral: realEscapeLiteral }),
+      } as unknown as DrizzleService,
+      { get: () => 7_500 } as unknown as ConfigService,
+    );
+    const failure = Object.assign(new Error('Failed query'), {
+      cause: { code },
+    });
+    const outcome = await lastValueFrom(
+      interceptor.intercept(executionContext('/api/v1/me/tasks'), {
+        handle: () => throwError(() => failure),
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(outcome).toBeInstanceOf(expected);
+    expect(outcome === failure).toBe(code !== '40P01');
+    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
     expect(release).toHaveBeenCalledTimes(1);
   });
 

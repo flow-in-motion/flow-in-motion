@@ -208,6 +208,7 @@ describe('TasksRepository linked labels after paging', () => {
       'tenant-1',
       'member-1',
       'member-1',
+      'member-1',
       'general-project',
       'tenant-1',
     ]);
@@ -220,7 +221,7 @@ describe('TasksRepository linked labels after paging', () => {
     );
     // The stub returns a General row the database row rules allow a non-owner to see.
     expect(projectQuery).toContain(
-      'where ("projects"."id" in ($6) and "projects"."tenant_id" = $7 and "projects"."archived_at" is null)',
+      'where ("projects"."id" in ($7) and "projects"."tenant_id" = $8 and "projects"."archived_at" is null)',
     );
     expect(projectQuery).not.toContain('user_id');
     expect(labels.papers.get('paper-1')).toBe('Short title');

@@ -37,7 +37,8 @@ export function mapInvitationWriteError(error: unknown): never {
   const failure = error as
     { code?: string; cause?: { code?: string } } | undefined;
   const code = failure?.code ?? failure?.cause?.code;
-  if (code === '42501')
+  // Denied by policy, or the sender's or recipient's account is being deleted.
+  if (code === '42501' || code === '23514')
     throw new GoneException('This invitation is no longer available');
   if (code === '23505')
     throw new ConflictException(DUPLICATE_COLLABORATOR_MESSAGE);

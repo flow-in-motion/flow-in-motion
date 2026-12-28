@@ -916,7 +916,7 @@ describe("TasksPage", () => {
 
       hookMocks.dueRequests.mockClear();
       fireEvent.click(trigger);
-      expect(screen.getAllByRole("option").map((item) => item.textContent)).toEqual([
+      expect(within(screen.getByRole("listbox")).getAllByRole("option").map((item) => item.textContent)).toEqual([
         "All open items", "Overdue", "Next 7 days", "Next 14 days", "Next 30 days", "No due date",
       ]);
       fireEvent.click(screen.getByRole("option", { name: "Next 7 days" }));

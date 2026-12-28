@@ -308,6 +308,37 @@ export class ProjectModulesService {
     return this.findOne(module.tenantId, moduleId, callerUserId);
   }
 
+  /** Owning the parent project grants paper management, so moving is reserved
+   * for people who already manage the paper. */
+  private async ensureCanMovePaper(
+    tenantId: string,
+    paper: { id: string; projectId: string | null; createdBy?: string | null },
+    callerUserId: string,
+  ) {
+    if (paper.projectId) {
+      const parent = await this.projectsRepository.findById(
+        tenantId,
+        paper.projectId,
+      );
+      if (parent?.userId === callerUserId) return;
+    } else if (paper.createdBy === callerUserId) {
+      return;
+    }
+    const [membership, ownerRole] = await Promise.all([
+      this.collaboratorsRepository.findByModuleAndUser(
+        tenantId,
+        paper.id,
+        callerUserId,
+      ),
+      this.enumRepository.findByCategoryAndValue('project_role', 'Owner'),
+    ]);
+    if (!ownerRole || membership?.roleId !== ownerRole.id) {
+      throw new ForbiddenException(
+        'Only the paper owner or project owner can move this paper to another project',
+      );
+    }
+  }
+
   private async ensureProjectOwnedByCaller(
     tenantId: string,
     projectId: string,
@@ -469,6 +500,9 @@ export class ProjectModulesService {
           input.projectId,
           callerUserId,
         );
+        if (existing && input.projectId !== existing.projectId) {
+          await this.ensureCanMovePaper(tenantId, existing, callerUserId);
+        }
       } else if (existing?.projectId) {
         // Making a paper independent: only someone on the paper itself can,
         // since project access no longer applies once it leaves the project.

@@ -1786,6 +1786,35 @@ describe('ProjectModulesService', () => {
       );
     });
 
+    it('stops an ordinary collaborator from moving a paper into their own project', async () => {
+      repository.findById.mockResolvedValue({
+        id: 'module-1',
+        projectId: 'project-1',
+        createdBy: 'user-2',
+        statusId: null,
+      });
+      projectsRepository.findById.mockImplementation(
+        (_tenantId: string, id: string) =>
+          Promise.resolve({
+            id,
+            userId: id === 'project-1' ? 'user-2' : 'user-1',
+          }),
+      );
+      collaboratorsRepository.findByModuleAndUser.mockResolvedValue({
+        roleId: 'role-editor',
+      });
+      enumRepository.findByCategoryAndValue.mockResolvedValue({
+        id: 'role-owner',
+      });
+
+      await expect(
+        service.update('tenant-1', 'module-1', 'user-1', {
+          projectId: 'project-2',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
     it('links an independent module to a project', async () => {
       repository.findById.mockResolvedValue({
         id: 'module-1',
@@ -1793,7 +1822,10 @@ describe('ProjectModulesService', () => {
         statusId: null,
       });
       collaboratorsRepository.findByModuleAndUser.mockResolvedValue({
-        roleId: 'role-1',
+        roleId: 'role-owner',
+      });
+      enumRepository.findByCategoryAndValue.mockResolvedValue({
+        id: 'role-owner',
       });
       repository.update.mockResolvedValue({
         id: 'module-1',

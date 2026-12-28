@@ -9,6 +9,7 @@ import { ledger, readAppliedMigrations, readMigrationHistory } from "./migration
 import { verifyInvitationConcurrency } from "./verify-invitation-concurrency.mjs";
 import { verifyAccountDeletionConcurrency } from "./verify-account-deletion-security.mjs";
 import { countRows, seedLegacyRows, verifyLegacyRows } from "./verify-legacy-upgrade.mjs";
+import { verifyPaperIntegrity } from "./verify-paper-integrity.mjs";
 import { runMigrations } from "./run-migrations.mjs";
 
 const url = new URL(process.env.FLOW_DB_CI_ADMIN_URL ?? "about:blank");
@@ -99,6 +100,7 @@ async function exerciseFreshDatabase(history) {
   }
   await verifyInvitationConcurrency(connectRuntime);
   await verifyAccountDeletionConcurrency(connectRuntime);
+  await verifyPaperIntegrity(connectRuntime);
 }
 
 async function exerciseUpgrade(history) {

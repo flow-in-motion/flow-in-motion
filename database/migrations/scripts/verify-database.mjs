@@ -68,7 +68,8 @@ const expectedFunctions = [
 ].map((name) => "public." + name);
 expectedFunctions.push("internal.capture_daily_usage_snapshots", "internal.capture_weekly_usage_snapshots",
   "internal.paper_archive_operation", "internal.can_join_roster", "internal.close_private_invitations",
-  "internal.cleanup_deleted_user_invitations", "internal.guard_invitation_accounts");
+  "internal.cleanup_deleted_user_invitations", "internal.guard_invitation_accounts",
+  "internal.skip_orphaned_change_event");
 const historyTriggers = {
   modules: "record_paper_research_changes",
   module_submissions: "record_submission_research_changes",
@@ -79,6 +80,7 @@ const privateFunctions = new Set([
   "public.find_project_tenant_for_invitation", "public.find_module_tenant_for_invitation",
   "public.find_task_tenant_for_invitation", "public.find_note_tenant_for_invitation",
   "internal.cleanup_deleted_user_invitations", "internal.guard_invitation_accounts",
+  "internal.skip_orphaned_change_event",
 ]);
 const securityTriggers = [
   ...["projects", "tasks", "notes"].map((table) => [table, "guard_roster_authority", false]),
@@ -88,6 +90,8 @@ const securityTriggers = [
   ...["invitations", "project_invitations", "module_invitations", "task_invitations", "note_invitations"]
     .map((table) => [table, "guard_invitation_accounts", true]),
   ["users", "cleanup_deleted_user_invitations", true],
+  ["modules", "guard_paper_authority", false],
+  ["research_change_events", "skip_orphaned_change_event", true],
 ];
 const searchPaths = new Map([
   ["public.cleanup_archived_modules", "pg_catalog, public, pg_temp"],
@@ -98,6 +102,7 @@ const searchPaths = new Map([
   ["internal.paper_archive_operation", "pg_catalog, pg_temp"],
   ["internal.cleanup_deleted_user_invitations", "pg_catalog, pg_temp"],
   ["internal.guard_invitation_accounts", "pg_catalog, pg_temp"],
+  ["internal.skip_orphaned_change_event", "pg_catalog, pg_temp"],
 ]);
 const referenceCounts = {
   importance: 4, module_pipeline_stage: 15, paper_status: 3, project_role: 4,

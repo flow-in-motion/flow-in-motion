@@ -715,6 +715,13 @@
       "when": 1798464439448,
       "tag": "0117_bind_invitation_target_to_token",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798468039448,
+      "tag": "0118_guard_paper_authority_and_history",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,663 @@
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { join } from 'node:path';
+import {
+  type INestApplication,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Client } from 'pg';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+
+/**
+ * Runs the complete API as the least-privileged runtime login on a freshly
+ * migrated database. Supply FLOW_E2E_ADMIN_URL for a disposable loopback
+ * PostgreSQL cluster. Supabase Auth is stubbed and every record is synthetic.
+ */
+const adminUrl = process.env.FLOW_E2E_ADMIN_URL;
+const describeWithPostgres = adminUrl ? describe : describe.skip;
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const mockSigningKey = publicKey;
+jest.mock('jwks-rsa', () => ({
+  passportJwtSecret:
+    () =>
+    (
+      _request: unknown,
+      _token: string,
+      done: (error: Error | null, secret?: string) => void,
+    ) =>
+      done(null, mockSigningKey),
+}));
+
+const supabaseUrl = 'https://synthetic-project.supabase.co';
+const applicationRoles = [
+  'research_tracker_migration',
+  'research_tracker_app',
+  'anon',
+  'authenticated',
+  'service_role',
+];
+
+interface Person {
+  sub: string;
+  email: string;
+  name: string;
+  id: string;
+}
+type Json = Record<string, any>;
+
+describeWithPostgres('trial workflows on PostgreSQL', () => {
+  jest.setTimeout(120_000);
+
+  const database = `flow_e2e_${randomUUID().replace(/-/g, '')}`;
+  const removedIdentities = new Set<string>();
+  const auth = {
+    assertUserExists: jest.fn((sub: string) =>
+      removedIdentities.has(sub)
+        ? Promise.reject(new UnauthorizedException())
+        : Promise.resolve(),
+    ),
+    deleteUser: jest.fn((sub: string) => {
+      removedIdentities.add(sub);
+      return Promise.resolve();
+    }),
+  };
+  let app: INestApplication<App>;
+  let admin: Client;
+  let data: Client;
+  let finishPendingDeletion: (id: string) => Promise<void>;
+  let createdDatabase = false;
+
+  let tenant = '';
+  let project = '';
+  let paper = '';
+  let standalone = '';
+  let owner: Person;
+  let member: Person;
+  let outsider: Person;
+
+  function token(person: Pick<Person, 'sub' | 'email' | 'name'>, amr?: Json[]) {
+    const now = Math.floor(Date.now() / 1000);
+    const encode = (value: Json) =>
+      Buffer.from(JSON.stringify(value)).toString('base64url');
+    const input = `${encode({ alg: 'RS256', kid: 'e2e', typ: 'JWT' })}.${encode(
+      {
+        sub: person.sub,
+        email: person.email,
+        user_metadata: { full_name: person.name },
+        iss: `${supabaseUrl}/auth/v1`,
+        aud: 'authenticated',
+        iat: now,
+        exp: now + 600,
+        amr,
+      },
+    )}`;
+    return `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
+  }
+
+  async function call(
+    person: Person | null,
+    method: 'get' | 'post' | 'patch' | 'put' | 'delete',
+    path: string,
+    expected: number,
+    body?: Json,
+  ): Promise<any> {
+    const pending = request(app.getHttpServer())[method](`/api/v1${path}`);
+    if (person) void pending.set('Authorization', `Bearer ${token(person)}`);
+    const response = await (body ? pending.send(body) : pending);
+    if (response.status !== expected) {
+      throw new Error(
+        `${method.toUpperCase()} ${path} returned ${response.status}, expected ${expected}: ${response.text}`,
+      );
+    }
+    return response.body;
+  }
+
+  async function register(name: string): Promise<Person> {
+    const person = {
+      sub: randomUUID(),
+      email: `${name.toLowerCase()}.${randomUUID().slice(0, 8)}@example.invalid`,
+      name,
+    };
+    const profile = await call({ ...person, id: '' }, 'get', '/me', 200);
+    return { ...person, id: profile.id };
+  }
+
+  async function invite(
+    scope: string,
+    email: string,
+  ): Promise<{ id: string; token: string }> {
+    const base = `/tenant/${tenant}/${scope}/invitations`;
+    const draft = await call(owner, 'post', base, 201, { email });
+    expect(draft).not.toHaveProperty('token');
+    const sent = await call(owner, 'post', `${base}/${draft.id}/send`, 201);
+    return { id: draft.id, token: sent.acceptanceToken };
+  }
+
+  const createTask = (values: Json) =>
+    call(owner, 'post', `/tenant/${tenant}/tasks`, 201, values);
+  const createNote = (values: Json) =>
+    call(owner, 'post', `/tenant/${tenant}/notes`, 201, values);
+
+  beforeAll(async () => {
+    const url = new URL(adminUrl!);
+    if (url.hostname !== '127.0.0.1' || url.pathname !== '/postgres') {
+      throw new Error('FLOW_E2E_ADMIN_URL must target a loopback cluster');
+    }
+    const connection = {
+      host: url.hostname,
+      port: Number(url.port),
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+    };
+    admin = new Client({ ...connection, database: 'postgres' });
+    await admin.connect();
+    const { rowCount } = await admin.query(
+      'SELECT 1 FROM pg_roles WHERE rolname = ANY($1::text[])',
+      [applicationRoles],
+    );
+    if (rowCount) throw new Error('Use a cluster without application roles');
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    createdDatabase = true;
+
+    const settings: Record<string, string> = {
+      POSTGRES_DB: database,
+      POSTGRES_HOST: connection.host,
+      POSTGRES_PORT: String(connection.port),
+      POSTGRES_SSL_MODE: 'disable',
+      POSTGRES_BOOTSTRAP_HOST: connection.host,
+      POSTGRES_BOOTSTRAP_PORT: String(connection.port),
+      POSTGRES_BOOTSTRAP_USER: connection.user,
+      POSTGRES_BOOTSTRAP_PASSWORD: connection.password,
+      POSTGRES_BOOTSTRAP_SSL_MODE: 'disable',
+      POSTGRES_MIGRATION_USER: 'research_tracker_migration',
+      POSTGRES_MIGRATION_PASSWORD: randomUUID(),
+      POSTGRES_RUNTIME_USER: 'research_tracker_app',
+      POSTGRES_RUNTIME_PASSWORD: randomUUID(),
+    };
+    const scripts = join(__dirname, '../../../database/migrations/scripts');
+    for (const [script, mode] of [
+      ['bootstrap-roles.mjs', '--local'],
+      ['run-migrations.mjs', 'apply'],
+    ] as const) {
+      execFileSync(process.execPath, [join(scripts, script), mode], {
+        env: { ...process.env, ...settings },
+        stdio: 'pipe',
+      });
+    }
+
+    Object.assign(process.env, {
+      POSTGRES_DB: database,
+      POSTGRES_HOST: settings.POSTGRES_HOST,
+      POSTGRES_PORT: settings.POSTGRES_PORT,
+      POSTGRES_SSL_MODE: 'disable',
+      POSTGRES_RUNTIME_USER: settings.POSTGRES_RUNTIME_USER,
+      POSTGRES_RUNTIME_PASSWORD: settings.POSTGRES_RUNTIME_PASSWORD,
+      SUPABASE_URL: supabaseUrl,
+      APP_URL: 'http://localhost:5173',
+      LOG_LEVEL: 'silent',
+      NODE_ENV: 'test',
+    });
+    // Configuration is read while these modules load.
+    const { AppModule } = await import('../src/app.module');
+    const { SupabaseAdminService } =
+      await import('../src/modules/auth/supabase-admin.service');
+    const { AccountDeletionService } =
+      await import('../src/modules/users/account-deletion.service');
+    const { ValidationPipe } = await import('@nestjs/common');
+    const fixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(SupabaseAdminService)
+      .useValue(auth)
+      .compile();
+    app = fixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+    const deletion = fixture.get(AccountDeletionService, { strict: false });
+    finishPendingDeletion = (id) => deletion.finishPendingDeletion(id);
+    data = new Client({ ...connection, database });
+    await data.connect();
+
+    owner = await register('Owner');
+    member = await register('Member');
+    outsider = await register('Outsider');
+    tenant = (
+      await call(owner, 'post', '/workspaces', 201, { name: 'Trial workspace' })
+    ).id;
+    project = (
+      await call(owner, 'post', `/tenant/${tenant}/projects`, 201, {
+        title: 'Shared project',
+      })
+    ).id;
+    paper = (
+      await call(owner, 'post', `/tenant/${tenant}/modules`, 201, {
+        shortTitle: 'Project paper',
+        projectId: project,
+      })
+    ).id;
+    standalone = (
+      await call(owner, 'post', `/tenant/${tenant}/modules`, 201, {
+        shortTitle: 'Standalone paper',
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await data?.end();
+    if (createdDatabase) {
+      await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      await admin.query(`DROP ROLE IF EXISTS ${applicationRoles.join(', ')}`);
+    }
+    await admin?.end();
+  });
+
+  it('keeps an unrelated account out of the workspace and its records', async () => {
+    for (const path of [
+      `/tenant/${tenant}/projects`,
+      `/tenant/${tenant}/modules`,
+      `/tenant/${tenant}/fundings`,
+      `/tenant/${tenant}/calendar-events/milestones`,
+    ]) {
+      await call(outsider, 'get', path, 403);
+      await call(null, 'get', path, 401);
+    }
+    await call(outsider, 'get', `/me/projects/${project}`, 404);
+    await call(outsider, 'get', `/me/modules/${paper}`, 404);
+  });
+
+  it.each(['project', 'module', 'task', 'note'] as const)(
+    'accepts a %s invitation once, for its recipient only',
+    async (kind) => {
+      const id =
+        kind === 'project'
+          ? project
+          : kind === 'module'
+            ? standalone
+            : (
+                await (kind === 'task' ? createTask : createNote)({
+                  title: `Shared ${kind}`,
+                  visibility: 'Shared',
+                })
+              ).id;
+      const scope = `${kind}s/${id}`;
+      const mine = `/me/${scope}`;
+      const invitation = await invite(scope, member.email.toUpperCase());
+
+      const preview = await call(
+        null,
+        'get',
+        `/invitations/${invitation.token}`,
+        200,
+      );
+      expect(preview.type).toBe(kind);
+      expect(preview).not.toHaveProperty('token');
+      expect(JSON.stringify(preview)).not.toContain(tenant);
+
+      const accept = `/invitations/${invitation.token}/accept`;
+      await call(null, 'post', accept, 401);
+      await call(outsider, 'post', accept, 403);
+      await call(member, 'get', mine, 404);
+
+      const responses = await Promise.all(
+        [1, 2, 3].map(() =>
+          request(app.getHttpServer())
+            .post(`/api/v1${accept}`)
+            .set('Authorization', `Bearer ${token(member)}`),
+        ),
+      );
+      const statuses = responses.map(({ status }) => status).sort();
+      expect(statuses[0]).toBe(201);
+      expect(statuses.slice(1).every((s) => [409, 410].includes(s))).toBe(true);
+
+      await call(member, 'get', mine, 200);
+      await call(outsider, 'get', mine, 404);
+      const { rows } = await data.query(
+        `SELECT status FROM ${kind}_invitations WHERE id = $1`,
+        [invitation.id],
+      );
+      expect(rows).toEqual([{ status: 'accepted' }]);
+    },
+  );
+
+  it('does not extend project membership to its papers', async () => {
+    await call(member, 'get', `/me/projects/${project}`, 200);
+    await call(member, 'get', `/me/modules/${paper}`, 404);
+  });
+
+  it('lets only the project owner manage collaborators', async () => {
+    const roster = `/tenant/${tenant}/projects/${project}/collaborators`;
+    const { rows } = await data.query(
+      'SELECT user_id FROM project_collaborators WHERE project_id = $1',
+      [project],
+    );
+    expect(rows).toHaveLength(2);
+    await call(member, 'delete', `${roster}/${owner.id}`, 403);
+    await call(owner, 'delete', `${roster}/${owner.id}`, 403);
+    await call(owner, 'patch', `${roster}/${member.id}`, 200, { role: 'Lead' });
+    await call(owner, 'delete', `${roster}/${member.id}`, 200);
+    await call(member, 'get', `/me/projects/${project}`, 404);
+    await call(owner, 'post', roster, 201, {
+      userId: member.id,
+      role: 'Collaborator',
+    });
+    await call(member, 'get', `/me/projects/${project}`, 200);
+  });
+
+  it.each(['task', 'note'] as const)(
+    'closes access when a shared %s becomes private',
+    async (kind) => {
+      const create = kind === 'task' ? createTask : createNote;
+      const { id } = await create({ title: 'Closing', visibility: 'Shared' });
+      const resource = `/tenant/${tenant}/${kind}s/${id}`;
+      const accepted = await invite(`${kind}s/${id}`, member.email);
+      const pending = await invite(`${kind}s/${id}`, outsider.email);
+      await call(member, 'post', `/invitations/${accepted.token}/accept`, 201);
+      await call(member, 'patch', `/me/${kind}s/${id}`, 200, {
+        title: 'Edited by member',
+      });
+      await call(member, 'patch', `/me/${kind}s/${id}`, 403, {
+        visibility: 'Private',
+      });
+
+      await call(owner, 'patch', resource, 200, { visibility: 'Private' });
+      await call(member, 'get', `/me/${kind}s/${id}`, 404);
+      await call(outsider, 'post', `/invitations/${pending.token}/accept`, 404);
+      await call(null, 'get', `/invitations/${pending.token}`, 404);
+      const draft = await call(owner, 'post', `${resource}/invitations`, 201, {
+        email: member.email,
+      });
+      await call(
+        owner,
+        'post',
+        `${resource}/invitations/${draft.id}/send`,
+        409,
+      );
+      await call(owner, 'post', `${resource}/members`, 409, {
+        userId: member.id,
+      });
+
+      await call(owner, 'patch', resource, 200, { visibility: 'Shared' });
+      await call(member, 'get', `/me/${kind}s/${id}`, 404);
+      await call(owner, 'post', `${resource}/members`, 201, {
+        userId: member.id,
+      });
+      await call(member, 'get', `/me/${kind}s/${id}`, 200);
+      await call(owner, 'delete', `${resource}/members/${member.id}`, 200);
+      await call(member, 'get', `/me/${kind}s/${id}`, 404);
+      await call(owner, 'delete', resource, 200);
+    },
+  );
+
+  it('creates private work with linked papers and moves it between parents', async () => {
+    const task = await createTask({
+      title: 'Private task',
+      visibility: 'Private',
+      moduleId: paper,
+      dueDate: '2027-01-18',
+    });
+    const note = await createNote({ title: 'Default note', content: 'Text' });
+    await call(owner, 'patch', `/tenant/${tenant}/tasks/${task.id}`, 200, {
+      moduleId: standalone,
+    });
+    await call(owner, 'patch', `/tenant/${tenant}/notes/${note.id}`, 200, {
+      projectId: project,
+    });
+  });
+
+  it('links funding to accessible papers and hides it from project members', async () => {
+    const funding = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/fundings`,
+      201,
+      {
+        fundingBody: 'Synthetic council',
+        applicationDeadline: '2027-01-20',
+        projectIds: [],
+        moduleIds: [paper, standalone],
+      },
+    );
+    const detail = await call(
+      owner,
+      'get',
+      `/tenant/${tenant}/fundings/${funding.id}`,
+      200,
+    );
+    expect(JSON.stringify(detail)).toContain(standalone);
+    // Give a member workspace access so only the record policy is under test.
+    await data.query(
+      `INSERT INTO tenant_memberships (tenant_id, user_id, role, status, invited_at, joined_at)
+       VALUES ($1, $2, 'member', 'active', now(), now())`,
+      [tenant, member.id],
+    );
+    // The member accepted the standalone paper earlier, so access is explicit.
+    await call(member, 'get', `/tenant/${tenant}/fundings/${funding.id}`, 200);
+    const viaPaper = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/fundings`,
+      201,
+      {
+        fundingBody: 'Project paper only',
+        projectIds: [],
+        moduleIds: [paper],
+      },
+    );
+    await call(member, 'get', `/tenant/${tenant}/fundings/${viaPaper.id}`, 404);
+    await call(member, 'post', `/tenant/${tenant}/fundings`, 403, {
+      fundingBody: 'Cannot link',
+      projectIds: [],
+      moduleIds: [paper],
+    });
+  });
+
+  it('stops a paper collaborator from moving the paper into their own project', async () => {
+    const own = await call(member, 'post', `/tenant/${tenant}/projects`, 201, {
+      title: 'Member project',
+    });
+    await call(member, 'patch', `/me/modules/${standalone}`, 403, {
+      projectId: own.id,
+    });
+    await call(owner, 'patch', `/me/modules/${standalone}`, 200, {
+      projectId: project,
+    });
+    await call(owner, 'patch', `/me/modules/${standalone}`, 200, {
+      projectId: null,
+    });
+  });
+
+  it('limits directory search to collaborators and saved contacts', async () => {
+    const search = async (person: Person, q: string) =>
+      ((await call(person, 'get', `/users/search?q=${q}`, 200)) as Json[]).map(
+        (row) => row.id,
+      );
+    expect(await search(owner, 'Member')).toContain(member.id);
+    expect(await search(outsider, 'Member')).toEqual([]);
+    expect(await search(outsider, '%25')).toEqual([]);
+  });
+
+  it('stops outstanding links while the parent project is archived', async () => {
+    const archived = (
+      await call(owner, 'post', `/tenant/${tenant}/projects`, 201, {
+        title: 'Archive me',
+      })
+    ).id;
+    const invitation = await invite(`projects/${archived}`, outsider.email);
+    const path = `/tenant/${tenant}/projects/${archived}`;
+    await call(owner, 'post', `${path}/archive`, 201, {
+      mode: 'archive_contents',
+    });
+    await call(null, 'get', `/invitations/${invitation.token}`, 410);
+    await call(
+      outsider,
+      'post',
+      `/invitations/${invitation.token}/accept`,
+      410,
+    );
+    await call(owner, 'post', `${path}/restore`, 201);
+    await call(
+      outsider,
+      'post',
+      `/invitations/${invitation.token}/accept`,
+      201,
+    );
+  });
+
+  it('serves every workspace overview to its owner', async () => {
+    for (const path of [
+      'projects',
+      'projects/archived',
+      'modules',
+      'modules/archived',
+      'tasks',
+      'notes',
+      'fundings',
+      'conferences',
+      'conferences/calendar',
+      'calendar-events',
+      'calendar-events/milestones',
+      'due-reminders?today=2027-01-18',
+      'hdr-people',
+      'hdr-people/counts',
+      'reviews/deadlines',
+      'reviews/journal',
+      'reviews/examination',
+      'professional-records/service',
+      'professional-records/ethics',
+      'members',
+      'me/preferences',
+      'module-pipeline-stages',
+    ]) {
+      await call(owner, 'get', `/tenant/${tenant}/${path}`, 200);
+    }
+    for (const path of ['projects', 'modules', 'tasks', 'notes']) {
+      await call(owner, 'get', `/me/${path}`, 200);
+    }
+    await call(owner, 'get', '/me/data-export', 200);
+  });
+
+  it('rejects a suspended account that still holds a valid token', async () => {
+    const suspended = await register('Suspended');
+    await data.query("UPDATE users SET status = 'suspended' WHERE id = $1", [
+      suspended.id,
+    ]);
+    await call(suspended, 'get', '/me', 403);
+    await call(suspended, 'get', '/me/projects', 403);
+  });
+
+  it('keeps an account active when deletion could affect a duplicate email', async () => {
+    const person = await register('Duplicate');
+    await data.query(
+      `INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Older row')`,
+      [randomUUID(), person.email.toUpperCase()],
+    );
+    const response = await request(app.getHttpServer())
+      .delete('/api/v1/me')
+      .set(
+        'Authorization',
+        `Bearer ${token(person, [
+          { method: 'password', timestamp: Math.floor(Date.now() / 1000) },
+        ])}`,
+      );
+    expect(response.status).toBe(409);
+    await call(person, 'get', '/me', 200);
+  });
+
+  it('closes invitations whose sender is being deleted', async () => {
+    const sender = await register('Sender');
+    const workspace = (
+      await call(sender, 'post', '/workspaces', 201, { name: 'Sender' })
+    ).id;
+    const shared = (
+      await call(sender, 'post', `/tenant/${workspace}/projects`, 201, {
+        title: 'Sender project',
+      })
+    ).id;
+    const base = `/tenant/${workspace}/projects/${shared}/invitations`;
+    const draft = await call(sender, 'post', base, 201, {
+      email: outsider.email,
+    });
+    const sent = await call(sender, 'post', `${base}/${draft.id}/send`, 201);
+    await data.query(
+      "UPDATE users SET status = 'deletion_pending' WHERE id = $1",
+      [sender.id],
+    );
+    await call(
+      outsider,
+      'post',
+      `/invitations/${sent.acceptanceToken}/accept`,
+      410,
+    );
+  });
+
+  it('deletes an account with its data after a recent password check', async () => {
+    const leaver = await register('Leaver');
+    const workspace = (
+      await call(leaver, 'post', '/workspaces', 201, { name: 'Leaving' })
+    ).id;
+    const module = await call(
+      leaver,
+      'post',
+      `/tenant/${workspace}/modules`,
+      201,
+      { shortTitle: 'Leaving paper' },
+    );
+    await call(leaver, 'post', `/tenant/${workspace}/tasks`, 201, {
+      title: 'Leaving task',
+      visibility: 'Shared',
+      moduleId: module.id,
+    });
+    const joined = await invite(`projects/${project}`, leaver.email);
+    await call(leaver, 'post', `/invitations/${joined.token}/accept`, 201);
+    await invite(`modules/${standalone}`, leaver.email.toUpperCase());
+
+    const remove = (amr?: Json[]) =>
+      request(app.getHttpServer())
+        .delete('/api/v1/me')
+        .set('Authorization', `Bearer ${token(leaver, amr)}`);
+    const now = Math.floor(Date.now() / 1000);
+    expect((await remove()).status).toBe(403);
+    expect(
+      (await remove([{ method: 'password', timestamp: now - 900 }])).status,
+    ).toBe(403);
+    const recent = [{ method: 'password', timestamp: now }];
+
+    // Auth is unavailable: access stops and an operator can resume later.
+    auth.deleteUser.mockRejectedValueOnce(new ServiceUnavailableException());
+    expect((await remove(recent)).status).toBe(503);
+    await call(leaver, 'get', '/me', 403);
+    const pending = await data.query('SELECT status FROM users WHERE id = $1', [
+      leaver.id,
+    ]);
+    expect(pending.rows).toEqual([{ status: 'deletion_pending' }]);
+
+    await finishPendingDeletion(leaver.id);
+    expect(auth.deleteUser).toHaveBeenLastCalledWith(leaver.sub);
+    await call(leaver, 'get', '/me', 401);
+    const { rows } = await data.query(
+      `SELECT (SELECT count(*)::int FROM users WHERE id = $1) AS users,
+              (SELECT count(*)::int FROM tenants WHERE id = $2) AS tenants,
+              (SELECT count(*)::int FROM project_collaborators WHERE user_id = $1) AS rosters,
+              (SELECT count(*)::int FROM project_invitations WHERE lower(email) = $3) AS sent,
+              (SELECT count(*)::int FROM module_invitations WHERE lower(email) = $3) AS papers`,
+      [leaver.id, workspace, leaver.email.toLowerCase()],
+    );
+    expect(rows).toEqual([
+      { users: 0, tenants: 0, rosters: 0, sent: 0, papers: 0 },
+    ]);
+    await call(owner, 'get', `/tenant/${tenant}/projects/${project}`, 200);
+  });
+});

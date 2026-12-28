@@ -1,6 +1,7 @@
 // apps/api/src/db/request-context.interceptor.ts
 import {
   CallHandler,
+  ConflictException,
   ExecutionContext,
   Injectable,
   NestInterceptor,
@@ -35,6 +36,17 @@ export function buildRequestSetupSql(
     )
     .join(', ');
   return `BEGIN; SELECT ${calls};`;
+}
+
+/** PostgreSQL rolled this request back in full, so the client can repeat it. */
+function toRequestError(error: unknown): Error {
+  const failure = error as { code?: string; cause?: { code?: string } } | null;
+  if ((failure?.code ?? failure?.cause?.code) === '40P01') {
+    return new ConflictException(
+      'Another change to this record is in progress. Try again.',
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 @Injectable()
@@ -113,11 +125,7 @@ export class RequestContextInterceptor implements NestInterceptor {
                 resolve(value);
               })
               .catch((commitErr) => {
-                reject(
-                  commitErr instanceof Error
-                    ? commitErr
-                    : new Error(String(commitErr)),
-                );
+                reject(toRequestError(commitErr));
               })
               .finally(() => client.release());
           },
@@ -126,7 +134,7 @@ export class RequestContextInterceptor implements NestInterceptor {
               .query('ROLLBACK')
               .catch(() => undefined)
               .finally(() => client.release());
-            reject(err instanceof Error ? err : new Error(String(err)));
+            reject(toRequestError(err));
           },
         });
       });
