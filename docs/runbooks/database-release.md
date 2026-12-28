@@ -26,6 +26,15 @@ apply, drift detection and catalog and runtime security. It never loads the
 root `.env` file. On a failure, stop the disposable PostgreSQL service after
 collecting the failing migration tag or security assertion.
 
+After `db:ci`, CI also runs the API against a freshly migrated database as the
+restricted runtime role, with Supabase Auth stubbed. To run it locally on the
+same kind of disposable cluster:
+
+~~~sh
+FLOW_E2E_ADMIN_URL=postgresql://<admin>:<password>@127.0.0.1:<port>/postgres \
+  corepack pnpm --filter @research-tracker/api test:e2e
+~~~
+
 For a configured target, use these commands from the repository root:
 
 | Command (prefix with `corepack pnpm --filter @research-tracker/migrations`) | Purpose |
@@ -76,26 +85,56 @@ requires reconciliation before proceeding. Compare the deployed revision and
 schema artifacts with the archived history first. Keep production ledger
 changes out of any reconciliation until separately reviewed and approved.
 
-## Security branch integration
+## Trial release: migrations 0113 to 0118
 
-Review the pending security handoff from the authorization worktree with
-the database owner before trial integration. Validate these contracts on
-the integrated application and migrated database using the runtime role
-and synthetic records:
+These six migrations restrict runtime grants, scope roster and invitation
+changes to resource managers, align funding with paper access, clean up
+invitations during account deletion, bind invitation acceptance to the exact
+link, and protect paper ownership and change history.
 
-- Keep roster reads and valid invitation acceptance while restricting
-  project, task and note roster changes to their intended managers. Check
-  pending and expired invitations after a resource becomes private.
-- Align the funding repository and database policies with paper access. Cover
-  direct paper members, standalone-paper creators, project owners, direct
-  project access and funding owners.
-- Verify pending account deletion and retry with mixed-case recipient emails
-  across all invitation types. Cover nonmanager recipients, unrelated rows
-  and sender cascades with Auth stubbed.
+**The application and these migrations must ship together.** Results from
+running each combination on synthetic data:
 
-Combine the migration commands with the security branch's dependency and
-lockfile changes. Rerun frozen installation, database CI and the API suite
-on the combined revision.
+| Combination | Result |
+| --- | --- |
+| Released application, new schema | Opening or accepting any invitation link returns a server error. The other released features exercised kept working. |
+| New application, released schema | Invitation links fail because `resolve_invitation_target` is missing. |
+| New application, new schema | All workflows pass. Links sent before the release stay valid. |
+
+Use this order in an agreed quiet window:
+
+1. Confirm the recorded ledger ends at the expected baseline using `db:plan`.
+   The rehearsed baseline is `0112_ethics_application_data_sharing`.
+2. Run these read-only checks before the window:
+
+   ~~~sql
+   -- Accounts whose emails differ only by case. Deletion is refused for them.
+   SELECT count(*) FROM (
+     SELECT lower(email) FROM users GROUP BY 1 HAVING count(*) > 1
+   ) duplicates;
+   -- Deletions already waiting for an operator.
+   SELECT count(*) FROM users WHERE status = 'deletion_pending';
+   ~~~
+
+   Resolve duplicates through a reviewed change before the release.
+3. Apply the migrations, run `db:verify`, then deploy the API and the web
+   application at once. Invitation links are unavailable between those steps.
+4. Check that a synthetic invitation can be opened and accepted, and that a
+   synthetic account with a paper can be deleted.
+
+Successful CI on `main` starts the backend deployment and does not apply
+migrations. Merge only inside the window, after step 3's `db:verify` passes.
+
+An application rollback leaves invitation links unavailable until a forward
+fix. The migrations have no down scripts.
+
+Behaviour to announce to trial users:
+
+- Making a task or note private removes its members and closes its links.
+  Sharing it again does not restore them.
+- Only a paper's owner, or the owner of its current project, can move it into
+  another project. Collaborators can still make it independent.
+- Project membership alone no longer shows funding linked through a paper.
 
 ## Failure and recovery
 

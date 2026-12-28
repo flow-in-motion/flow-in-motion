@@ -57,12 +57,14 @@ describe('CalendarEventsController', () => {
   } as any;
 
   it('scopes milestones to the tenant and authenticated user', async () => {
-    expect(
-      Reflect.getMetadata(
-        GUARDS_METADATA,
-        CalendarEventsController.prototype.milestones,
-      ),
-    ).toEqual([JwtAuthGuard, TenantMemberGuard]);
+    const handler = Object.getOwnPropertyDescriptor(
+      CalendarEventsController.prototype,
+      'milestones',
+    )!.value as object;
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      JwtAuthGuard,
+      TenantMemberGuard,
+    ]);
     await controller.milestones('tenant-1', req);
     expect(usersService.findByExternalAuthId).toHaveBeenCalledWith(
       'supabase-user-1',

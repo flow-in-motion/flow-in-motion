@@ -1,5 +1,7 @@
 # Security policy requirements for Codex4
 
+Status: implemented in migrations `0114` to `0118` and verified by `db:ci` and the API suite described in the [database release runbook](runbooks/database-release.md). The original requirements follow for reviewers.
+
 The application changes are on `trial/security-authorization`. Implement and test the database policies in `trial/db-release-safety` using the least-privileged runtime role and synthetic records.
 
 - Split the `0059` policies for `project_collaborators`, `task_members`, and `note_members` by command. Keep intended roster reads for owners and existing collaborators. Only the project owner may directly add, update or remove project collaborators. Only the task or note creator may directly add or remove members of that resource. Preserve owner and creator bootstrap rows. The invitee exception must be for self-insert only, bound to the exact resource and tenant and an unexpired pending invitation for the account's email, matched case-insensitively. The project role must match the invitation. A read or invitee exception must give no authority to change or delete roster rows.

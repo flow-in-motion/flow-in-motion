@@ -480,10 +480,15 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
   });
 
   it('limits directory search to collaborators and saved contacts', async () => {
-    const search = async (person: Person, q: string) =>
-      ((await call(person, 'get', `/users/search?q=${q}`, 200)) as Json[]).map(
-        (row) => row.id,
-      );
+    const search = async (person: Person, q: string) => {
+      const rows = (await call(
+        person,
+        'get',
+        `/users/search?q=${q}`,
+        200,
+      )) as Array<{ id: string }>;
+      return rows.map(({ id }) => id);
+    };
     expect(await search(owner, 'Member')).toContain(member.id);
     expect(await search(outsider, 'Member')).toEqual([]);
     expect(await search(outsider, '%25')).toEqual([]);

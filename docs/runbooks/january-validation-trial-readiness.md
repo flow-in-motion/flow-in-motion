@@ -1,6 +1,6 @@
 # 18 January 2027 validation trial
 
-The January priorities below come from Denise’s [Flow feature list for prioritisingV01.xlsx](https://mail.google.com/mail/u/?authuser=muaz.shafiq18%40gmail.com#all/1a295bdb3ff4c32e). The cohort and release decisions remain open.
+The January priorities below come from Denise’s [Flow feature list for prioritisingV01.xlsx](https://mail.google.com/mail/u/#all/1a295bdb3ff4c32e). The cohort and release decisions remain open.
 
 | Feature | Requirement and current readiness |
 | --- | --- |
@@ -29,7 +29,7 @@ For both reviews, record findings, severity, owner and retest evidence against t
 
 ## Local checks
 
-Run from the product worktree using the versions pinned by `.node-version` and `package.json`.
+Run from the repository root using the versions pinned by `.node-version` and `package.json`.
 
 ```sh
 corepack pnpm install --frozen-lockfile
