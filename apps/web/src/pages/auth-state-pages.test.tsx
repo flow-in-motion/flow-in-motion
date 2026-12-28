@@ -45,7 +45,7 @@ describe("SessionExpiredPage", () => {
 
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
     expect(
-      screen.getByText("Sign-in page: /projects/research"),
+      await screen.findByText("Sign-in page: /projects/research"),
     ).toBeInTheDocument();
   });
 

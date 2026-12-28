@@ -40,6 +40,7 @@ describe("PaperStageCelebration", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     playMock.mockClear();
     window.localStorage.clear();
   });
@@ -128,7 +129,8 @@ describe("PaperStageCelebration", () => {
   });
 
   it("skips the video when the user prefers reduced motion", () => {
-    vi.spyOn(window, "matchMedia").mockImplementation(
+    // jsdom has no matchMedia to spy on.
+    vi.stubGlobal("matchMedia",
       (query: string) =>
         ({
           matches: query.includes("reduce"),

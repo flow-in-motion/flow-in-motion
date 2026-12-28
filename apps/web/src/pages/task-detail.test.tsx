@@ -563,11 +563,13 @@ describe("TaskDetailPage", () => {
     const timezoneMock = vi
       .spyOn(Intl, "DateTimeFormat")
       .mockImplementation(
-        (locales, options) =>
-          new originalFormatter(locales, {
+        // Called with `new`, so this cannot be an arrow function.
+        function (locales, options) {
+          return new originalFormatter(locales, {
             ...options,
             timeZone: "Australia/Sydney",
-          }),
+          });
+        },
       );
 
     try {
