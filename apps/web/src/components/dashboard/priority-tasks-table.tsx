@@ -117,10 +117,10 @@ export function PriorityTasksTable() {
   const tasks = tasksQuery.data?.data ?? [];
   const reviewsQuery = useReviewDeadlines(tenantId);
   const reviewDeadlines = reviewsQuery.data?.data ?? EMPTY_REVIEW_DEADLINES;
-  const projectsQuery = useProjects(tenantId);
+  const projectsQuery = useProjects(tenantId, 1, true, { pageSize: "all" });
   const projects = projectsQuery.data?.data ?? [];
   const generalProject = projectsQuery.data?.generalProject ?? null;
-  const modulesQuery = useModules(tenantId);
+  const modulesQuery = useModules(tenantId, undefined, 1, true, { pageSize: "all" });
   const modules = modulesQuery.data?.data ?? [];
 
   const [search, setSearch] = useSessionListState<string>(

@@ -6,6 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "@/pages/dashboard";
 import { PreferencesContext } from "@/preferences/preferences-context";
 
+vi.mock("@/pages/calendar", () => ({
+  default: ({ agenda }: { agenda?: boolean }) =>
+    agenda ? <div>Monthly activity list</div> : null,
+}));
+
 // The global search has its own tests; keep it out of the dashboard tests.
 vi.mock("@/components/search/global-search", () => ({
   GlobalSearch: () => <div data-testid="global-search" />,
@@ -168,6 +173,17 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("link", { name: /Papers in R&R/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /In Review Stage/ })).toBeInTheDocument();
     await waitFor(() => expect(JSON.parse(localStorage.getItem("research-in-motion.dashboard-layout.v1") ?? "{}").hidden).toContain("kpi:rr-papers"));
+  });
+
+  it("opens and closes the agenda even when the tasks widget is hidden", async () => {
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    const toggle = screen.getByRole("button", { name: "Research agenda" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(await screen.findByText("Monthly activity list")).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(screen.queryByText("Monthly activity list")).not.toBeInTheDocument();
   });
 
   it("links the In Review Stage card to the submitted stage", () => {

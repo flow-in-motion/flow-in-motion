@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { useCalendarRecords } from "@/api/calendar-records";
 import CalendarPage from "@/pages/calendar";
 
 type CalendarEventFixture = {
@@ -37,13 +38,17 @@ const fixtures = vi.hoisted(() => {
   const dueDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-15`;
   return {
     dueDate,
-    paperRequests: vi.fn(),
+    recordRequests: vi.fn(),
+    recordFailure: null as Error | null,
+    retryRecords: vi.fn(),
+    milestoneRequests: vi.fn(),
     reviewRequests: vi.fn(),
     reviews: [] as { id: string; kind: "journal" | "examination"; status: string; dueOn: string; manuscriptTitle?: string; studentName?: string }[],
     projects: [
       {
         id: "project-1",
         title: "Research launch",
+        scheduledFor: dueDate,
         dueDate,
         status: "Active",
       },
@@ -105,58 +110,58 @@ vi.mock("@/api/reviews", () => ({
   reviewRecordPath: (kind: string, id: string) => `/future/reviews-hdr-examinations?kind=${kind}&record=${id}`,
 }));
 
-vi.mock("@/api/hooks", async () => {
+vi.mock("@/api/calendar-records", async () => {
   const { useSyncExternalStore } = await import("react");
+  return {
+    useCalendarRecords: (...args: Parameters<typeof useCalendarRecords>) => {
+      const source = args[2];
+      fixtures.recordRequests(...args);
+      const events = useSyncExternalStore(
+        calendarEventsStore.subscribe,
+        calendarEventsStore.get,
+      );
+      const error = source === "modules" ? fixtures.recordFailure : null;
+      const records = {
+        projects: fixtures.projects,
+        modules: fixtures.modules,
+        tasks: fixtures.tasks,
+        notes: fixtures.notes,
+        "calendar-events": events,
+        fundings: [
+          { id: "grant", fundingBody: "Science Council", scheme: "Early career", applicationDeadline: fixtures.dueDate, followUpDate: fixtures.dueDate },
+          { id: "undated", fundingBody: "No dates" },
+        ],
+      };
+      return {
+        data: error ? undefined : records[source],
+        isPending: false,
+        isError: Boolean(error),
+        error,
+        refetch: fixtures.retryRecords,
+      };
+    },
+  };
+});
+
+vi.mock("@/api/hooks", () => {
   return {
     useCurrentWorkspace: () => ({
       data: { id: "workspace-1" },
       isPending: false,
     }),
     useMe: () => ({ data: { id: "user-owner" } }),
-    useProjects: () => ({
+    useCalendarMilestones: (...args: unknown[]) => ({
+      _request: fixtures.milestoneRequests(...args),
       data: {
-        data: fixtures.projects,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalItems: fixtures.projects.length,
-          totalPages: 1,
-        },
+        supervision: [{ id: "student", name: "Student A", startDate: fixtures.dueDate, submissionDueDate: fixtures.dueDate }],
+        registers: [
+          { id: "approval", kind: "ethics", name: "Interview study", applicationDate: fixtures.dueDate, expiryDate: fixtures.dueDate, amendments: [{ name: "Consent", date: fixtures.dueDate }] },
+          { id: "panel", kind: "service", name: "Editorial board", startDate: fixtures.dueDate, endDate: fixtures.dueDate },
+        ],
+        requests: [{ id: "request", kind: "journal", title: "Requested review", requestedOn: fixtures.dueDate }],
+        journals: [{ id: "journal", moduleId: "module-1", journal: "Science", submittedDate: fixtures.dueDate, decisionDate: fixtures.dueDate }],
+        submissions: [{ id: "poster", conferenceId: "conference-partial", conference: "Research meeting", title: "Poster", submissionDue: fixtures.dueDate, presentedDate: fixtures.dueDate }],
       },
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-    useModules: (...args: unknown[]) => ({
-      _request: fixtures.paperRequests(...args),
-      data: {
-        data: fixtures.modules,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalItems: fixtures.modules.length,
-          totalPages: 1,
-        },
-      },
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-    useTasks: () => ({
-      data: {
-        data: fixtures.tasks,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalItems: fixtures.tasks.length,
-          totalPages: 1,
-        },
-      },
-      isPending: false,
-      isError: false,
-      refetch: vi.fn(),
     }),
     useConferenceCalendar: () => ({
       data: {
@@ -173,42 +178,6 @@ vi.mock("@/api/hooks", async () => {
       error: null,
       refetch: vi.fn(),
     }),
-    useNotes: () => ({
-      data: {
-        data: fixtures.notes,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalItems: fixtures.notes.length,
-          totalPages: 1,
-        },
-      },
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-    useCalendarEvents: () => {
-      const events = useSyncExternalStore(
-        calendarEventsStore.subscribe,
-        calendarEventsStore.get,
-      );
-      return {
-        data: {
-          data: events,
-          meta: {
-            page: 1,
-            pageSize: 20,
-            totalItems: events.length,
-            totalPages: 1,
-          },
-        },
-        isPending: false,
-        isError: false,
-        error: null,
-        refetch: vi.fn(),
-      };
-    },
     useCreateCalendarEvent: () => ({
       mutateAsync: vi.fn(
         async (input: { title: string; eventDate: string }) => {
@@ -260,7 +229,86 @@ describe("CalendarPage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     calendarEventsStore.set([]);
-    fixtures.paperRequests.mockClear();
+    fixtures.recordRequests.mockClear();
+    fixtures.recordFailure = null;
+    fixtures.retryRecords.mockClear();
+  });
+
+  it("shows all date sources in the dashboard agenda once and links to their records", () => {
+    render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+    for (const source of ["projects", "modules", "tasks", "notes", "calendar-events", "fundings"]) {
+      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", source);
+    }
+    expect(fixtures.milestoneRequests).toHaveBeenCalledWith("workspace-1", "user-owner");
+    for (const [name, path] of [
+      ["Research launch — scheduled", "/projects/project-1"],
+      ["Science Council · Early career — application deadline", "/funding/grant"],
+      ["Science Council · Early career — follow-up", "/funding/grant"],
+      ["Student A — supervision starts", "/future/hdr-students"],
+      ["Student A — submission due", "/future/hdr-students"],
+      ["Interview study — application", "/ethics"],
+      ["Interview study — approval expires", "/ethics"],
+      ["Interview study — amendment · Consent", "/ethics"],
+      ["Editorial board — starts", "/service"],
+      ["Editorial board — ends", "/service"],
+      ["Requested review — requested", "/future/reviews-hdr-examinations?kind=journal&record=request"],
+      ["Analysis module — submitted to Science", "/modules/module-1"],
+      ["Analysis module — decision from Science", "/modules/module-1"],
+      ["Poster — submission due · Research meeting", "/conferences/conference-partial"],
+      ["Poster — presentation · Research meeting", "/conferences/conference-partial"],
+    ]) {
+      expect(screen.getByText(name).closest("a")).toHaveAttribute("href", path);
+    }
+    expect(screen.queryByText(/No dates/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(screen.queryByText(/Early career/)).not.toBeInTheDocument();
+    expect(screen.getByText("No matching activities this month.")).toBeInTheDocument();
+  });
+
+  it("shows a retryable error when an agenda source is incomplete", () => {
+    fixtures.recordFailure = new Error("Could not load all papers.");
+    render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Research agenda could not be loaded");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load all papers.");
+    expect(screen.queryByText("No matching activities this month.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(fixtures.retryRecords).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("uses dated item icons with accessible type text (agenda=%s)", (agenda) => {
+    render(<MemoryRouter><CalendarPage agenda={agenda} /></MemoryRouter>);
+
+    for (const [title, kind, icon] of [
+      ["Research launch", "Project", "folder-kanban"],
+      ["Analysis module", "Paper", "boxes"],
+    ]) {
+      const rows = screen.getAllByText(title).map((node) => node.closest("a"));
+      expect(rows).toHaveLength(agenda ? 1 : 2);
+      for (const row of rows) {
+        expect(row?.querySelector(`svg.lucide-${icon}`)).toHaveAttribute("aria-hidden", "true");
+        if (row?.hasAttribute("title")) {
+          expect(row).toHaveAccessibleDescription(`${kind}: ${title}`);
+        } else {
+          expect(row).toHaveAccessibleName(new RegExp(kind));
+        }
+      }
+    }
+  });
+
+  it("filters funding, service, supervision and ethics on the monthly calendar", () => {
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    for (const [filter, visible] of [
+      ["Funding", /Early career/],
+      ["Supervision", /Student A/],
+      ["Ethics", /Interview study/],
+      ["Service", /Editorial board/],
+    ] as const) {
+      fireEvent.click(screen.getByRole("button", { name: filter }));
+      const links = screen.getAllByRole("link");
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) expect(link).toHaveTextContent(visible);
+    }
   });
 
   it("shows planned paper work alongside its unchanged deadline using all accessible papers", () => {
@@ -271,7 +319,7 @@ describe("CalendarPage", () => {
         { ...original[0]!, id: "paper-25", title: "Twenty-fifth paper", workingDate: fixtures.dueDate, plannedHours: "1.5" },
       ];
       render(<MemoryRouter><CalendarPage /></MemoryRouter>);
-      expect(fixtures.paperRequests).toHaveBeenCalledWith("workspace-1", undefined, 1, true, { pageSize: "all" });
+      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "modules");
       expect(screen.getAllByRole("link", { name: "Twenty-fifth paper" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("link", { name: /Work on Twenty-fifth paper \(1h 30m\)/ }).length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: /Tasks/ }));

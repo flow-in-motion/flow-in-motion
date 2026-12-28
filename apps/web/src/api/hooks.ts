@@ -3828,15 +3828,75 @@ export function useDetachFundingTask(tenantId: string, fundingId: string) {
 // Calendar events
 // ---------------------------------------------------------------------------
 
-export function useCalendarEvents(tenantId: string, page = 1, enabled = true) {
+export function useCalendarEvents(
+  tenantId: string,
+  page = 1,
+  enabled = true,
+  pageSize?: number | "all",
+) {
   return useQuery({
-    queryKey: apiKeys.calendarEvents(tenantId, page),
+    queryKey: [...apiKeys.calendarEvents(tenantId, page), pageSize],
     enabled: Boolean(tenantId) && enabled,
-    queryFn: async () =>
-      responseData<PaginatedResponse<ApiCalendarEvent>>(
+    queryFn: async () => {
+      const query = { page, pageSize };
+      return responseData<PaginatedResponse<ApiCalendarEvent>>(
         await apiClient.GET("/api/v1/tenant/{tenantId}/calendar-events", {
-          params: { path: { tenantId }, query: { page } },
+          params: { path: { tenantId }, query },
         }),
+      );
+    },
+  });
+}
+
+export interface CalendarMilestones {
+  supervision: {
+    id: string;
+    name: string;
+    startDate: string | null;
+    submissionDueDate: string | null;
+  }[];
+  registers: {
+    id: string;
+    name: string;
+    kind: "ethics" | "service";
+    applicationDate: string | null;
+    expiryDate: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    amendments: { name: string; date: string }[];
+  }[];
+  requests: {
+    id: string;
+    title: string;
+    kind: "journal" | "examination";
+    requestedOn: string;
+  }[];
+  journals: {
+    id: string;
+    moduleId: string;
+    journal: string;
+    submittedDate: string;
+    decisionDate: string | null;
+  }[];
+  submissions: {
+    id: string;
+    conference: string;
+    conferenceId: string;
+    title: string;
+    submissionDue: string | null;
+    presentedDate: string | null;
+  }[];
+}
+
+export function useCalendarMilestones(tenantId: string, userId?: string) {
+  return useQuery({
+    queryKey: ["api", "tenant", tenantId, "calendar-milestones", userId],
+    enabled: Boolean(tenantId && userId),
+    // Changes originate in several independent registers. Refresh on return.
+    staleTime: 0,
+    queryFn: () =>
+      authenticatedJson<CalendarMilestones>(
+        `/api/v1/tenant/${encodeURIComponent(tenantId)}/calendar-events/milestones`,
       ),
   });
 }

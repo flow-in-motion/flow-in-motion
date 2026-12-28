@@ -30,6 +30,25 @@ describe('CalendarEventsService', () => {
   });
 
   describe('list', () => {
+    it('includes later events and reports overflow instead of silently truncating', async () => {
+      repository.findPageByTenant.mockResolvedValue({
+        data: [],
+        totalItems: 21,
+      });
+      const result = await service.list(tenantId, 2, 'all');
+      expect(repository.findPageByTenant).toHaveBeenCalledWith(
+        tenantId,
+        0,
+        5000,
+      );
+      expect(result.meta.totalPages).toBe(1);
+      repository.findPageByTenant.mockResolvedValue({
+        data: [],
+        totalItems: 5001,
+      });
+      await expect(service.list(tenantId, 1, 'all')).rejects.toThrow(/limited/);
+    });
+
     it('returns a paginated list of events for the tenant', async () => {
       repository.findPageByTenant.mockResolvedValue({
         data: [{ id: 'event-1' }],

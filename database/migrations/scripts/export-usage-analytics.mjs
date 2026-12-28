@@ -6,29 +6,22 @@
 //   pnpm analytics:report
 //   pnpm analytics:report -- --days 30 --out ./usage-report
 //   pnpm analytics:report -- --deidentified
-import { mkdir, writeFile } from "node:fs/promises";
+//   pnpm analytics:report -- --aggregate-only --workspace <uuid> --from 2027-01-01 --through 2027-01-31
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
 
+import {
+  loadTrialUsage,
+  parseUsageReportArgs,
+  renderTrialUsage,
+} from "./trial-usage.mjs";
 import { buildUsageReport, toCsv } from "./usage-report.mjs";
 
 const { Client } = pg;
-
-function parseArgs(argv) {
-  const today = new Date().toISOString().slice(0, 10);
-  const args = { days: 30, out: `usage-report-${today}`, deidentified: false };
-  for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === "--days") args.days = Number(argv[++index]);
-    else if (argv[index] === "--out") args.out = argv[++index];
-    else if (argv[index] === "--deidentified") args.deidentified = true;
-  }
-  if (!Number.isInteger(args.days) || args.days < 1 || args.days > 730) {
-    throw new Error("--days must be a whole number from 1 to 730");
-  }
-  return args;
-}
-
-const args = parseArgs(process.argv.slice(2));
+const now = new Date();
+const generatedAt = now.toISOString();
+const args = parseUsageReportArgs(process.argv.slice(2), now);
 const required = [
   "POSTGRES_MIGRATION_HOST",
   "POSTGRES_MIGRATION_PORT",
@@ -63,6 +56,36 @@ const client = new Client({
 
 await client.connect();
 try {
+  if (args.aggregateOnly) await exportTrialUsage();
+  else await exportDetailedUsage();
+} finally {
+  await client.end();
+}
+
+async function exportTrialUsage() {
+  const out = path.resolve(args.out);
+  const data = await loadTrialUsage(client, args, generatedAt);
+  const files = renderTrialUsage({ args, data, generatedAt });
+  await mkdir(out, { recursive: true, mode: 0o700 });
+  const entries = await readdir(out, { withFileTypes: true });
+  if (
+    entries.some(
+      (entry) => !entry.isFile() || !Object.hasOwn(files, entry.name),
+    )
+  ) {
+    throw new Error(
+      "Choose a dedicated output directory for the aggregate trial report",
+    );
+  }
+  await Promise.all(
+    Object.entries(files).map(([name, contents]) =>
+      writeFile(path.join(out, name), contents, { mode: 0o600 }),
+    ),
+  );
+  console.log(`Private trial summary and CSVs written to ${out}`);
+}
+
+async function exportDetailedUsage() {
   const sinceSql = `timezone('Australia/Sydney', now())::date - ($1::int - 1)`;
   const [
     totalsResult,
@@ -205,6 +228,4 @@ try {
   console.log(
     "Open report.html in a browser; CSV files are included for further analysis.",
   );
-} finally {
-  await client.end();
 }

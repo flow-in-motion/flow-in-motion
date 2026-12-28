@@ -3,6 +3,17 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import SettingsPage from "@/pages/settings";
+import type { TrialParticipantMaterials } from "@/data/trial-participant-materials";
+
+const trialMaterials = vi.hoisted(() => ({
+  current: null as TrialParticipantMaterials | null,
+}));
+
+vi.mock("@/data/trial-participant-materials", () => ({
+  get trialParticipantMaterials() {
+    return trialMaterials.current;
+  },
+}));
 
 const mockMutate = vi.fn();
 const mockMe = {
@@ -195,7 +206,37 @@ vi.mock("@/theme/text-size", () => ({
 }));
 
 describe("SettingsPage", () => {
+  it("shows trial materials in Account and security only when configured", () => {
+    const accountSettings = (
+      <MemoryRouter initialEntries={["/settings#account"]}>
+        <SettingsPage />
+      </MemoryRouter>
+    );
+    const { rerender } = render(accountSettings);
+    expect(screen.queryByRole("region", { name: "Trial participant materials" })).not.toBeInTheDocument();
+
+    trialMaterials.current = {
+      participantInformationUrl: "/synthetic/participant-information.html",
+      consentFormUrl: "/synthetic/consent.html",
+      privacyUrl: "/synthetic/privacy.html",
+      termsUrl: "/synthetic/terms.html",
+    };
+    rerender(
+      <MemoryRouter initialEntries={["/settings#account"]}>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+
+    const region = within(screen.getByRole("region", { name: "Trial participant materials" }));
+    expect(region.getByRole("link", { name: "Participant information" })).toHaveAttribute("href", trialMaterials.current.participantInformationUrl);
+    expect(region.getByRole("link", { name: "Consent form" })).toHaveAttribute("href", trialMaterials.current.consentFormUrl);
+    expect(region.getByRole("link", { name: "Trial privacy notice" })).toHaveAttribute("href", trialMaterials.current.privacyUrl);
+    expect(region.getByRole("link", { name: "Trial terms" })).toHaveAttribute("href", trialMaterials.current.termsUrl);
+    expect(region.queryByRole("link", { name: "Ethics information" })).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
+    trialMaterials.current = null;
     mockMutate.mockClear();
     mockSetTheme.mockClear();
     mockSetColorTheme.mockClear();

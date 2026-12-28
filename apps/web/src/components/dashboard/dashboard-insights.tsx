@@ -22,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { localDateKey } from "@/lib/task-due-filter";
 import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
 import { TONE_BADGE_CLASSES, TONE_DOT_CLASSES } from "@/lib/tones";
@@ -43,7 +44,7 @@ const PRIORITY_ROWS = [
 function addDays(date: Date, days: number) {
   const next = new Date(date);
   next.setDate(next.getDate() + days);
-  return next.toISOString().slice(0, 10);
+  return localDateKey(next);
 }
 
 const STALLED_PAPER_LIMIT = 6;
@@ -59,7 +60,7 @@ function daysSince(iso: string) {
 export function StalledPapersCard() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const modulesQuery = useModules(tenantId);
+  const modulesQuery = useModules(tenantId, undefined, 1, true, { pageSize: "all" });
   const papers = modulesQuery.data?.data ?? [];
 
   const stalled = papers
@@ -131,10 +132,10 @@ export function StalledPapersCard() {
 export function TaskHealthCard() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const tasksQuery = useTasks(tenantId);
+  const tasksQuery = useTasks(tenantId, undefined, 1, true, { pageSize: "all" });
   const tasks = tasksQuery.data?.data ?? [];
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateKey(new Date());
   const nextWeek = addDays(new Date(), 7);
   const completed = tasks.filter((task) => task.status === "Complete").length;
   const activeTasks = tasks.filter((task) => task.status !== "Complete");
@@ -211,7 +212,7 @@ export function TaskHealthCard() {
 export function PriorityWorkloadCard() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const tasksQuery = useTasks(tenantId);
+  const tasksQuery = useTasks(tenantId, undefined, 1, true, { pageSize: "all" });
   const activeTasks = (tasksQuery.data?.data ?? []).filter((task) => task.status !== "Complete");
 
   const priorityCounts = PRIORITY_ROWS.map((priority) => ({

@@ -39,6 +39,7 @@ import {
   useWorkspaces,
 } from "@/api/hooks";
 import { useAuth } from "@/auth/auth-provider";
+import { TrialParticipantMaterialsSection } from "@/components/legal/trial-participant-materials";
 import { PaperStageSettings } from "@/components/settings/paper-stage-settings";
 import { WorkspaceMembers } from "@/components/settings/workspace-members";
 import { ErrorState } from "@/components/shared/error-state";
@@ -1008,6 +1009,7 @@ export default function SettingsPage() {
 
           {section === "account" ? (
             <section aria-label="Account and security" className="grid gap-6">
+            <TrialParticipantMaterialsSection />
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
