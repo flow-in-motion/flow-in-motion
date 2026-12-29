@@ -11,8 +11,9 @@ interface Fixture {
   tenant: string;
   owner: Person;
   data: Client;
-  register(name: string): Promise<Person>;
+  register(this: void, name: string): Promise<Person>;
   call(
+    this: void,
     person: Person | null,
     method: 'get' | 'post' | 'patch' | 'delete',
     path: string,
