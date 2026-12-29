@@ -203,7 +203,12 @@ export class TaskInvitationsService {
     });
     await this.assertStillShared(invitation.taskId);
 
-    return this.repository.markAccepted(invitation.id);
+    const accepted = await this.repository.markAccepted(invitation.id);
+    if (!accepted) {
+      // Roll back the membership if another request revoked the invitation.
+      throw new GoneException('This invitation is no longer available');
+    }
+    return accepted;
   }
 
   /**
@@ -225,7 +230,7 @@ export class TaskInvitationsService {
   }
 
   async revoke(taskId: string, id: string) {
-    const row = await this.repository.delete(taskId, id);
+    const row = await this.repository.deleteUnaccepted(taskId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }

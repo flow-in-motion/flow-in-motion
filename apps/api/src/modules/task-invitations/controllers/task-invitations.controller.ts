@@ -107,7 +107,9 @@ export class TaskInvitationsController {
     return this.service.send(taskId, id);
   }
 
-  @ApiOperation({ summary: 'Revoke a pending invitation (creator only)' })
+  @ApiOperation({
+    summary: 'Revoke a draft or pending invitation (creator only)',
+  })
   @UseGuards(JwtAuthGuard, TenantMemberGuard)
   @Delete(':id')
   async revoke(

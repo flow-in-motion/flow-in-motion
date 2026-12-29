@@ -1,7 +1,7 @@
 // apps/api/src/modules/task-invitations/repositories/task-invitations.repository.ts
 import { Injectable } from '@nestjs/common';
 import { taskInvitations } from '@research-tracker/migrations';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 @Injectable()
@@ -92,16 +92,22 @@ export class TaskInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(taskInvitations)
       .set({ status: 'accepted', updatedAt: new Date() })
-      .where(eq(taskInvitations.id, id))
+      .where(
+        and(eq(taskInvitations.id, id), eq(taskInvitations.status, 'pending')),
+      )
       .returning();
     return row;
   }
 
-  async delete(taskId: string, id: string) {
+  async deleteUnaccepted(taskId: string, id: string) {
     const [row] = await this.drizzle.db
       .delete(taskInvitations)
       .where(
-        and(eq(taskInvitations.id, id), eq(taskInvitations.taskId, taskId)),
+        and(
+          eq(taskInvitations.id, id),
+          eq(taskInvitations.taskId, taskId),
+          inArray(taskInvitations.status, ['draft', 'pending']),
+        ),
       )
       .returning();
     return row;
