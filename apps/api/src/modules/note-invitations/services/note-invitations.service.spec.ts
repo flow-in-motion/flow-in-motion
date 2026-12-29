@@ -257,7 +257,7 @@ describe('NoteInvitationsService', () => {
       });
 
       await service.accept('raw-token', 'user-2', 'collaborator@example.com');
-      expect(drizzle.db.execute).toHaveBeenCalledTimes(1);
+      expect(drizzle.db.execute).toHaveBeenCalledTimes(2);
 
       expect(noteMembersRepository.create).toHaveBeenCalledWith({
         tenantId: 'tenant-1',
@@ -265,6 +265,17 @@ describe('NoteInvitationsService', () => {
         userId: 'user-2',
       });
       expect(repository.markAccepted).toHaveBeenCalledWith('invite-1');
+    });
+
+    it('rejects a legacy pending invitation to a now-private note', async () => {
+      repository.findByToken.mockResolvedValue(pendingInvitation);
+      drizzle.db.execute
+        .mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] })
+        .mockResolvedValueOnce({ rows: [] });
+      await expect(
+        service.accept('raw-token', 'user-2', 'collaborator@example.com'),
+      ).rejects.toBeInstanceOf(GoneException);
+      expect(repository.markAccepted).not.toHaveBeenCalled();
     });
 
     it('rejects when the signed-in email does not match the invitation', async () => {

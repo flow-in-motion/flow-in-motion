@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'crypto';
 import { sql } from 'drizzle-orm';
 import { NoteInvitationsRepository } from '../repositories/note-invitations.repository';
 import { NoteMembersRepository } from '../../note-members/repositories/note-members.repository';
+import { sharedNote } from '../../notes/repositories/shared-note';
 import { NotesRepository } from '../../notes/repositories/notes.repository';
 import { DrizzleService } from '../../../db/drizzle.service';
 import {
@@ -151,6 +152,13 @@ export class NoteInvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
+    if (
+      invitation.status !== 'pending' ||
+      !invitation.expiresAt ||
+      invitation.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new GoneException('This invitation is no longer available');
+    }
     const titleResult = await this.drizzle.db.execute(
       sql`SELECT find_note_title_for_invitation(${invitation.noteId}) as title`,
     );
@@ -202,7 +210,21 @@ export class NoteInvitationsService {
       userId,
     });
 
-    return this.repository.markAccepted(invitation.id);
+    // The recipient can read the note only after insertion. Check and lock
+    // it in the same request transaction so failure rolls back membership.
+    const result = await this.drizzle.db.execute(sql`
+      SELECT 1 FROM ${notes}
+      WHERE ${notes.id} = ${invitation.noteId} AND ${sharedNote()}
+      FOR SHARE
+    `);
+    if (!result.rows.length) {
+      throw new GoneException('This invitation is no longer available');
+    }
+    const accepted = await this.repository.markAccepted(invitation.id);
+    if (!accepted) {
+      throw new GoneException('This invitation is no longer available');
+    }
+    return accepted;
   }
 
   async revoke(noteId: string, id: string) {

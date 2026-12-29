@@ -22,8 +22,7 @@ describe('NotesService', () => {
     deleteEntry: jest.Mock;
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
-    findByCreator: jest.Mock;
-    findByIds: jest.Mock;
+    findVisibleByCaller: jest.Mock;
     findVisibleByTenant: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
@@ -43,8 +42,6 @@ describe('NotesService', () => {
     create: jest.Mock;
     deleteAllForNote: jest.Mock;
     findByNoteAndUser: jest.Mock;
-    findByNoteIdsAndUser: jest.Mock;
-    findNoteIdsByUser: jest.Mock;
   };
 
   let modulesRepository: {
@@ -60,8 +57,7 @@ describe('NotesService', () => {
       deleteEntry: jest.fn(),
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
-      findByCreator: jest.fn(),
-      findByIds: jest.fn(),
+      findVisibleByCaller: jest.fn(),
       findVisibleByTenant: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -88,8 +84,6 @@ describe('NotesService', () => {
       create: jest.fn(),
       deleteAllForNote: jest.fn(),
       findByNoteAndUser: jest.fn().mockResolvedValue(undefined),
-      findByNoteIdsAndUser: jest.fn().mockResolvedValue(new Set()),
-      findNoteIdsByUser: jest.fn().mockResolvedValue([]),
     };
 
     modulesRepository = {
@@ -586,17 +580,12 @@ describe('NotesService', () => {
 
   describe('listForCaller', () => {
     it('returns every note the caller created or was added to, across tenants', async () => {
-      repository.findByCreator.mockResolvedValue([
+      repository.findVisibleByCaller.mockResolvedValue([
         {
           id: 'note-1',
           createdBy: 'user-1',
           visibilityId: null,
         },
-      ]);
-
-      noteMembers.findNoteIdsByUser.mockResolvedValue(['note-1', 'note-2']);
-
-      repository.findByIds.mockResolvedValue([
         {
           id: 'note-2',
           createdBy: 'owner-2',
@@ -606,7 +595,7 @@ describe('NotesService', () => {
 
       const result = await service.listForCaller('user-1');
 
-      expect(repository.findByIds).toHaveBeenCalledWith(['note-2']);
+      expect(repository.findVisibleByCaller).toHaveBeenCalledWith('user-1');
       expect(result.map((note) => note.id)).toEqual(['note-1', 'note-2']);
     });
   });
@@ -732,8 +721,6 @@ describe('NotesService', () => {
         'paper-24',
       );
 
-      expect(noteMembers.findByNoteIdsAndUser).not.toHaveBeenCalled();
-
       expect(result.data.map((note) => note.id)).toEqual(['note-1', 'note-2']);
 
       expect(result.meta).toEqual({
@@ -742,6 +729,50 @@ describe('NotesService', () => {
         totalItems: 45,
         totalPages: 3,
       });
+    });
+  });
+
+  describe('visibility permissions', () => {
+    const shared = {
+      id: 'note-1',
+      tenantId: 'tenant-1',
+      createdBy: 'owner-1',
+      visibilityId: 'visibility-shared-id',
+    };
+
+    beforeEach(() => {
+      repository.findById.mockResolvedValue(shared);
+      enumRepository.findValuesByIds.mockResolvedValue(
+        new Map([['visibility-shared-id', 'Shared']]),
+      );
+      noteMembers.findByNoteAndUser.mockResolvedValue({
+        userId: 'member-1',
+      });
+    });
+
+    it('denies collaborators from changing visibility and clearing the roster', async () => {
+      await expect(
+        service.update('tenant-1', 'note-1', 'member-1', {
+          visibility: 'Private',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(noteMembers.deleteAllForNote).not.toHaveBeenCalled();
+    });
+
+    it('lets collaborators edit other fields when the form echoes visibility', async () => {
+      repository.update.mockResolvedValue({ ...shared, title: 'Renamed' });
+
+      await service.update('tenant-1', 'note-1', 'member-1', {
+        title: 'Renamed',
+        visibility: 'Shared',
+      });
+
+      expect(repository.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'note-1',
+        expect.objectContaining({ title: 'Renamed', visibilityId: undefined }),
+      );
     });
   });
 
