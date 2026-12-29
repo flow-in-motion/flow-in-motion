@@ -50,7 +50,7 @@ export function TaskMembersManager({
 
   return (
     <>
-    <p className="mb-3 text-sm text-muted-foreground">Removing direct access does not remove access inherited from a linked project or paper.</p>
+    <p className="mb-3 text-sm text-muted-foreground">Direct task access is managed separately from project and paper access.</p>
     {removeMember.isError ? <p role="alert" className="mb-3 text-sm text-destructive">Could not remove this collaborator. Please try again.</p> : null}
     <CollaboratorRoster
       target="task"

@@ -334,7 +334,7 @@ describe("TaskDetailPage", () => {
     expect(fixtures.taskMembersQuery).toHaveBeenCalledWith("workspace-other", "task-1");
     fireEvent.click(screen.getByRole("button", { name: "Remove Invited Person" }));
     expect(fixtures.removeTaskMember).toHaveBeenCalledWith("invited-user");
-    expect(screen.getByText(/Removing direct access does not remove access inherited/)).toBeInTheDocument();
+    expect(screen.getByText(/Direct task access is managed separately/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add collaborator" })).not.toBeInTheDocument();
   });
 

@@ -11,8 +11,8 @@ provisioned. The open gates below decide whether the trial can start.
 
 | Check | Result |
 | --- | --- |
-| Migration gate (`db:ci`): clean install, 104 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 17, as CI and production use. Versions 15, 16 and 18 passed on 28 December, before `0119`. |
-| API suite as the restricted runtime role on a freshly migrated database | 24 of 24 on PostgreSQL 17 |
+| Migration gate (`db:ci`): clean install, 105 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 17.12 through `0120`. Versions 15, 16 and 18 passed on 28 December, before `0119`. |
+| API suite as the restricted runtime role on a freshly migrated database | 34 of 34 on PostgreSQL 17.12 |
 | API and web tests | 1,245 and 1,216 passed |
 | Opt-in local suites: account deletion, user directory, trial usage, six earlier migration suites | Pass |
 | Type-check, lint, production builds, Lambda bundle smoke check | Pass |
@@ -31,6 +31,10 @@ The Lambda bundle, OpenTofu, `actionlint` and browser journey results date from
 
 - Someone invited to a task inside a project or paper could accept and then got
   "Task not found". (`0119`)
+- Note creators control membership. A note invitee can open a shared note in an
+  active project or paper through the note link. (`0120`)
+- Task creators can revoke direct shares from the UI and control task transfers.
+  Direct shares survive removal from the parent project.
 
 - Deleting an account that had a paper, submission or assignment failed after
   access was already disabled, which locked the person out. (`0118`)

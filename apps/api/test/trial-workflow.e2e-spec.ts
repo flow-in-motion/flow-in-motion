@@ -149,12 +149,19 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
 
   async function createOtherUserTask(
     creator: Person,
-    parent: { projectId?: string; moduleId?: string },
+    parent: { projectId?: string; moduleId?: string; shared?: boolean },
   ) {
     const { rows } = await data.query<{ id: string }>(
-      `INSERT INTO tasks (tenant_id, created_by, title, project_id, module_id)
-       VALUES ($1, $2, 'Created by another user', $3, $4) RETURNING id`,
-      [tenant, creator.id, parent.projectId ?? null, parent.moduleId ?? null],
+      `INSERT INTO tasks (tenant_id, created_by, title, project_id, module_id, visibility_id)
+       SELECT $1, $2, 'Created by another user', $3, $4, id FROM "enum"
+       WHERE category = 'visibility' AND value = $5 RETURNING id`,
+      [
+        tenant,
+        creator.id,
+        parent.projectId ?? null,
+        parent.moduleId ?? null,
+        parent.shared ? 'Shared' : 'Private',
+      ],
     );
     const task = rows[0];
     if (!task) throw new Error('Could not create a second creator’s task');
@@ -495,7 +502,7 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
   );
 
   it('keeps direct task access after project removal and removes it on creator revocation', async () => {
-    const recipient = await register('Task colleague');
+    const recipient = await register('TaskColleague');
     const parent = await call(
       owner,
       'post',
@@ -587,7 +594,10 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
         title: 'Source project',
       },
     );
-    const task = await createOtherUserTask(member, { projectId: source.id });
+    const task = await createOtherUserTask(member, {
+      projectId: source.id,
+      shared: true,
+    });
     await data.query(
       'INSERT INTO task_members (tenant_id, task_id, user_id) VALUES ($1, $2, $3)',
       [tenant, task, owner.id],
@@ -631,6 +641,46 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
     data,
     privateLinkStatus: 404,
   }));
+
+  it('revokes pending task links and uses the roster to revoke accepted access', async () => {
+    const recipient = await register('TaskShareRecipient');
+    const pendingTask = await createTask({
+      title: 'Pending link',
+      visibility: 'Shared',
+    });
+    const acceptedTask = await createTask({
+      title: 'Accepted link',
+      visibility: 'Shared',
+    });
+    const pendingScope = `tasks/${pendingTask.id}`;
+    const acceptedScope = `tasks/${acceptedTask.id}`;
+    const pending = await invite(pendingScope, recipient.email);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/${pendingScope}/invitations/${pending.id}`,
+      200,
+    );
+    await call(recipient, 'post', `/invitations/${pending.token}/accept`, 404);
+    await call(recipient, 'get', `/me/tasks/${pendingTask.id}`, 404);
+
+    const accepted = await invite(acceptedScope, recipient.email);
+    await call(recipient, 'post', `/invitations/${accepted.token}/accept`, 201);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/${acceptedScope}/invitations/${accepted.id}`,
+      404,
+    );
+    await call(recipient, 'get', `/me/tasks/${acceptedTask.id}`, 200);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/${acceptedScope}/members/${recipient.id}`,
+      200,
+    );
+    await call(recipient, 'get', `/me/tasks/${acceptedTask.id}`, 404);
+  });
 
   it('does not let a lapsed invitee add themselves as a member', async () => {
     const invitee = await register('Lapsed');

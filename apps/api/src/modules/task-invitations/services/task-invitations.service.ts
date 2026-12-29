@@ -210,7 +210,7 @@ export class TaskInvitationsService {
   }
 
   async revoke(taskId: string, id: string) {
-    const row = await this.repository.delete(taskId, id);
+    const row = await this.repository.deleteUnaccepted(taskId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }
