@@ -86,12 +86,13 @@ requires reconciliation before proceeding. Compare the deployed revision and
 schema artifacts with the archived history first. Keep production ledger
 changes out of any reconciliation until separately reviewed and approved.
 
-## Trial release: migrations 0113 to 0118
+## Trial release: migrations 0113 to 0119
 
-These six migrations restrict runtime grants, scope roster and invitation
+These seven migrations restrict runtime grants, scope roster and invitation
 changes to resource managers, align funding with paper access, clean up
 invitations during account deletion, bind invitation acceptance to the exact
-link, and protect paper ownership and change history.
+link, protect paper ownership and change history, and let a task invitee open
+a task inside a project they cannot read.
 
 **The application and these migrations must ship together.** Results from
 running each combination on synthetic data:
@@ -99,7 +100,8 @@ running each combination on synthetic data:
 | Combination | Result |
 | --- | --- |
 | Released application, new schema | Opening or accepting any invitation link returns a server error. The other released features exercised kept working. |
-| New application, released schema | Invitation links fail because `resolve_invitation_target` is missing. |
+| Released application with the `fix/task-invitation-access` hotfix, new schema | Every task list and task page returns a server error, because `0117` withdraws the function the hotfix calls. |
+| New application, released schema | Invitation links fail because `resolve_invitation_target` is missing, and every task list and page fails because `task_parents_active` is missing. |
 | New application, new schema | All workflows pass. Links sent before the release stay valid. |
 
 Use this order in an agreed quiet window:

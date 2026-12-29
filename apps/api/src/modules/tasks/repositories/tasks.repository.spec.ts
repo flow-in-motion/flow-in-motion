@@ -60,7 +60,7 @@ describe('TasksRepository list ordering and due filters', () => {
            20,
            20,
          ],
-         "sql": "select "id", "display_id", "tenant_id", "project_id", "module_id", "created_by", "title", "description", "status_id", "priority_id", "visibility_id", "working_with", "estimated_hours", "due_date", "created_at", "updated_at" from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "tasks"."project_id" and "projects"."archived_at" is null))) and ("tasks"."module_id" is null or exists (select "id" from "modules" where ("modules"."id" = "tasks"."module_id" and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null)))))))) order by "tasks"."created_at" desc, "tasks"."id" desc limit $5 offset $6",
+         "sql": "select "id", "display_id", "tenant_id", "project_id", "module_id", "created_by", "title", "description", "status_id", "priority_id", "visibility_id", "working_with", "estimated_hours", "due_date", "created_at", "updated_at" from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id"))) order by "tasks"."created_at" desc, "tasks"."id" desc limit $5 offset $6",
        },
        {
          "params": [
@@ -69,7 +69,7 @@ describe('TasksRepository list ordering and due filters', () => {
            "tenant-1",
            "user-1",
          ],
-         "sql": "select count(*)::int, count(*) filter (where "status_id" is null or "status_id" not in (select "id" from "enum" where "category" = 'task_status' and "value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "tasks"."project_id" and "projects"."archived_at" is null))) and ("tasks"."module_id" is null or exists (select "id" from "modules" where ("modules"."id" = "tasks"."module_id" and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))))))))",
+         "sql": "select count(*)::int, count(*) filter (where "status_id" is null or "status_id" not in (select "id" from "enum" where "category" = 'task_status' and "value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id")))",
        },
      ]
     `);

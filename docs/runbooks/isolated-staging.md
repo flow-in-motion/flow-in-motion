@@ -56,11 +56,12 @@ Create `flow-in-motion/staging/api-database` in Secrets Manager in the staging a
   "POSTGRES_RUNTIME_USER": "research_tracker_app.<staging Supabase project reference>",
   "POSTGRES_RUNTIME_PASSWORD": "<staging runtime role password>",
   "POSTGRES_SSL_MODE": "verify-full",
-  "POSTGRES_SSL_CA": "-----BEGIN CERTIFICATE-----\n<PEM body from staging Supabase Database Settings>\n-----END CERTIFICATE-----\n"
+  "POSTGRES_SSL_CA": "-----BEGIN CERTIFICATE-----\n<PEM body from staging Supabase Database Settings>\n-----END CERTIFICATE-----\n",
+  "SUPABASE_SECRET_KEY": "<staging project secret key>"
 }
 ```
 
-Verify the transaction-pooler host, project suffix, and server CA against the staging project before storing the secret. Omit bootstrap and migration credentials and the Supabase Auth admin key. Use a Lambda artifact that supports `POSTGRES_SSL_CA` and `POSTGRES_VERIFY_SUPABASE_PROJECT`. Staging enables the latter check so the API requires the official Supabase transaction pooler with `verify-full` and a runtime username whose project suffix matches the staging Auth issuer before it connects.
+Verify the transaction-pooler host, project suffix, and server CA against the staging project before storing the secret. Omit bootstrap and migration credentials. Add the staging project's own `SUPABASE_SECRET_KEY`: a first sign-in and account deletion call the Auth admin API, and without the key a new user's first request returns 503. Use a Lambda artifact that supports `POSTGRES_SSL_CA` and `POSTGRES_VERIFY_SUPABASE_PROJECT`. Staging enables the latter check so the API requires the official Supabase transaction pooler with `verify-full` and a runtime username whose project suffix matches the staging Auth issuer before it connects.
 
 ## 3. Build, plan, and apply with approval
 

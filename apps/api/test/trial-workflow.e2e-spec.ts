@@ -417,6 +417,113 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
     });
   });
 
+  it.each(['project', 'project paper', 'standalone paper'])(
+    'gives a task invitee the task in a %s and nothing around it',
+    async (link) => {
+      const invitee = await register('Invitee');
+      const linked =
+        link === 'project'
+          ? { projectId: project }
+          : { moduleId: link === 'project paper' ? paper : standalone };
+      const task = await createTask({
+        title: `Invited in a ${link}`,
+        visibility: 'Shared',
+        ...linked,
+      });
+      const sibling = await createTask({
+        title: 'Not invited',
+        visibility: 'Shared',
+        ...linked,
+      });
+      const invitation = await invite(`tasks/${task.id}`, invitee.email);
+      await call(invitee, 'get', `/me/tasks/${task.id}`, 404);
+      await call(
+        invitee,
+        'post',
+        `/invitations/${invitation.token}/accept`,
+        201,
+      );
+
+      const mine = `/me/tasks/${task.id}`;
+      const opened = await call(invitee, 'get', mine, 200);
+      expect(JSON.stringify(opened)).not.toContain('Shared project');
+      const listed = await call(invitee, 'get', '/me/tasks', 200);
+      expect((listed as Json[]).map((row) => row.id as string)).toEqual([
+        task.id,
+      ]);
+      await call(invitee, 'get', `/me/tasks/${sibling.id}`, 404);
+      await call(invitee, 'get', `/me/projects/${project}`, 404);
+      await call(invitee, 'get', `/me/modules/${paper}`, 404);
+      await call(invitee, 'get', `/me/modules/${standalone}`, 404);
+      await call(invitee, 'get', `/tenant/${tenant}/tasks`, 403);
+
+      await call(invitee, 'patch', mine, 200, { status: 'Underway' });
+      await call(invitee, 'post', `${mine}/description-entries`, 201, {
+        content: 'Progress note',
+      });
+      await call(invitee, 'post', '/me/time-entries/timer/start', 201, {
+        taskId: task.id,
+      });
+      await call(invitee, 'patch', mine, 403, { visibility: 'Private' });
+      await call(invitee, 'patch', mine, 403, { projectId: null });
+      await call(invitee, 'delete', mine, 403);
+      const { rows } = await data.query(
+        'SELECT module_id, project_id FROM tasks WHERE id = $1',
+        [task.id],
+      );
+      expect(rows[0]).toMatchObject(
+        'projectId' in linked
+          ? { project_id: project, module_id: null }
+          : { module_id: linked.moduleId },
+      );
+    },
+  );
+
+  it('does not let a lapsed invitee add themselves as a member', async () => {
+    const invitee = await register('Lapsed');
+    const task = await createTask({
+      title: 'Lapsed',
+      visibility: 'Shared',
+      projectId: project,
+    });
+    const invitation = await invite(`tasks/${task.id}`, invitee.email);
+    await call(owner, 'patch', `/me/tasks/${task.id}`, 200, {
+      visibility: 'Private',
+    });
+    await call(invitee, 'post', `/invitations/${invitation.token}/accept`, 404);
+    const own = await call(invitee, 'post', '/workspaces', 201, {
+      name: 'Back door',
+    });
+
+    await call(
+      invitee,
+      'post',
+      `/tenant/${own.id}/tasks/${task.id}/members`,
+      404,
+      { userId: invitee.id },
+    );
+    await call(invitee, 'get', `/me/tasks/${task.id}`, 404);
+  });
+
+  it('answers the parent check only for the caller’s own tasks', async () => {
+    const task = await createTask({ title: 'Probe', projectId: project });
+    const answer = async (person: Person) => {
+      await data.query('BEGIN');
+      await data.query('SET LOCAL ROLE research_tracker_app');
+      await data.query("SELECT set_config('app.current_user_id', $1, true)", [
+        person.id,
+      ]);
+      const { rows } = await data.query(
+        'SELECT public.task_parents_active($1) AS active',
+        [task.id],
+      );
+      await data.query('ROLLBACK');
+      return rows[0].active as boolean;
+    };
+    expect(await answer(owner)).toBe(true);
+    expect(await answer(outsider)).toBe(false);
+  });
+
   it('links funding to accessible papers and hides it from project members', async () => {
     const funding = await call(
       owner,

@@ -116,37 +116,16 @@ export class TasksRepository {
     );
   }
 
+  /**
+   * A task is hidden while its project or paper is archived. That must not
+   * depend on the caller being able to read the parent: an invitee can hold one
+   * task inside a project that is otherwise closed to them. The database
+   * function reveals nothing but that, and only for the caller's own tasks.
+   */
   private activeParentCondition() {
-    return and(
-      or(
-        isNull(tasks.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, tasks.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
-      or(
-        isNull(tasks.moduleId),
-        exists(
-          this.drizzle.db
-            .select({ id: modules.id })
-            .from(modules)
-            .where(
-              and(
-                eq(modules.id, tasks.moduleId),
-                isNull(modules.archivedAt),
-                this.activePaperParent(),
-              ),
-            ),
-        ),
-      ),
+    return or(
+      and(isNull(tasks.projectId), isNull(tasks.moduleId)),
+      sql`public.task_parents_active(${tasks.id})`,
     );
   }
 
