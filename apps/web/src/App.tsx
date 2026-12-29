@@ -66,12 +66,21 @@ function routePage(page: ReactNode) {
 export default function App() {
   return (
     <>
+    {import.meta.env.MODE === "hosted-staging" && (
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] mx-auto w-fit rounded-t bg-amber-200 px-3 py-0.5 text-xs font-semibold text-amber-950">
+        Staging · Synthetic data only
+      </div>
+    )}
     <CookieNotice />
     <Routes>
       <Route path="sign-in" element={routePage(<SignInPage />)} />
-      <Route path="sign-up" element={routePage(<SignUpPage />)} />
-      <Route path="auth/confirm" element={routePage(<ConfirmSignUpPage />)} />
-      <Route path="auth/callback" element={routePage(<AuthCallbackPage />)} />
+      {import.meta.env.MODE !== "hosted-staging" && (
+        <>
+          <Route path="sign-up" element={routePage(<SignUpPage />)} />
+          <Route path="auth/confirm" element={routePage(<ConfirmSignUpPage />)} />
+          <Route path="auth/callback" element={routePage(<AuthCallbackPage />)} />
+        </>
+      )}
       <Route path="session-expired" element={routePage(<SessionExpiredPage />)} />
       <Route path="access-denied" element={routePage(<AccessDeniedPage />)} />
       <Route path="invitations/:token" element={routePage(<InvitationPage />)} />

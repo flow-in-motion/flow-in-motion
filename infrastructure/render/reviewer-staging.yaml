@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: flow-in-motion-review-staging
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: trial/hosted-staging
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./Dockerfile.staging
+    envVars:
+      - key: APP_URL
+        sync: false
+      - key: STAGING_ACCESS_PASSWORD
+        sync: false
+      - key: STAGING_PROJECT_REF
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: POSTGRES_HOST
+        sync: false
+      - key: POSTGRES_PORT
+        value: '6543'
+      - key: POSTGRES_DB
+        value: postgres
+      - key: POSTGRES_RUNTIME_USER
+        sync: false
+      - key: POSTGRES_RUNTIME_PASSWORD
+        sync: false
+      - key: POSTGRES_SSL_MODE
+        value: verify-full
+      - key: POSTGRES_SSL_CA
+        sync: false
+      - key: POSTGRES_VERIFY_SUPABASE_PROJECT
+        value: 'true'

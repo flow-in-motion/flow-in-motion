@@ -211,14 +211,16 @@ export default function SignInPage() {
             >
               {isSubmitting ? "Signing in…" : "Sign in"}
             </Button>
-            <button
-              type="button"
-              className="text-center text-xs font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
-              onClick={() => void resetPassword()}
-              disabled={!email || isSubmitting}
-            >
-              Forgot your password?
-            </button>
+            {import.meta.env.MODE !== "hosted-staging" && (
+              <button
+                type="button"
+                className="text-center text-xs font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
+                onClick={() => void resetPassword()}
+                disabled={!email || isSubmitting}
+              >
+                Forgot your password?
+              </button>
+            )}
           </form>
           {accountDeleted ? (
             <p role="status" className="text-xs text-emerald-700">
@@ -235,16 +237,18 @@ export default function SignInPage() {
               If that account exists, a password-reset email has been sent.
             </p>
           ) : null}
-          <p className="text-sm text-muted-foreground">
-            New to Research in Motion?{" "}
-            <Link
-              to="/sign-up"
-              state={{ returnTo }}
-              className="font-semibold text-primary underline-offset-4 hover:underline"
-            >
-              Create an account
-            </Link>
-          </p>
+          {import.meta.env.MODE !== "hosted-staging" && (
+            <p className="text-sm text-muted-foreground">
+              New to Research in Motion?{" "}
+              <Link
+                to="/sign-up"
+                state={{ returnTo }}
+                className="font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                Create an account
+              </Link>
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             By signing in, you agree to our{" "}
             <Link

@@ -8,11 +8,14 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 
-export async function createApp(): Promise<INestApplication> {
+export async function createApp(
+  beforeApi?: (app: NestExpressApplication) => void,
+): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
   });
   app.useLogger(app.get(Logger));
+  beforeApi?.(app);
 
   // Feedback submissions can include a base64-encoded screenshot, which is
   // comfortably larger than Express's ~100kb default JSON body limit.

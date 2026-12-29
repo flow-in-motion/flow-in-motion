@@ -1,0 +1,14 @@
+.git
+**/.git
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+**/*.env
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+.playwright-mcp
