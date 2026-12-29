@@ -22,8 +22,7 @@ describe('NotesService', () => {
     deleteEntry: jest.Mock;
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
-    findByCreator: jest.Mock;
-    findByIds: jest.Mock;
+    findVisibleByCaller: jest.Mock;
     findVisibleByTenant: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
@@ -43,8 +42,6 @@ describe('NotesService', () => {
     create: jest.Mock;
     deleteAllForNote: jest.Mock;
     findByNoteAndUser: jest.Mock;
-    findByNoteIdsAndUser: jest.Mock;
-    findNoteIdsByUser: jest.Mock;
   };
 
   let modulesRepository: {
@@ -60,8 +57,7 @@ describe('NotesService', () => {
       deleteEntry: jest.fn(),
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
-      findByCreator: jest.fn(),
-      findByIds: jest.fn(),
+      findVisibleByCaller: jest.fn(),
       findVisibleByTenant: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -88,8 +84,6 @@ describe('NotesService', () => {
       create: jest.fn(),
       deleteAllForNote: jest.fn(),
       findByNoteAndUser: jest.fn().mockResolvedValue(undefined),
-      findByNoteIdsAndUser: jest.fn().mockResolvedValue(new Set()),
-      findNoteIdsByUser: jest.fn().mockResolvedValue([]),
     };
 
     modulesRepository = {
@@ -586,17 +580,12 @@ describe('NotesService', () => {
 
   describe('listForCaller', () => {
     it('returns every note the caller created or was added to, across tenants', async () => {
-      repository.findByCreator.mockResolvedValue([
+      repository.findVisibleByCaller.mockResolvedValue([
         {
           id: 'note-1',
           createdBy: 'user-1',
           visibilityId: null,
         },
-      ]);
-
-      noteMembers.findNoteIdsByUser.mockResolvedValue(['note-1', 'note-2']);
-
-      repository.findByIds.mockResolvedValue([
         {
           id: 'note-2',
           createdBy: 'owner-2',
@@ -606,7 +595,7 @@ describe('NotesService', () => {
 
       const result = await service.listForCaller('user-1');
 
-      expect(repository.findByIds).toHaveBeenCalledWith(['note-2']);
+      expect(repository.findVisibleByCaller).toHaveBeenCalledWith('user-1');
       expect(result.map((note) => note.id)).toEqual(['note-1', 'note-2']);
     });
   });
@@ -731,8 +720,6 @@ describe('NotesService', () => {
         false,
         'paper-24',
       );
-
-      expect(noteMembers.findByNoteIdsAndUser).not.toHaveBeenCalled();
 
       expect(result.data.map((note) => note.id)).toEqual(['note-1', 'note-2']);
 

@@ -61,12 +61,7 @@ export class NotesService {
     return { projectId: input.projectId ?? null, moduleId: null };
   }
 
-  /**
-   * A note is visible only to its creator or a note_members row for the
-   * caller. A Private note's members are always empty (creation/update
-   * clears them), and a Shared note always has its creator auto-inserted as
-   * a member, so this single check correctly covers both visibility states.
-   */
+  /** Membership is scoped to the owning tenant and a currently Shared note. */
   private async canAccess(
     tenantId: string,
     note: { id: string; createdBy: string },
@@ -133,14 +128,9 @@ export class NotesService {
    * TasksService.listForCaller.
    */
   async listForCaller(callerUserId: string) {
-    const [ownNotes, memberNoteIds] = await Promise.all([
-      this.repository.findByCreator(callerUserId),
-      this.noteMembers.findNoteIdsByUser(callerUserId),
-    ]);
-    const ownIds = new Set(ownNotes.map((note) => note.id));
-    const extraIds = memberNoteIds.filter((id) => !ownIds.has(id));
-    const memberNotes = await this.repository.findByIds(extraIds);
-    return this.withDisplayValues([...ownNotes, ...memberNotes]);
+    return this.withDisplayValues(
+      await this.repository.findVisibleByCaller(callerUserId),
+    );
   }
 
   /** Tenant-agnostic single-note fetch — see listForCaller. */
@@ -245,6 +235,20 @@ export class NotesService {
 
     const changesLinkage =
       input.projectId !== undefined || input.moduleId !== undefined;
+    if (!isCreator && (changesLinkage || input.modulePinned !== undefined)) {
+      const canSeeParent = existing.moduleId
+        ? await this.modulesRepository.findById(tenantId, existing.moduleId)
+        : !existing.projectId ||
+          (await this.projectsRepository.findById(
+            tenantId,
+            existing.projectId,
+          ));
+      if (!canSeeParent) {
+        throw new ForbiddenException(
+          'You do not have access to the work this note is linked to',
+        );
+      }
+    }
     const [linkage, visibilityId] = await Promise.all([
       changesLinkage ? this.resolveLinkage(tenantId, input) : undefined,
       isCreator && input.visibility
@@ -279,14 +283,8 @@ export class NotesService {
       throw new NotFoundException('Note not found');
     }
 
-    if (isCreator && input.visibility === 'Private') {
-      await this.noteMembers.deleteAllForNote(tenantId, noteId);
-    }
-    if (input.content !== undefined && input.content !== existing.content) {
-      throw new BadRequestException(
-        'Use Add update to add dated content to this note',
-      );
-    }
+    // Migration 0114 clears the roster and invalidates outstanding links
+    // atomically on transitions into or out of Private.
     return this.findOne(tenantId, noteId, callerUserId);
   }
 

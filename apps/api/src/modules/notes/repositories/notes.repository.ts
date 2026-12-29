@@ -7,18 +7,9 @@ import {
   noteMembers,
   projects,
 } from '@research-tracker/migrations';
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  ilike,
-  inArray,
-  isNull,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, desc, eq, exists, ilike, isNull, or, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
+import { sharedNote } from './shared-note';
 import { getRequestContext } from '../../../db/request-context';
 type NotesWriteDatabase = Pick<
   DrizzleService['db'],
@@ -40,55 +31,17 @@ export class NotesRepository {
     return this.drizzle.db.transaction((tx) => operation(tx));
   }
 
+  // A note invitation grants no parent access. Check archival independently
+  // of the project and paper rows visible to this caller.
   private activeParentCondition() {
-    return and(
-      or(
-        isNull(notes.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, notes.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
-      or(
-        isNull(notes.moduleId),
-        exists(
-          this.drizzle.db
-            .select({ id: modules.id })
-            .from(modules)
-            .where(
-              and(
-                eq(modules.id, notes.moduleId),
-                isNull(modules.archivedAt),
-                or(
-                  isNull(modules.projectId),
-                  exists(
-                    this.drizzle.db
-                      .select({ id: projects.id })
-                      .from(projects)
-                      .where(
-                        and(
-                          eq(projects.id, modules.projectId),
-                          isNull(projects.archivedAt),
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-            ),
-        ),
-      ),
+    return or(
+      and(isNull(notes.projectId), isNull(notes.moduleId)),
+      sql`public.note_parents_active(${notes.id})`,
     );
   }
 
-  async findById(tenantId: string, noteId: string) {
-    const [note] = await this.drizzle.db
+  async findById(tenantId: string, noteId: string, lockForSharing = false) {
+    const query = this.drizzle.db
       .select()
       .from(notes)
       .where(
@@ -98,6 +51,7 @@ export class NotesRepository {
           this.activeParentCondition(),
         ),
       );
+    const [note] = await (lockForSharing ? query.for('share') : query);
     return note;
   }
 
@@ -111,20 +65,32 @@ export class NotesRepository {
     return note;
   }
 
-  /** All notes the given user created, across every tenant. */
-  async findByCreator(userId: string) {
-    return this.drizzle.db
-      .select()
-      .from(notes)
-      .where(and(eq(notes.createdBy, userId), this.activeParentCondition()));
+  private visibleTo(userId: string) {
+    return or(
+      eq(notes.createdBy, userId),
+      and(
+        sharedNote(),
+        exists(
+          this.drizzle.db
+            .select({ id: noteMembers.id })
+            .from(noteMembers)
+            .where(
+              and(
+                eq(noteMembers.tenantId, notes.tenantId),
+                eq(noteMembers.noteId, notes.id),
+                eq(noteMembers.userId, userId),
+              ),
+            ),
+        ),
+      ),
+    );
   }
 
-  async findByIds(ids: string[]) {
-    if (ids.length === 0) return [];
+  async findVisibleByCaller(userId: string) {
     return this.drizzle.db
       .select()
       .from(notes)
-      .where(and(inArray(notes.id, ids), this.activeParentCondition()));
+      .where(and(this.visibleTo(userId), this.activeParentCondition()));
   }
 
   async findVisibleByTenant(
@@ -137,25 +103,9 @@ export class NotesRepository {
     projectOnly = false,
     moduleId?: string,
   ) {
-    const visibilityCondition = or(
-      eq(notes.createdBy, callerUserId),
-      exists(
-        this.drizzle.db
-          .select({ id: noteMembers.id })
-          .from(noteMembers)
-          .where(
-            and(
-              eq(noteMembers.tenantId, tenantId),
-              eq(noteMembers.noteId, notes.id),
-              eq(noteMembers.userId, callerUserId),
-            ),
-          ),
-      ),
-    );
-
     const conditions = [
       eq(notes.tenantId, tenantId),
-      visibilityCondition,
+      this.visibleTo(callerUserId),
       this.activeParentCondition(),
     ];
 

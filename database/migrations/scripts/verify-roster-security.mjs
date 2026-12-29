@@ -58,6 +58,10 @@ export async function verifyRosterSecurity(client) {
           VALUES ($1, $2, $3, 'Shared', $4, $5)`, [target, tenant, owner, ids.Shared, paper]);
     }
 
+    const parentsActive = async () => (await query(
+      `SELECT public.${kind}_parents_active($1) AS active`, [target])).rows[0].active;
+    if (!roles) assert.equal(await parentsActive(), true, kind + " owner sees active parents");
+
     const add = (member, role = ids.Collaborator, workspace = tenant) => query(`
       INSERT INTO public.${roster} (tenant_id, ${key}, user_id${roles ? ", role_id" : ""})
       VALUES ($1, $2, $3${roles ? ", $4" : ""}) RETURNING id
@@ -91,6 +95,7 @@ export async function verifyRosterSecurity(client) {
     assert(invite, kind + " manager can send an invitation");
     await actor(other, token);
     assert.equal(await rosterSize(), 0, kind + " outsider");
+    if (!roles) assert.equal(await parentsActive(), false, kind + " outsider cannot probe parent status");
     await denied(() => add(other), kind + " wrong recipient");
     await denied(() => issue(randomUUID(), other, other), kind + " only managers issue");
     await actor(recipient, expired);
@@ -110,6 +115,7 @@ export async function verifyRosterSecurity(client) {
 
     await actor(owner);
     await query("UPDATE public.projects SET archived_at = now() WHERE id = $1", [project]);
+    if (!roles) assert.equal(await parentsActive(), false, kind + " owner sees archived ancestor");
     await actor(recipient, token);
     await denied(() => add(recipient), kind + " archived ancestor");
     await actor(owner);
@@ -122,6 +128,7 @@ export async function verifyRosterSecurity(client) {
     await denied(() => accept(invite.id), kind + " wrong token when acknowledging");
     await actor(recipient, token);
     assert.equal((await accept(invite.id)).rowCount, 1);
+    if (!roles) assert.equal(await parentsActive(), true, kind + " invitee sees active parents");
     assert.equal(await rosterSize(), 2, kind + " member can read roster");
     assert.equal((await remove(owner)).rowCount, 0, kind + " member cannot remove owner");
     assert.equal((await remove(recipient)).rowCount, 0, kind + " member cannot manage roster");
@@ -143,6 +150,7 @@ export async function verifyRosterSecurity(client) {
     }
     assert.equal((await remove(recipient)).rowCount, 1);
     await actor(recipient, token);
+    if (!roles) assert.equal(await parentsActive(), false, kind + " former member loses parent status");
     await denied(() => add(recipient), kind + " no replay after removal");
 
     if (!roles) {

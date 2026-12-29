@@ -197,24 +197,6 @@ export class TasksService {
     return { ...shaped, descriptionEntries };
   }
 
-  /** Whether the caller can read the paper or project a task sits in. */
-  private async canSeeLinkedWork(
-    tenantId: string,
-    task: { projectId?: string | null; moduleId?: string | null },
-  ): Promise<boolean> {
-    if (task.moduleId) {
-      return Boolean(
-        await this.modulesRepository.findById(tenantId, task.moduleId),
-      );
-    }
-    if (task.projectId) {
-      return Boolean(
-        await this.projectsRepository.findById(tenantId, task.projectId),
-      );
-    }
-    return true;
-  }
-
   async create(
     tenantId: string,
     createdBy: string,
@@ -342,19 +324,23 @@ export class TasksService {
       );
     }
 
-    const changesLinkage =
+    const hasLinkageInput =
       input.projectId !== undefined || input.moduleId !== undefined;
-    if (
-      changesLinkage &&
-      !isCreator &&
-      !(await this.canSeeLinkedWork(tenantId, existing))
-    ) {
+    // Older editors send the current linkage alongside ordinary edits. Keep
+    // accepting those payloads without resolving or writing the parent link.
+    const keepsLinkage = input.moduleId
+      ? input.moduleId === existing.moduleId
+      : !existing.moduleId &&
+        (input.projectId ?? null) === (existing.projectId ?? null);
+    if (hasLinkageInput && !keepsLinkage && !isCreator) {
       throw new ForbiddenException(
-        'You do not have access to the work this task is linked to',
+        'Only the task creator can change linked work',
       );
     }
     const [linkage, statusId, priorityId, visibilityId] = await Promise.all([
-      changesLinkage ? this.resolveLinkage(tenantId, input) : undefined,
+      hasLinkageInput && isCreator
+        ? this.resolveLinkage(tenantId, input)
+        : undefined,
       input.status ? this.resolveEnum('task_status', input.status) : undefined,
       input.priority
         ? this.resolveEnum('importance', input.priority)

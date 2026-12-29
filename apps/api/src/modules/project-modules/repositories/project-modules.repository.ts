@@ -1,5 +1,5 @@
 import { searchPattern } from '../../../common/pagination';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   conferences,
   enumTable,
@@ -8,12 +8,14 @@ import {
   moduleSubmissions,
   modules,
   projects,
+  tasks,
   users,
   taskTimeEntries,
 } from '@research-tracker/migrations';
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -964,16 +966,47 @@ export class ProjectModulesRepository {
   async archive(
     tenantId: string,
     moduleId: string,
-    destinationModuleId?: string,
+    move?: { destinationModuleId: string; callerUserId: string },
   ) {
-    const mode = destinationModuleId ? 'move_contents' : 'archive_contents';
+    if (move) {
+      // The archive function can move tasks the caller cannot see. Lock the
+      // papers in its order before comparing the total with the caller's tasks.
+      await this.drizzle.db
+        .select({ id: modules.id })
+        .from(modules)
+        .where(
+          and(
+            eq(modules.tenantId, tenantId),
+            inArray(modules.id, [moduleId, move.destinationModuleId]),
+          ),
+        )
+        .orderBy(modules.id)
+        .for('update');
+      const { tasks: total } = await this.archiveImpact(tenantId, moduleId);
+      const [owned] = await this.drizzle.db
+        .select({ tasks: count() })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.tenantId, tenantId),
+            eq(tasks.moduleId, moduleId),
+            eq(tasks.createdBy, move.callerUserId),
+          ),
+        );
+      if (!owned || total !== owned.tasks) {
+        throw new ConflictException(
+          'Only task creators can move their tasks. Choose Archive contents or ask the creators to move their tasks first.',
+        );
+      }
+    }
+    const mode = move ? 'move_contents' : 'archive_contents';
 
     await this.drizzle.db.execute(sql`
       SELECT internal.paper_archive_operation(
         ${tenantId}::uuid,
         ${moduleId}::uuid,
         ${mode}::text,
-        ${destinationModuleId ?? null}::uuid
+        ${move?.destinationModuleId ?? null}::uuid
       )
     `);
 

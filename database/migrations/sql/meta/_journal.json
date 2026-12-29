@@ -729,6 +729,13 @@
       "when": 1798567286833,
       "tag": "0119_task_parent_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798568849814,
+      "tag": "0120_note_parent_visibility",
+      "breakpoints": true
     }
   ]
 }

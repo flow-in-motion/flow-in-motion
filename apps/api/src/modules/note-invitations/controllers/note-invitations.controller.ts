@@ -47,9 +47,14 @@ export class NoteInvitationsController {
     tenantId: string,
     noteId: string,
     req: AuthenticatedRequest,
+    lockForSharing = false,
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
-    const note = await this.notesRepository.findById(tenantId, noteId);
+    const note = await this.notesRepository.findById(
+      tenantId,
+      noteId,
+      lockForSharing,
+    );
     if (!note) {
       throw new NotFoundException('Note not found');
     }
@@ -106,7 +111,7 @@ export class NoteInvitationsController {
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    const { note } = await this.assertOwner(tenantId, noteId, req);
+    const { note } = await this.assertOwner(tenantId, noteId, req, true);
     const shared = await this.enumRepository.findByCategoryAndValue(
       'visibility',
       'Shared',

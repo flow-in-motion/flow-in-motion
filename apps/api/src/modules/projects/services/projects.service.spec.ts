@@ -580,6 +580,7 @@ describe('ProjectsService', () => {
         'tenant-1',
         'project-1',
         'project-2',
+        'user-1',
       );
       expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'project-1');
     });
