@@ -420,6 +420,40 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
     await call(invitee, 'get', `/me/tasks/${task}`, 404);
   });
 
+  it('does not let a lapsed invitee add themselves as a member', async () => {
+    const task = await createTask({ title: 'Lapsed', projectId: project });
+    const invitation = await invite(task, invitee.email);
+    await call(owner, 'patch', `/me/tasks/${task}`, 200, {
+      visibility: 'Private',
+    });
+    await accept(invitee, invitation, 410);
+    const own = (
+      await call(invitee, 'post', '/workspaces', 201, { name: 'Back door' })
+    ).id;
+
+    await call(invitee, 'post', `/tenant/${own}/tasks/${task}/members`, 404, {
+      userId: invitee.id,
+    });
+
+    expect(await memberIds(task)).not.toContain(invitee.id);
+    await call(invitee, 'get', `/me/tasks/${task}`, 404);
+    expect(await ids(invitee, '/me/tasks')).not.toContain(task);
+  });
+
+  it('lets only the creator manage members of a shared task', async () => {
+    const task = await createTask({ title: 'Roster', projectId: project });
+    await accept(colleague, await invite(task, colleague.email));
+    const members = `/tenant/${tenant}/tasks/${task}/members`;
+
+    await call(owner, 'post', members, 409, { userId: owner.id });
+    await call(owner, 'delete', `${members}/${colleague.id}`, 200);
+    await call(owner, 'patch', `/me/tasks/${task}`, 200, {
+      visibility: 'Private',
+    });
+    await call(owner, 'post', members, 409, { userId: colleague.id });
+    expect(await memberIds(task)).toEqual([]);
+  });
+
   it('refuses another account', async () => {
     const task = await createTask({ title: 'Addressed', projectId: project });
     const invitation = await invite(task, invitee.email);
