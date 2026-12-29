@@ -228,11 +228,14 @@ describe("SettingsPage", () => {
     );
 
     const region = within(screen.getByRole("region", { name: "Trial participant materials" }));
-    expect(region.getByRole("link", { name: "Participant information" })).toHaveAttribute("href", trialMaterials.current.participantInformationUrl);
-    expect(region.getByRole("link", { name: "Consent form" })).toHaveAttribute("href", trialMaterials.current.consentFormUrl);
-    expect(region.getByRole("link", { name: "Trial privacy notice" })).toHaveAttribute("href", trialMaterials.current.privacyUrl);
-    expect(region.getByRole("link", { name: "Trial terms" })).toHaveAttribute("href", trialMaterials.current.termsUrl);
-    expect(region.queryByRole("link", { name: "Ethics information" })).not.toBeInTheDocument();
+    expect(region.getByRole("link", { name: "Participant information (opens in a new tab)" })).toHaveAttribute("href", trialMaterials.current.participantInformationUrl);
+    expect(region.getByRole("link", { name: "Consent form (opens in a new tab)" })).toHaveAttribute("href", trialMaterials.current.consentFormUrl);
+    expect(region.getByRole("link", { name: "Trial privacy notice (opens in a new tab)" })).toHaveAttribute("href", trialMaterials.current.privacyUrl);
+    expect(region.getByRole("link", { name: "Trial terms (opens in a new tab)" })).toHaveAttribute("href", trialMaterials.current.termsUrl);
+    expect(region.queryByRole("link", { name: "Ethics information (opens in a new tab)" })).not.toBeInTheDocument();
+    expect(region.getByText(/Creating an account does not mean you agree to take part/)).toBeInTheDocument();
+    expect(region.getByRole("link", { name: "Consent form (opens in a new tab)" })).toHaveAttribute("target", "_blank");
+    expect(region.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   beforeEach(() => {

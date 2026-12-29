@@ -51,13 +51,14 @@ function fillForm(password: string, confirmation: string) {
 }
 
 describe("SignUpPage", () => {
-  it("omits trial links when publication has not been enabled", () => {
-    renderPage();
-    expect(screen.queryByRole("region", { name: "Trial participant materials" })).not.toBeInTheDocument();
+  it("omits trial materials when publication has not been enabled", () => {
+    const { container } = renderPage();
+    expect(screen.queryByText("Trial participant materials")).not.toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
   });
 
-  it("makes configured materials available before account creation", () => {
+  it("offers configured materials in a closed disclosure after the form", () => {
     trialMaterials.current = {
       participantInformationUrl: "/synthetic/participant-information.html",
       consentFormUrl: "/synthetic/consent.html",
@@ -65,13 +66,30 @@ describe("SignUpPage", () => {
       termsUrl: "/synthetic/terms.html",
       ethicsInformationUrl: "/synthetic/ethics.html",
     };
-    renderPage();
-    expect(screen.getByRole("region", { name: "Trial participant materials" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Participant information" })).toHaveAttribute("href", trialMaterials.current.participantInformationUrl);
-    expect(screen.getByRole("link", { name: "Consent form" })).toHaveAttribute("href", trialMaterials.current.consentFormUrl);
-    expect(screen.getByRole("link", { name: "Trial privacy notice" })).toHaveAttribute("href", trialMaterials.current.privacyUrl);
-    expect(screen.getByRole("link", { name: "Trial terms" })).toHaveAttribute("href", trialMaterials.current.termsUrl);
-    expect(screen.getByRole("link", { name: "Ethics information" })).toHaveAttribute("href", trialMaterials.current.ethicsInformationUrl);
+    const { container } = renderPage();
+    const summary = screen.getByText("Trial participant materials");
+    const submit = screen.getByRole("button", { name: "Create account" });
+    expect(submit.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText(/Taking part in research is optional/)).not.toBeVisible();
+
+    fireEvent.click(summary);
+
+    expect(screen.getByText(/Creating an account does not mean you agree to take part/)).toBeVisible();
+    for (const [label, href] of [
+      ["Participant information", trialMaterials.current.participantInformationUrl],
+      ["Consent form", trialMaterials.current.consentFormUrl],
+      ["Trial privacy notice", trialMaterials.current.privacyUrl],
+      ["Trial terms", trialMaterials.current.termsUrl],
+      ["Ethics information", trialMaterials.current.ethicsInformationUrl],
+    ]) {
+      const link = screen.getByRole("link", { name: `${label} (opens in a new tab)` });
+      expect(link).toBeVisible();
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noreferrer");
+    }
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(signUpWithPassword).not.toHaveBeenCalled();
   });
 

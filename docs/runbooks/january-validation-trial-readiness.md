@@ -11,11 +11,11 @@ The January priorities below come from Denise’s [Flow feature list for priorit
 
 ## Participant materials
 
-The trial materials section is available above the sign-up form and under **Settings → Account & security**. Both placements are inactive until `apps/web/src/data/trial-participant-materials.ts` contains links to the approved set. Existing account Terms and Privacy Policy links remain available at sign-up.
+The trial materials appear as a closed **Trial participant materials** disclosure below the sign-up form and as a card under **Settings → Account & security**. Each document opens in a new tab, and both placements state that research is optional and that creating an account is not agreement to take part; that wording needs ethics sign-off with the materials. Both placements are inactive until `apps/web/src/data/trial-participant-materials.ts` contains links to the approved set. Existing account Terms and Privacy Policy links remain available at sign-up.
 
 Before enabling it, obtain the Phase 4 ethics-approved participant information, consent, privacy and terms materials and the Research Data Steward’s sign-off. Record the versions, approval dates and publishing restrictions. Confirm whether an ethics information document should also appear and whether approved destinations are suitable for signed-out access.
 
-Record approved link destinations in the release record. Verify the same materials in a signed-out synthetic sign-up session and a signed-in synthetic Settings session, including keyboard navigation and accessible document reading order. Before inviting participants, confirm the approved consent process, who verifies consent and how withdrawals are handled. The placements provide materials for reading, with consent handled through the approved process.
+Record approved link destinations in the release record. Verify the same materials in a signed-out synthetic sign-up session and a signed-in synthetic Settings session, including keyboard navigation and accessible document reading order. Before inviting participants, confirm the approved consent process, who verifies consent and how withdrawals are handled. The placements provide materials for reading, with consent handled through the approved process. Also confirm that the account Terms and Privacy Policy acceptance at sign-up does not itself cover research participation.
 
 ## Independent review handoff
 

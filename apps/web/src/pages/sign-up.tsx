@@ -101,8 +101,6 @@ export default function SignUpPage() {
           </p>
         </div>
 
-        <TrialParticipantMaterialsSection />
-
         <form className="grid w-full gap-4 text-left" onSubmit={submit}>
           <div className="grid gap-1.5">
             <label htmlFor="sign-up-email" className="text-sm font-medium">
@@ -181,6 +179,8 @@ export default function SignUpPage() {
             {isSubmitting ? "Creating account…" : "Create account"}
           </Button>
         </form>
+
+        <TrialParticipantMaterialsSection compact />
 
         <p className="text-sm text-muted-foreground">
           Already have an account?{" "}
