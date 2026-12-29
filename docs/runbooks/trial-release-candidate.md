@@ -1,4 +1,4 @@
-# Trial release candidate: readiness on 28 December 2026
+# Trial release candidate: readiness on 29 December 2026
 
 Branch `trial/integration-rc`, local only. Engineering target: 15 January 2027.
 Validation trial: 18 January 2027.
@@ -11,12 +11,12 @@ provisioned. The open gates below decide whether the trial can start.
 
 | Check | Result |
 | --- | --- |
-| Migration gate (`db:ci`): clean install, 103 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 15, 16, 17 and 18. CI uses 17, as production does. |
-| API suite as the restricted runtime role on a freshly migrated database | 19 of 19 on each version |
-| API and web tests | 1,245 and 1,215 passed |
+| Migration gate (`db:ci`): clean install, 104 migrations, upgrade from `0112` with older synthetic rows, rollback, drift, row security, invitation and deletion races | Pass on PostgreSQL 17, as CI and production use. Versions 15, 16 and 18 passed on 28 December, before `0119`. |
+| API suite as the restricted runtime role on a freshly migrated database | 24 of 24 on PostgreSQL 17 |
+| API and web tests | 1,245 and 1,216 passed |
 | Opt-in local suites: account deletion, user directory, trial usage, six earlier migration suites | Pass |
 | Type-check, lint, production builds, Lambda bundle smoke check | Pass |
-| Production dependency audit | No known vulnerabilities |
+| Production dependency audit | No known vulnerabilities. The full audit reports five moderate and one high in development dependencies. |
 | OpenTofu 1.12.1 format, validate and mocked plans | Staging 6 of 6, production 1 of 1 |
 | GitHub workflows (`actionlint`) | Pass |
 | Browser journey with a stand-in for Supabase Auth: sign-in, onboarding, 21 pages, agenda and calendar, invitation, access removal, account deletion | Pass |
@@ -24,7 +24,13 @@ provisioned. The open gates below decide whether the trial can start.
 The stand-in replaces Supabase Auth and sends no email. Supabase's own roles,
 pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
 
+The Lambda bundle, OpenTofu, `actionlint` and browser journey results date from
+28 December and have not been rerun since the changes of 29 December.
+
 ## Defects fixed during integration
+
+- Someone invited to a task inside a project or paper could accept and then got
+  "Task not found". (`0119`)
 
 - Deleting an account that had a paper, submission or assignment failed after
   access was already disabled, which locked the person out. (`0118`)
@@ -36,6 +42,9 @@ pooler, TLS and Auth behaviour are covered only by the hosted rehearsal.
 - An account sharing its email with another by letter case is now refused
   before deletion starts. Deadlocks and unavailable senders return clear
   client errors.
+
+A free hosted rehearsal is assessed in the
+[zero-cost staging assessment](zero-cost-staging-assessment.md).
 
 ## Open gates
 

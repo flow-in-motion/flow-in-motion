@@ -34,7 +34,7 @@ Email to more than one inbox is **not** free unless you already own a domain you
 - Set `NODE_ENV=production`. `staging` is accepted but turns Swagger on (`create-app.ts:60-69`) [C][R].
 - Set `SUPABASE_SECRET_KEY`. First-time users and account deletion call the Auth admin API (`jwt.strategy.ts:91-95`,
   `supabase-admin.service.ts:19-25`) [C]. Without it a new user's first request returns 503.
-  **This contradicts `isolated-staging.md:63` ("omit the Auth admin key"), so the AWS runbook has the same defect.**
+  The AWS runbook, `isolated-staging.md`, omitted this key; it was corrected on 29 December 2026.
 - Synthetic data only, no real participants. The privacy page says hosting is AWS Sydney (`privacy.tsx:150-153`) [C], and
   Render's terms mention processing personal information in the United States [V 6].
 - No load testing. Render and Supabase both bar disruptive load [V 7][V 3], and results on free compute mean nothing here.
@@ -151,7 +151,7 @@ The existing CI and local-stack rehearsal, and the paid Micro restore drill, are
 | Private Git source (or patch production first) | Required |
 | Render settings and variables above; health path `/health/live` | Required, configuration |
 | Staging `_headers` in the upload; Supabase URLs `/auth/confirm` and `/auth/callback`, and token-hash templates | Required, configuration |
-| Fix `isolated-staging.md:63` to include the Auth admin key | Required, docs |
+| Add the Auth admin key to `isolated-staging.md` | Done |
 | Configurable pool size (e.g. `POSTGRES_POOL_MAX`, default 1, about 5 on Render) with a test | Recommended code |
 | API rate limit with proxy trust; readiness returning 503 | Optional code |
 
