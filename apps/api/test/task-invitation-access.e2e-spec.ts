@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { registerNoteInvitationTests } from './note-invitation-access';
 
 /**
  * What accepting a task invitation grants, checked through the complete API as
@@ -163,6 +164,18 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
       [taskId],
     );
     return rows[0] as Json;
+  }
+
+  async function createOtherUserTask(parent: {
+    projectId?: string;
+    moduleId?: string;
+  }) {
+    const { rows } = await data.query<{ id: string }>(
+      `INSERT INTO tasks (tenant_id, created_by, title, project_id, module_id)
+       VALUES ($1, $2, 'Created by another user', $3, $4) RETURNING id`,
+      [tenant, colleague.id, parent.projectId ?? null, parent.moduleId ?? null],
+    );
+    return rows[0].id;
   }
 
   beforeAll(async () => {
@@ -377,9 +390,10 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
     await call(owner, 'get', path, 200);
   });
 
-  it('still lets a member with project access move the task', async () => {
-    const task = await createTask({ title: 'Team', projectId: project });
-    const base = `/tenant/${tenant}/projects/${project}/invitations`;
+  it('lets a collaborator edit the task but reserves transfers for its creator', async () => {
+    const parent = await createProject('Team project');
+    const task = await createTask({ title: 'Team', projectId: parent });
+    const base = `/tenant/${tenant}/projects/${parent}/invitations`;
     const draft = await call(owner, 'post', base, 201, {
       email: colleague.email,
     });
@@ -387,10 +401,125 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
     await accept(colleague, sent.acceptanceToken);
     await accept(colleague, await invite(task, colleague.email));
 
-    await call(colleague, 'patch', `/me/tasks/${task}`, 200, {
+    const path = `/me/tasks/${task}`;
+    await call(colleague, 'get', `/me/projects/${parent}`, 200);
+    await call(colleague, 'patch', path, 200, {
+      projectId: parent,
+      title: 'Updated by collaborator',
+    });
+    await call(colleague, 'patch', path, 403, { projectId: null });
+    const destination = await createPaper({ shortTitle: 'Destination' });
+    await call(colleague, 'patch', path, 403, { moduleId: destination });
+    expect(await linkage(task)).toEqual({
+      project_id: parent,
+      module_id: null,
+    });
+
+    await call(owner, 'patch', path, 200, { moduleId: destination });
+    expect(await linkage(task)).toEqual({
+      project_id: null,
+      module_id: destination,
+    });
+    await call(colleague, 'get', path, 200);
+    await call(colleague, 'get', `/me/modules/${destination}`, 404);
+    await call(owner, 'patch', path, 200, {
       projectId: null,
     });
     expect(await linkage(task)).toEqual({ project_id: null, module_id: null });
+  });
+
+  it('keeps explicit task access after project removal until the creator revokes it', async () => {
+    const parent = await createProject('Project with independent task access');
+    const task = await createTask({
+      title: 'Explicit access',
+      projectId: parent,
+    });
+    const sibling = await createTask({
+      title: 'Unshared sibling',
+      projectId: parent,
+    });
+    const projectPath = `/tenant/${tenant}/projects/${parent}`;
+    const draft = await call(owner, 'post', `${projectPath}/invitations`, 201, {
+      email: colleague.email,
+    });
+    const sent = await call(
+      owner,
+      'post',
+      `${projectPath}/invitations/${draft.id}/send`,
+      201,
+    );
+    await accept(colleague, sent.acceptanceToken);
+    await call(colleague, 'get', `/me/projects/${parent}`, 200);
+    await call(colleague, 'get', `/me/tasks/${task}`, 404);
+    const invitation = await invite(task, colleague.email);
+    await accept(colleague, invitation);
+
+    await call(
+      owner,
+      'delete',
+      `${projectPath}/collaborators/${colleague.id}`,
+      200,
+    );
+    await call(colleague, 'get', `/me/projects/${parent}`, 404);
+    await call(colleague, 'get', `/me/tasks/${task}`, 200);
+    await call(colleague, 'get', `/me/tasks/${sibling}`, 404);
+    expect(await ids(colleague, '/me/tasks')).toContain(task);
+
+    const members = `/tenant/${tenant}/tasks/${task}/members`;
+    await call(owner, 'get', members, 200);
+    await call(owner, 'delete', `${members}/${colleague.id}`, 200);
+    expect(await memberIds(task)).not.toContain(colleague.id);
+    await call(colleague, 'get', `/me/tasks/${task}`, 404);
+    expect(await ids(colleague, '/me/tasks')).not.toContain(task);
+  });
+
+  it('blocks project archive moves of a task shared by its creator', async () => {
+    const source = await createProject('Source project');
+    const destination = await createProject('Destination project');
+    const task = await createOtherUserTask({ projectId: source });
+    // Give the project owner explicit access to the task created by a colleague.
+    await data.query(
+      `INSERT INTO task_members (tenant_id, task_id, user_id) VALUES ($1, $2, $3)`,
+      [tenant, task, owner.id],
+    );
+    const path = `/tenant/${tenant}/projects/${source}`;
+
+    await call(owner, 'post', `${path}/archive`, 409, {
+      mode: 'move_contents',
+      destinationProjectId: destination,
+    });
+    expect(await linkage(task)).toEqual({
+      project_id: source,
+      module_id: null,
+    });
+    await call(owner, 'get', path, 200);
+  });
+
+  it('blocks paper archive moves of another creator’s private task', async () => {
+    const source = await createPaper({ shortTitle: 'Source paper' });
+    const destination = await createPaper({ shortTitle: 'Destination paper' });
+    const own = await createTask({ title: 'Owner task', moduleId: source });
+    const other = await createOtherUserTask({ moduleId: source });
+    const path = `/tenant/${tenant}/modules/${source}`;
+    const payload = { mode: 'move_contents', destinationModuleId: destination };
+
+    await call(owner, 'get', `/me/tasks/${other}`, 404);
+    await call(owner, 'post', `${path}/archive`, 409, payload);
+    expect(await linkage(own)).toEqual({ project_id: null, module_id: source });
+    expect(await linkage(other)).toEqual({
+      project_id: null,
+      module_id: source,
+    });
+    await call(owner, 'get', path, 200);
+
+    await call(colleague, 'patch', `/me/tasks/${other}`, 200, {
+      moduleId: null,
+    });
+    await call(owner, 'post', `${path}/archive`, 201, payload);
+    expect(await linkage(own)).toEqual({
+      project_id: null,
+      module_id: destination,
+    });
   });
 
   it('hides the task while its project is archived', async () => {
@@ -462,4 +591,6 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
 
     expect(await memberIds(task)).not.toContain(colleague.id);
   });
+
+  registerNoteInvitationTests(() => ({ tenant, owner, register, call, data }));
 });

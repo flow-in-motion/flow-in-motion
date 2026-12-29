@@ -696,14 +696,15 @@ export class ProjectModulesService {
       throw new BadRequestException('Unknown paper archive mode');
     }
 
+    const destinationModuleId = input.destinationModuleId;
     if (input.mode === 'move_contents') {
-      if (!input.destinationModuleId) {
+      if (!destinationModuleId) {
         throw new BadRequestException(
           'Choose a destination paper before moving linked work',
         );
       }
 
-      if (input.destinationModuleId === moduleId) {
+      if (destinationModuleId === moduleId) {
         throw new BadRequestException(
           'The destination paper must be different from the deleted paper',
         );
@@ -711,7 +712,7 @@ export class ProjectModulesService {
 
       const destination = await this.repository.findById(
         tenantId,
-        input.destinationModuleId,
+        destinationModuleId,
       );
 
       const destinationMembership = destination
@@ -746,8 +747,11 @@ export class ProjectModulesService {
     }
 
     const module = await this.runArchiveOperation(() =>
-      input.mode === 'move_contents'
-        ? this.repository.archive(tenantId, moduleId, input.destinationModuleId)
+      input.mode === 'move_contents' && destinationModuleId
+        ? this.repository.archive(tenantId, moduleId, {
+            destinationModuleId,
+            callerUserId,
+          })
         : this.repository.archive(tenantId, moduleId),
     );
 

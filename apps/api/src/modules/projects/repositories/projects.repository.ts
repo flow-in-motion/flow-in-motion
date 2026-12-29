@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   modules,
   notes,
@@ -6,7 +6,17 @@ import {
   projects,
   tasks,
 } from '@research-tracker/migrations';
-import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { searchPattern } from '../../../common/pagination';
 
@@ -314,7 +324,23 @@ export class ProjectsRepository {
     tenantId: string,
     sourceProjectId: string,
     destinationProjectId: string,
+    callerUserId: string,
   ) {
+    const sourceTasks = and(
+      eq(tasks.tenantId, tenantId),
+      eq(tasks.projectId, sourceProjectId),
+    );
+    const [otherTask] = await this.drizzle.db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(sourceTasks, ne(tasks.createdBy, callerUserId)))
+      .limit(1);
+    if (otherTask) {
+      throw new ConflictException(
+        'Only task creators can move their tasks. Choose Archive contents or ask the creators to move their tasks first.',
+      );
+    }
+
     const now = new Date();
     await this.drizzle.db
       .update(modules)
@@ -328,9 +354,7 @@ export class ProjectsRepository {
     await this.drizzle.db
       .update(tasks)
       .set({ projectId: destinationProjectId, updatedAt: now })
-      .where(
-        and(eq(tasks.tenantId, tenantId), eq(tasks.projectId, sourceProjectId)),
-      );
+      .where(and(sourceTasks, eq(tasks.createdBy, callerUserId)));
     await this.drizzle.db
       .update(notes)
       .set({ projectId: destinationProjectId, updatedAt: now })

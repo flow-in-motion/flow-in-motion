@@ -285,7 +285,12 @@ export class ProjectsService {
           'Choose another active project that you own',
         );
       }
-      await this.repository.moveContents(tenantId, projectId, destination.id);
+      await this.repository.moveContents(
+        tenantId,
+        projectId,
+        destination.id,
+        callerUserId,
+      );
     }
 
     const project = await this.repository.archive(tenantId, projectId);

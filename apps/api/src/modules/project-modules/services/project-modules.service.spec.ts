@@ -2048,11 +2048,10 @@ describe('ProjectModulesService', () => {
       });
 
       expect(repository.archive).toHaveBeenCalledTimes(1);
-      expect(repository.archive).toHaveBeenCalledWith(
-        'tenant-1',
-        'module-1',
-        'module-2',
-      );
+      expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'module-1', {
+        destinationModuleId: 'module-2',
+        callerUserId: 'user-1',
+      });
     });
 
     it('rejects archiving by a non-owner', async () => {
