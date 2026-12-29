@@ -2155,11 +2155,10 @@ describe('ProjectModulesService', () => {
       });
 
       expect(repository.findByIdGlobal).toHaveBeenCalledWith('module-1');
-      expect(repository.archive).toHaveBeenCalledWith(
-        'tenant-1',
-        'module-1',
-        { destinationModuleId: 'module-2', callerUserId: 'user-1' },
-      );
+      expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'module-1', {
+        destinationModuleId: 'module-2',
+        callerUserId: 'user-1',
+      });
     });
 
     it('resolves the real tenant for caller-scoped impact', async () => {
