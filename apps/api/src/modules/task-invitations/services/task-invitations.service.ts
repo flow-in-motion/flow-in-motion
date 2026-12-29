@@ -201,8 +201,27 @@ export class TaskInvitationsService {
       taskId: invitation.taskId,
       userId,
     });
+    await this.assertStillShared(invitation.taskId);
 
     return this.repository.markAccepted(invitation.id);
+  }
+
+  /**
+   * Only membership lets the recipient read the task, so this runs after the
+   * insert; throwing rolls the membership back with the request. The row lock
+   * makes a concurrent change to Private either wait for us or be seen here.
+   */
+  private async assertStillShared(taskId: string) {
+    const result = await this.drizzle.db.execute(sql`
+      SELECT 1 FROM tasks t
+      JOIN "enum" e ON e.id = t.visibility_id
+      WHERE t.id = ${taskId}
+        AND e.category = 'visibility' AND e.value = 'Shared'
+      FOR SHARE OF t
+    `);
+    if (result.rows.length === 0) {
+      throw new GoneException('This invitation is no longer available');
+    }
   }
 
   async revoke(taskId: string, id: string) {

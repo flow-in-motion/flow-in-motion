@@ -197,6 +197,24 @@ export class TasksService {
     return { ...shaped, descriptionEntries };
   }
 
+  /** Whether the caller can read the paper or project a task sits in. */
+  private async canSeeLinkedWork(
+    tenantId: string,
+    task: { projectId?: string | null; moduleId?: string | null },
+  ): Promise<boolean> {
+    if (task.moduleId) {
+      return Boolean(
+        await this.modulesRepository.findById(tenantId, task.moduleId),
+      );
+    }
+    if (task.projectId) {
+      return Boolean(
+        await this.projectsRepository.findById(tenantId, task.projectId),
+      );
+    }
+    return true;
+  }
+
   async create(
     tenantId: string,
     createdBy: string,
@@ -298,6 +316,17 @@ export class TasksService {
       throw new NotFoundException('Task not found');
     }
 
+    const isCreator = existing.createdBy === callerUserId;
+    if (
+      !isCreator &&
+      input.visibility !== undefined &&
+      input.visibility !== existing.visibility
+    ) {
+      throw new ForbiddenException(
+        'Only the task creator can change visibility',
+      );
+    }
+
     if (
       input.description !== undefined &&
       input.description !== existing.description
@@ -315,13 +344,22 @@ export class TasksService {
 
     const changesLinkage =
       input.projectId !== undefined || input.moduleId !== undefined;
+    if (
+      changesLinkage &&
+      !isCreator &&
+      !(await this.canSeeLinkedWork(tenantId, existing))
+    ) {
+      throw new ForbiddenException(
+        'You do not have access to the work this task is linked to',
+      );
+    }
     const [linkage, statusId, priorityId, visibilityId] = await Promise.all([
       changesLinkage ? this.resolveLinkage(tenantId, input) : undefined,
       input.status ? this.resolveEnum('task_status', input.status) : undefined,
       input.priority
         ? this.resolveEnum('importance', input.priority)
         : undefined,
-      input.visibility
+      isCreator && input.visibility
         ? this.resolveEnum('visibility', input.visibility)
         : undefined,
     ]);
@@ -341,7 +379,7 @@ export class TasksService {
     if (!task) {
       throw new NotFoundException('Task not found');
     }
-    if (input.visibility === 'Private') {
+    if (isCreator && input.visibility === 'Private') {
       await this.taskMembers.deleteAllForTask(tenantId, taskId);
     }
 

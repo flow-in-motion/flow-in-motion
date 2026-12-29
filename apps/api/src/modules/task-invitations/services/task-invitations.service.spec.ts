@@ -219,7 +219,8 @@ describe('TaskInvitationsService', () => {
       });
 
       await service.accept('raw-token', 'user-2', 'collaborator@example.com');
-      expect(drizzle.db.execute).toHaveBeenCalledTimes(1);
+      // Tenant lookup, then the check that the task is still shared.
+      expect(drizzle.db.execute).toHaveBeenCalledTimes(2);
 
       expect(taskMembersRepository.create).toHaveBeenCalledWith({
         tenantId: 'tenant-1',
@@ -227,6 +228,18 @@ describe('TaskInvitationsService', () => {
         userId: 'user-2',
       });
       expect(repository.markAccepted).toHaveBeenCalledWith('invite-1');
+    });
+
+    it('rejects when the task is no longer shared', async () => {
+      repository.findByToken.mockResolvedValue(pendingInvitation);
+      drizzle.db.execute
+        .mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      await expect(
+        service.accept('raw-token', 'user-2', 'collaborator@example.com'),
+      ).rejects.toBeInstanceOf(GoneException);
+      expect(repository.markAccepted).not.toHaveBeenCalled();
     });
 
     it('rejects when the signed-in email does not match the invitation', async () => {

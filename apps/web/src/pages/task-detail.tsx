@@ -16,6 +16,7 @@ import { TASK_NOTE_SHARING_ENABLED } from "@/lib/feature-flags";
 import {
   useCurrentWorkspace,
   useDeleteMyTask,
+  useMe,
   useMembers,
   useModules,
   useMyTask,
@@ -31,6 +32,7 @@ import {
   useDeleteMyTaskDescriptionEntry,
   type ApiTaskDetail,
 } from "@/api/hooks";
+import { ApiError } from "@/api/client";
 
 import type { TaskFormInput } from "@/components/tasks/task-dialog";
 import { TaskMembersManager } from "@/components/tasks/task-members";
@@ -244,6 +246,16 @@ function LinkedWorkCard({
   const linkedModuleQuery = useMyModule(task.moduleId ?? "");
   const linkedProjectTitle = linkedProjectQuery.data?.title;
   const linkedProjectError = linkedProjectQuery.isError;
+  const me = useMe();
+  // An invitee can hold one task without access to the work around it. The
+  // server refuses link changes from them, so none are offered.
+  const parentError = task.moduleId
+    ? linkedModuleQuery.error
+    : task.projectId ? linkedProjectQuery.error : null;
+  const linkClosed =
+    parentError instanceof ApiError &&
+    parentError.status === 404 &&
+    me.data?.id !== task.createdBy;
   const linkedModuleTitle = linkedModuleQuery.data
     ? paperDisplayTitle(linkedModuleQuery.data)
     : undefined;
@@ -278,7 +290,7 @@ function LinkedWorkCard({
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
         <CardTitle>Linked work</CardTitle>
-        {!isEditing ? (
+        {!isEditing && !linkClosed ? (
           <div className="flex items-center gap-2">
             {hasLink ? (
               <Button variant="ghost" size="sm" onClick={() => void handleUnlink()} disabled={isSaving}>
@@ -294,7 +306,11 @@ function LinkedWorkCard({
         ) : null}
       </CardHeader>
       <CardContent>
-        {isEditing ? (
+        {linkClosed ? (
+          <p className="text-sm text-muted-foreground">
+            This task belongs to work that has not been shared with you.
+          </p>
+        ) : isEditing ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
               {LINK_TARGETS.map((option) => (

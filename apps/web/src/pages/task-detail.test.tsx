@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TaskDetailPage from "@/pages/task-detail";
+import { ApiError } from "@/api/client";
 import type { ApiTaskDescriptionEntry } from "@/api/hooks";
 
 const fixtures = vi.hoisted(() => ({
@@ -18,6 +19,8 @@ const fixtures = vi.hoisted(() => ({
   projectLookups: vi.fn(),
   paperLookups: vi.fn(),
   linkedPaperError: false,
+  linkedProjectFailure: null as Error | null,
+  callerId: "user-owner",
 
   updateTask: vi.fn(),
   trackEvent: vi.fn(),
@@ -94,7 +97,8 @@ vi.mock("@/api/hooks", () => ({
       data: projectId === "project-outside-page"
         ? { title: "Older project" }
         : projectId === "project-1" ? { title: "Genome Sequencing Study" } : undefined,
-      isError: false,
+      isError: Boolean(fixtures.linkedProjectFailure),
+      error: fixtures.linkedProjectFailure,
     };
   },
   useMyModule: (moduleId: string) => {
@@ -118,7 +122,7 @@ vi.mock("@/api/hooks", () => ({
   useAddTaskMember: () => ({ mutate: vi.fn() }),
   useRemoveTaskMember: () => ({ mutate: vi.fn(), isPending: false }),
   useUserSearch: () => ({ data: [], isPending: false }),
-  useMe: () => ({ data: { id: "user-owner" }, isPending: false }),
+  useMe: () => ({ data: { id: fixtures.callerId }, isPending: false }),
   useCollaboratorInvitations: () => ({ data: [], isPending: false, isError: false }),
   useCreateDraftInvitation: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false }),
   useSendInvitation: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false }),
@@ -153,6 +157,8 @@ describe("TaskDetailPage", () => {
     fixtures.projectLookups.mockClear();
     fixtures.paperLookups.mockClear();
     fixtures.linkedPaperError = false;
+    fixtures.linkedProjectFailure = null;
+    fixtures.callerId = "user-owner";
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -303,6 +309,16 @@ describe("TaskDetailPage", () => {
     renderTask();
     expect(screen.getByRole("link", { name: "Paper Unknown paper" })).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  });
+
+  it("offers no link controls to an invitee without access to the linked work", () => {
+    fixtures.task.projectId = "project-closed";
+    fixtures.linkedProjectFailure = new ApiError(404, "Project not found");
+    fixtures.callerId = "someone-invited";
+    renderTask();
+    expect(screen.getByText("This task belongs to work that has not been shared with you.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unlink" })).not.toBeInTheDocument();
   });
 
   it("accepts a typed due date from the task header", async () => {

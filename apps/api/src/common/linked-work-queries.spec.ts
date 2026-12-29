@@ -76,8 +76,15 @@ describe('paper-scoped linked-work queries', () => {
         expect(query.sql).toContain(
           table === 'tasks' ? '"task_members"' : '"note_members"',
         );
-        expect(query.sql).toContain('"projects"."archived_at" is null');
-        expect(query.sql).toContain('"modules"."archived_at" is null');
+        // Tasks ask the database, so a task-only invitee is not filtered out.
+        if (table === 'tasks') {
+          expect(query.sql).toContain(
+            'find_task_tenant_for_invitation("tasks"."id") is not null',
+          );
+        } else {
+          expect(query.sql).toContain('"projects"."archived_at" is null');
+          expect(query.sql).toContain('"modules"."archived_at" is null');
+        }
       }
       expect(queries.some((query) => query.sql.includes('count(*)'))).toBe(
         true,
