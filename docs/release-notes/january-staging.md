@@ -1,8 +1,8 @@
 # Flow in Motion | January staging review
 
-**For Grand and Denise · 30 December 2026**
+**For Hamza and Denise · 30 December 2026**
 
-The proposed validation trial starts **18 January 2027**, subject to approval. The review branch is ready for code review. The private staging site still needs a Free database project and hosted verification. Once those checks pass, Grand and Denise will each receive a separate login through the team password manager. Use **fictional accounts and sample records only**.
+The proposed validation trial starts **18 January 2027**, subject to approval. The review branch is ready for code review. The private staging site still needs a Free database project and hosted verification. Once those checks pass, Hamza and Denise will each receive a separate login through the team password manager. Use **fictional accounts and sample records only**.
 
 ## What changed
 

@@ -8,7 +8,7 @@ const requireFromApi = createRequire(new URL("../../apps/api/package.json", impo
 const { createClient } = requireFromApi("@supabase/supabase-js");
 
 const reviewers = [
-  { id: "grand", email: "grand-reviewer@example.invalid", displayName: "Grand (Staging Reviewer)" },
+  { id: "hamza", email: "hamza-reviewer@example.invalid", displayName: "Hamza (Staging Reviewer)" },
   { id: "denise", email: "denise-reviewer@example.invalid", displayName: "Denise (Staging Reviewer)" },
 ];
 const fixtureRoles = ["owner", "member", "outsider"];
@@ -45,7 +45,7 @@ function readPasswords(rawPasswords) {
     throw new Error("Provide the two generated reviewer passwords as JSON through private standard input.");
   }
   const validPassword = (password) => typeof password === "string" && /^[\x21-\x7e]{24,64}$/.test(password);
-  if (!validPassword(passwords?.grand) || !validPassword(passwords?.denise) || passwords.grand === passwords.denise) {
+  if (!validPassword(passwords?.hamza) || !validPassword(passwords?.denise) || passwords.hamza === passwords.denise) {
     throw new Error("Supply two distinct password-manager-generated passwords of 24 to 64 printable ASCII characters without spaces.");
   }
   return passwords;
