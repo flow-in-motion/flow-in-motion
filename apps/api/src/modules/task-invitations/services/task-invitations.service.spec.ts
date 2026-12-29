@@ -30,7 +30,7 @@ describe('TaskInvitationsService', () => {
     create: jest.Mock;
     markSent: jest.Mock;
     markAccepted: jest.Mock;
-    delete: jest.Mock;
+    deleteUnaccepted: jest.Mock;
   };
   let taskMembersRepository: { create: jest.Mock };
   let tasksRepository: { findByIdGlobal: jest.Mock };
@@ -46,7 +46,7 @@ describe('TaskInvitationsService', () => {
       create: jest.fn(),
       markSent: jest.fn(),
       markAccepted: jest.fn(),
-      delete: jest.fn(),
+      deleteUnaccepted: jest.fn(),
     };
     taskMembersRepository = { create: jest.fn() };
     tasksRepository = { findByIdGlobal: jest.fn() };
@@ -259,16 +259,19 @@ describe('TaskInvitationsService', () => {
   });
 
   describe('revoke', () => {
-    it('deletes the invitation', async () => {
-      repository.delete.mockResolvedValue({ id: 'invite-1' });
+    it('deletes an unaccepted invitation', async () => {
+      repository.deleteUnaccepted.mockResolvedValue({ id: 'invite-1' });
 
       await service.revoke('task-1', 'invite-1');
 
-      expect(repository.delete).toHaveBeenCalledWith('task-1', 'invite-1');
+      expect(repository.deleteUnaccepted).toHaveBeenCalledWith(
+        'task-1',
+        'invite-1',
+      );
     });
 
-    it('throws when the invitation does not exist', async () => {
-      repository.delete.mockResolvedValue(undefined);
+    it('throws when there is no unaccepted invitation to revoke', async () => {
+      repository.deleteUnaccepted.mockResolvedValue(undefined);
 
       await expect(service.revoke('task-1', 'invite-1')).rejects.toBeInstanceOf(
         NotFoundException,

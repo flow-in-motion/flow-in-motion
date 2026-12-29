@@ -86,13 +86,13 @@ requires reconciliation before proceeding. Compare the deployed revision and
 schema artifacts with the archived history first. Keep production ledger
 changes out of any reconciliation until separately reviewed and approved.
 
-## Trial release: migrations 0113 to 0119
+## Trial release: migrations 0113 to 0120
 
-These seven migrations restrict runtime grants, scope roster and invitation
+These eight migrations restrict runtime grants, scope roster and invitation
 changes to resource managers, align funding with paper access, clean up
 invitations during account deletion, bind invitation acceptance to the exact
-link, protect paper ownership and change history, and let a task invitee open
-a task inside a project they cannot read.
+link, protect paper ownership and change history, and let task and note invitees
+open shared records in active projects or papers they cannot read.
 
 **The application and these migrations must ship together.** Results from
 running each combination on synthetic data:
@@ -100,8 +100,8 @@ running each combination on synthetic data:
 | Combination | Result |
 | --- | --- |
 | Released application, new schema | Opening or accepting any invitation link returns a server error. The other released features exercised kept working. |
-| Released application with the `fix/task-invitation-access` hotfix, new schema | Every task list and task page returns a server error, because `0117` withdraws the function the hotfix calls. |
-| New application, released schema | Invitation links fail because `resolve_invitation_target` is missing, and every task list and page fails because `task_parents_active` is missing. |
+| Released application with the `fix/task-invitation-access` hotfix, new schema | Task and note lists and detail pages can fail because `0117` withdraws the parent lookup functions used by the hotfix. |
+| New application, released schema | Invitation links and task and note pages that check their parents fail because the database functions introduced in `0117`, `0119` and `0120` are missing. |
 | New application, new schema | All workflows pass. Links sent before the release stay valid. |
 
 Use this order in an agreed quiet window:
@@ -134,7 +134,9 @@ fix. The migrations have no down scripts.
 Behaviour to announce to trial users:
 
 - Making a task or note private removes its members and closes its links.
-  Sharing it again does not restore them.
+- A direct task share survives project membership removal. The task creator
+  can revoke it from the task’s access panel.
+- The task creator controls which project or paper the task is linked to.
 - Only a paper's owner, or the owner of its current project, can move it into
   another project. Collaborators can still make it independent.
 - Project membership alone no longer shows funding linked through a paper.
