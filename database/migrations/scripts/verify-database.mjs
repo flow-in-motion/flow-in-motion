@@ -64,7 +64,7 @@ const expectedFunctions = [
   "get_owner_role_id", "is_conference_module_collaborator", "is_conference_project_collaborator",
   "is_module_collaborator", "is_note_member", "is_project_collaborator", "is_task_member", "is_tenant_member",
   "shares_module_with", "shares_note_with", "shares_project_with", "shares_task_with",
-  "task_parents_active",
+  "note_parents_active", "task_parents_active",
   "resolve_invitation_target", "work_time_hdr_target", "work_time_review_target",
 ].map((name) => "public." + name);
 expectedFunctions.push("internal.capture_daily_usage_snapshots", "internal.capture_weekly_usage_snapshots",

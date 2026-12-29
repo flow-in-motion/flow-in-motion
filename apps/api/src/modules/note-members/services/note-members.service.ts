@@ -83,7 +83,7 @@ export class NoteMembersService {
     noteId: string,
     callerUserId: string,
   ) {
-    const note = await this.notesRepository.findById(tenantId, noteId);
+    const note = await this.notesRepository.findById(tenantId, noteId, true);
     if (!note) {
       throw new NotFoundException('Note not found');
     }

@@ -76,14 +76,19 @@ describe('paper-scoped linked-work queries', () => {
         expect(query.sql).toContain(
           table === 'tasks' ? '"task_members"' : '"note_members"',
         );
-        // Tasks ask the database, so a task-only invitee is not filtered out.
+        // Parent visibility must not hide explicitly shared work.
         if (table === 'tasks') {
           expect(query.sql).toContain(
             'public.task_parents_active("tasks"."id")',
           );
         } else {
-          expect(query.sql).toContain('"projects"."archived_at" is null');
-          expect(query.sql).toContain('"modules"."archived_at" is null');
+          expect(query.sql).toContain(
+            'public.note_parents_active("notes"."id")',
+          );
+          expect(query.sql).toContain(
+            '"note_members"."tenant_id" = "notes"."tenant_id"',
+          );
+          expect(query.sql).toContain("e.value = 'Shared'");
         }
       }
       expect(queries.some((query) => query.sql.includes('count(*)'))).toBe(

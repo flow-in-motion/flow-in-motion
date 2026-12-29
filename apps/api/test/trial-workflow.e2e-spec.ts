@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { registerNoteInvitationTests } from './note-invitation-access';
 
 /**
  * Runs the complete API as the least-privileged runtime login on a freshly
@@ -145,6 +146,20 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
     call(owner, 'post', `/tenant/${tenant}/tasks`, 201, values);
   const createNote = (values: Json) =>
     call(owner, 'post', `/tenant/${tenant}/notes`, 201, values);
+
+  async function createOtherUserTask(
+    creator: Person,
+    parent: { projectId?: string; moduleId?: string },
+  ) {
+    const { rows } = await data.query<{ id: string }>(
+      `INSERT INTO tasks (tenant_id, created_by, title, project_id, module_id)
+       VALUES ($1, $2, 'Created by another user', $3, $4) RETURNING id`,
+      [tenant, creator.id, parent.projectId ?? null, parent.moduleId ?? null],
+    );
+    const task = rows[0];
+    if (!task) throw new Error('Could not create a second creator’s task');
+    return task.id;
+  }
 
   beforeAll(async () => {
     const url = new URL(adminUrl!);
@@ -478,6 +493,144 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
       );
     },
   );
+
+  it('keeps direct task access after project removal and removes it on creator revocation', async () => {
+    const recipient = await register('Task colleague');
+    const parent = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/projects`,
+      201,
+      {
+        title: 'Project with independent task access',
+      },
+    );
+    const task = await createTask({
+      title: 'Shared with colleague',
+      projectId: parent.id,
+      visibility: 'Shared',
+    });
+    const sibling = await createTask({
+      title: 'Unshared sibling',
+      projectId: parent.id,
+    });
+    const projectInvite = await invite(
+      `projects/${parent.id}`,
+      recipient.email,
+    );
+    await call(
+      recipient,
+      'post',
+      `/invitations/${projectInvite.token}/accept`,
+      201,
+    );
+    await call(recipient, 'get', `/me/projects/${parent.id}`, 200);
+    await call(recipient, 'get', `/me/tasks/${task.id}`, 404);
+
+    const taskInvite = await invite(`tasks/${task.id}`, recipient.email);
+    await call(
+      recipient,
+      'post',
+      `/invitations/${taskInvite.token}/accept`,
+      201,
+    );
+    await call(recipient, 'patch', `/me/tasks/${task.id}`, 200, {
+      title: 'Renamed by colleague',
+      projectId: parent.id,
+    });
+    await call(recipient, 'patch', `/me/tasks/${task.id}`, 403, {
+      projectId: null,
+    });
+    await call(recipient, 'patch', `/me/tasks/${task.id}`, 403, {
+      moduleId: standalone,
+    });
+
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/projects/${parent.id}/collaborators/${recipient.id}`,
+      200,
+    );
+    await call(recipient, 'get', `/me/projects/${parent.id}`, 404);
+    await call(recipient, 'get', `/me/tasks/${task.id}`, 200);
+    await call(recipient, 'get', `/me/tasks/${sibling.id}`, 404);
+
+    await call(owner, 'patch', `/me/tasks/${task.id}`, 200, {
+      moduleId: standalone,
+    });
+    const opened = await call(recipient, 'get', `/me/tasks/${task.id}`, 200);
+    expect(opened.moduleId).toBe(standalone);
+    await call(recipient, 'get', `/me/modules/${standalone}`, 404);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/tasks/${task.id}/members/${recipient.id}`,
+      200,
+    );
+    await call(recipient, 'get', `/me/tasks/${task.id}`, 404);
+    const visible: { id: string }[] = await call(
+      recipient,
+      'get',
+      '/me/tasks',
+      200,
+    );
+    expect(visible.map(({ id }) => id)).not.toContain(task.id);
+  });
+
+  it('blocks project archive moves of another creator’s shared task', async () => {
+    const source = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/projects`,
+      201,
+      {
+        title: 'Source project',
+      },
+    );
+    const task = await createOtherUserTask(member, { projectId: source.id });
+    await data.query(
+      'INSERT INTO task_members (tenant_id, task_id, user_id) VALUES ($1, $2, $3)',
+      [tenant, task, owner.id],
+    );
+    const path = `/tenant/${tenant}/projects/${source.id}`;
+    await call(owner, 'post', `${path}/archive`, 409, {
+      mode: 'move_contents',
+      destinationProjectId: project,
+    });
+    const opened = await call(member, 'get', `/me/tasks/${task}`, 200);
+    expect(opened.projectId).toBe(source.id);
+    await call(owner, 'get', path, 200);
+  });
+
+  it('blocks paper archive moves of another creator’s private task', async () => {
+    const source = await call(owner, 'post', `/tenant/${tenant}/modules`, 201, {
+      shortTitle: 'Source paper',
+    });
+    const task = await createOtherUserTask(member, { moduleId: source.id });
+    const own = await createTask({ title: 'Owner task', moduleId: source.id });
+    const path = `/tenant/${tenant}/modules/${source.id}`;
+    const payload = { mode: 'move_contents', destinationModuleId: standalone };
+
+    await call(owner, 'get', `/me/tasks/${task}`, 404);
+    await call(owner, 'post', `${path}/archive`, 409, payload);
+    const before = await call(member, 'get', `/me/tasks/${task}`, 200);
+    expect(before.moduleId).toBe(source.id);
+    await call(owner, 'get', path, 200);
+
+    await call(member, 'patch', `/me/tasks/${task}`, 200, { moduleId: null });
+    await call(owner, 'post', `${path}/archive`, 201, payload);
+    const moved = await call(owner, 'get', `/me/tasks/${own.id}`, 200);
+    expect(moved.moduleId).toBe(standalone);
+  });
+
+  registerNoteInvitationTests(() => ({
+    tenant,
+    owner,
+    register,
+    call,
+    data,
+    privateLinkStatus: 404,
+  }));
 
   it('does not let a lapsed invitee add themselves as a member', async () => {
     const invitee = await register('Lapsed');

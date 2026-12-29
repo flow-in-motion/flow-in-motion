@@ -290,7 +290,7 @@ function LinkedWorkCard({
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
         <CardTitle>Linked work</CardTitle>
-        {!isEditing && !linkClosed ? (
+        {!isEditing && !linkClosed && me.data?.id === task.createdBy ? (
           <div className="flex items-center gap-2">
             {hasLink ? (
               <Button variant="ghost" size="sm" onClick={() => void handleUnlink()} disabled={isSaving}>
@@ -428,6 +428,7 @@ export default function TaskDetailPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const workspace = useCurrentWorkspace();
+  const me = useMe();
   const tenantId = workspace.data?.id ?? "";
 
   const taskQuery = useMyTask(taskId);
@@ -1140,18 +1141,18 @@ export default function TaskDetailPage() {
                     ))}
                   </div>
                 </FormField>
-                <FormField label="Link to" htmlFor="edit-task-link" className="sm:col-span-2">
+                {task.createdBy === me.data?.id ? <><FormField label="Link to" htmlFor="edit-task-link" className="sm:col-span-2">
                   <div id="edit-task-link" className="flex flex-wrap gap-2">{LINK_TARGETS.map((option) => <button key={option.value} type="button" aria-pressed={form.linkTarget === option.value}
                     onClick={() => setForm({ ...form, linkTarget: option.value, projectId: option.value === "project" ? form.projectId : "", moduleId: option.value === "module" ? form.moduleId : "" })}
                     className={form.linkTarget === option.value ? "rounded-full border border-primary bg-primary px-3 py-1 text-xs font-medium text-primary-foreground" : "rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground"}>{option.label}</button>)}</div>
                 </FormField>
                 {form.linkTarget === "project" ? <FormField label="Project" htmlFor="edit-task-project"><Select value={form.projectId} onValueChange={(value) => setForm({ ...form, projectId: value })}><SelectTrigger id="edit-task-project"><SelectValue placeholder="Select a project" /></SelectTrigger><SelectContent>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.title}</SelectItem>)}</SelectContent></Select></FormField> : null}
-                {form.linkTarget === "module" ? <FormField label="Paper" htmlFor="edit-task-module"><Select value={form.moduleId} onValueChange={(value) => setForm({ ...form, moduleId: value })}><SelectTrigger id="edit-task-module"><SelectValue placeholder="Select a paper" /></SelectTrigger><SelectContent>{(modules).map((module) => <SelectItem key={module.id} value={module.id}>{paperDisplayTitle(module)}</SelectItem>)}</SelectContent></Select></FormField> : null}
+                {form.linkTarget === "module" ? <FormField label="Paper" htmlFor="edit-task-module"><Select value={form.moduleId} onValueChange={(value) => setForm({ ...form, moduleId: value })}><SelectTrigger id="edit-task-module"><SelectValue placeholder="Select a paper" /></SelectTrigger><SelectContent>{(modules).map((module) => <SelectItem key={module.id} value={module.id}>{paperDisplayTitle(module)}</SelectItem>)}</SelectContent></Select></FormField> : null}</> : null}
                 <FormField label="Status" htmlFor="edit-task-status"><Select value={form.status} onValueChange={(value) => setForm({ ...form, status: value })}><SelectTrigger id="edit-task-status"><SelectValue /></SelectTrigger><SelectContent>{TASK_STATUSES.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></FormField>
                 <FormField label="Priority" htmlFor="edit-task-priority"><Select value={form.priority} onValueChange={(value) => setForm({ ...form, priority: value })}><SelectTrigger id="edit-task-priority"><SelectValue /></SelectTrigger><SelectContent>{TASK_PRIORITIES.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></FormField>
                 <FormField label="Due date" htmlFor="edit-task-due"><DatePickerInput id="edit-task-due" label="Due date" value={form.dueDate} onChange={(value) => setForm({ ...form, dueDate: value })} /></FormField>
                 <FormField label="Estimated hours" htmlFor="edit-task-hours"><Input id="edit-task-hours" type="number" min="0" step="0.25" value={form.estimatedHours} onChange={(event) => setForm({ ...form, estimatedHours: event.target.value })} /></FormField>
-                {TASK_NOTE_SHARING_ENABLED ? (
+                {TASK_NOTE_SHARING_ENABLED && task.createdBy === me.data?.id ? (
                   <FormField label="Visibility" htmlFor="edit-task-visibility">
                     <Select
                       value={form.visibility}
@@ -1208,7 +1209,7 @@ export default function TaskDetailPage() {
             </div>
           ) : null}
         </section>
-        {TASK_NOTE_SHARING_ENABLED ? (
+        {TASK_NOTE_SHARING_ENABLED || task.createdBy === me.data?.id ? (
         <section aria-labelledby="task-collaborators-heading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 id="task-collaborators-heading" className="text-lg font-semibold">Collaborators</h2>
@@ -1223,25 +1224,25 @@ export default function TaskDetailPage() {
                 <CardTitle>Task collaborators</CardTitle>
               </CardHeader>
               <CardContent>
-                {!tenantId ? (
+                {task.createdBy === me.data?.id ? (
+                  <TaskMembersManager
+                    tenantId={task.tenantId}
+                    taskId={task.id}
+                    taskTitle={task.title}
+                    ownerUserId={task.createdBy}
+                    members={sameTenant ? members : []}
+                    canAdd={task.visibility === "Shared"}
+                  />
+                ) : !tenantId ? (
                   <EmptyState
                     icon={Users}
                     title="No workspace selected"
                     description="Select a workspace to manage collaborators."
                     className="min-h-40 border-0 bg-muted/30"
                   />
-                ) : task.visibility === "Shared" && sameTenant ? (
-                  <TaskMembersManager
-                    tenantId={tenantId}
-                    taskId={task.id}
-                    taskTitle={task.title}
-                    ownerUserId={task.createdBy}
-                    members={members}
-                  />
                 ) : task.visibility === "Shared" ? (
                   <p className="text-sm text-muted-foreground">
-                    This task was shared with you from another workspace. Only members of that
-                    workspace can manage who has access.
+                    Only the task creator can manage who has access.
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">

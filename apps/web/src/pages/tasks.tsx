@@ -373,13 +373,12 @@ const [selectedPriorities, setSelectedPriorities] =
           <DialogHeader>
             <DialogTitle>Task collaborators</DialogTitle>
             <DialogDescription>
-              Invite collaborators to {sharingTask?.title ?? "this task"} by
-              email and manage pending access.
+              Manage direct access and invitations for {sharingTask?.title ?? "this task"}.
             </DialogDescription>
           </DialogHeader>
           {sharingTask ? (
             <TaskMembersManager
-              tenantId={tenantId}
+              tenantId={sharingTask.tenantId}
               taskId={sharingTask.id}
               taskTitle={sharingTask.title}
               ownerUserId={sharingTask.createdBy}
