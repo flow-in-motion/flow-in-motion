@@ -16,6 +16,7 @@ import {
 } from "@/api/client";
 import {
   currentUsageSessionId,
+  trialAnalyticsEnabled,
   withUsageContext,
 } from "@/lib/usage-analytics";
 import type { ConferenceEventType } from "@/lib/conference-event-types";
@@ -4435,7 +4436,7 @@ export function useTrackEvent(tenantId: string) {
   });
 
   return (input: ApiAnalyticsEventInput) => {
-    if (!tenantId) return;
+    if (!trialAnalyticsEnabled || !tenantId) return;
     mutation.mutate(input, { onError: () => undefined });
   };
 }
@@ -4454,7 +4455,7 @@ export function useAnalyticsSummary(
       "summary",
       days ?? 30,
     ] as const,
-    enabled: Boolean(tenantId) && enabled,
+    enabled: trialAnalyticsEnabled && Boolean(tenantId) && enabled,
     queryFn: async () =>
       responseData<ApiAnalyticsSummary>(
         await apiClient.GET("/api/v1/tenant/{tenantId}/analytics/summary", {

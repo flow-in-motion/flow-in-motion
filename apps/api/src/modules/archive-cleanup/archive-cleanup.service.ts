@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { trialAnalyticsEnabled } from '../../config/trial-analytics';
 import { DrizzleService } from '../../db/drizzle.service';
 
 const RETENTION_DAYS = 14;
@@ -20,12 +21,15 @@ export class ArchiveCleanupService {
     const deletedModules = await this.drizzle.db.execute(
       sql`SELECT * FROM cleanup_archived_modules(${cutoff.toISOString()}::timestamptz)`,
     );
-    const snapshotResult = await this.drizzle.db.execute(
-      sql`SELECT internal.capture_daily_usage_snapshots() AS captured_snapshots`,
-    );
-    const capturedDailySnapshots = Number(
-      snapshotResult.rows[0]?.captured_snapshots ?? 0,
-    );
+    let capturedDailySnapshots = 0;
+    if (trialAnalyticsEnabled) {
+      const snapshotResult = await this.drizzle.db.execute(
+        sql`SELECT internal.capture_daily_usage_snapshots() AS captured_snapshots`,
+      );
+      capturedDailySnapshots = Number(
+        snapshotResult.rows[0]?.captured_snapshots ?? 0,
+      );
+    }
 
     if (deletedProjects.rows.length > 0) {
       this.logger.log(

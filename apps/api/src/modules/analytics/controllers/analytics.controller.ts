@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -10,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
+import { trialAnalyticsEnabled } from '../../../config/trial-analytics';
 import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
@@ -40,6 +42,7 @@ export class AnalyticsController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateAnalyticsEventDto,
   ) {
+    if (!trialAnalyticsEnabled) throw new NotFoundException();
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
     return this.analyticsService.recordEvent(tenantId, user.id, dto);
   }
@@ -53,6 +56,7 @@ export class AnalyticsController {
     @Param('tenantId') tenantId: string,
     @Query() query: AnalyticsSummaryQueryDto,
   ) {
+    if (!trialAnalyticsEnabled) throw new NotFoundException();
     return this.analyticsService.summary(tenantId, query.days);
   }
 }

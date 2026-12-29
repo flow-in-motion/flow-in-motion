@@ -1,3 +1,6 @@
+// Keep browser collection and reporting inactive pending trial approval.
+export const trialAnalyticsEnabled: boolean = false;
+
 const SESSION_STORAGE_KEY = "flow.usage-session.v1";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 

@@ -2,12 +2,11 @@ import { DrizzleService } from '../../db/drizzle.service';
 import { ArchiveCleanupService } from './archive-cleanup.service';
 
 describe('ArchiveCleanupService', () => {
-  it('uses the existing cleanup run to capture daily usage snapshots', async () => {
+  it('cleans archives without capturing usage snapshots before trial approval', async () => {
     const execute = jest
       .fn()
       .mockResolvedValueOnce({ rows: [{ id: 'project-1' }] })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ captured_snapshots: 4 }] });
+      .mockResolvedValueOnce({ rows: [] });
     const service = new ArchiveCleanupService({
       db: { execute },
     } as unknown as DrizzleService);
@@ -15,8 +14,8 @@ describe('ArchiveCleanupService', () => {
     await expect(service.handleCleanup()).resolves.toEqual({
       deletedProjects: [{ id: 'project-1' }],
       deletedModules: [],
-      capturedDailySnapshots: 4,
+      capturedDailySnapshots: 0,
     });
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 });

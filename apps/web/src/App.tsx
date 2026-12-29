@@ -7,6 +7,7 @@ import { RequireWorkspace } from "@/auth/require-workspace";
 import { AppLayout } from "@/components/layout/app-layout";
 import { CookieNotice } from "@/components/shared/cookie-notice";
 import { LoadingState } from "@/components/shared/loading-state";
+import { trialAnalyticsEnabled } from "@/lib/usage-analytics";
 
 const DashboardPage = lazy(() => import("@/pages/dashboard"));
 const ProjectsPage = lazy(() => import("@/pages/projects"));
@@ -134,7 +135,10 @@ export default function App() {
               <Route path="future/reviews-hdr-examinations" element={routePage(<ReviewsExaminationsPage />)} />
               <Route path="future/:feature" element={routePage(<FutureFeaturePage />)} />
               <Route path="site-map" element={routePage(<SiteMapPage />)} />
-              <Route path="usage" element={routePage(<UsagePage />)} />
+              <Route
+                path="usage"
+                element={trialAnalyticsEnabled ? routePage(<UsagePage />) : <Navigate to="/" replace />}
+              />
               <Route path="*" element={routePage(<NotFoundPage />)} />
             </Route>
           </Route>
