@@ -2158,7 +2158,7 @@ describe('ProjectModulesService', () => {
       expect(repository.archive).toHaveBeenCalledWith(
         'tenant-1',
         'module-1',
-        'module-2',
+        { destinationModuleId: 'module-2', callerUserId: 'user-1' },
       );
     });
 

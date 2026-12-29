@@ -175,7 +175,9 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
        VALUES ($1, $2, 'Created by another user', $3, $4) RETURNING id`,
       [tenant, colleague.id, parent.projectId ?? null, parent.moduleId ?? null],
     );
-    return rows[0].id;
+    const otherTask = rows[0];
+    if (!otherTask) throw new Error('Could not create a second creator’s task');
+    return otherTask.id;
   }
 
   beforeAll(async () => {
@@ -590,6 +592,45 @@ describeWithPostgres('task invitation access on PostgreSQL', () => {
     await accept(colleague, invitation, 403);
 
     expect(await memberIds(task)).not.toContain(colleague.id);
+  });
+
+  it('revokes pending links and uses the roster to revoke accepted access', async () => {
+    const first = await createTask({ title: 'Pending link' });
+    const second = await createTask({ title: 'Accepted link' });
+    const firstPath = `/tenant/${tenant}/tasks/${first}/invitations`;
+    const secondPath = `/tenant/${tenant}/tasks/${second}/invitations`;
+    const draft = await call(owner, 'post', firstPath, 201, {
+      email: invitee.email,
+    });
+    const pending = await call(
+      owner,
+      'post',
+      `${firstPath}/${draft.id}/send`,
+      201,
+    );
+    await call(owner, 'delete', `${firstPath}/${draft.id}`, 200);
+    await accept(invitee, pending.acceptanceToken, 404);
+    expect(await memberIds(first)).not.toContain(invitee.id);
+
+    const otherDraft = await call(owner, 'post', secondPath, 201, {
+      email: invitee.email,
+    });
+    const sent = await call(
+      owner,
+      'post',
+      `${secondPath}/${otherDraft.id}/send`,
+      201,
+    );
+    await accept(invitee, sent.acceptanceToken);
+    await call(owner, 'delete', `${secondPath}/${otherDraft.id}`, 404);
+    await call(invitee, 'get', `/me/tasks/${second}`, 200);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/tasks/${second}/members/${invitee.id}`,
+      200,
+    );
+    await call(invitee, 'get', `/me/tasks/${second}`, 404);
   });
 
   registerNoteInvitationTests(() => ({ tenant, owner, register, call, data }));
