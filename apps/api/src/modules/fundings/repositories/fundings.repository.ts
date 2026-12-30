@@ -216,10 +216,9 @@ export class FundingsRepository {
       (select count(*)
        from ${fundingModules}
        inner join ${modules} on ${modules.id} = ${fundingModules.moduleId}
-       left join ${projects} linked_project on linked_project.id = ${modules.projectId}
        where ${fundingModules.fundingId} = ${fundings.id}
          and ${modules.archivedAt} is null
-         and (linked_project.id is null or linked_project.archived_at is null))
+         and public.paper_parent_active(${modules.id}))
     )`;
     const sortExpression = sortBy
       ? {
@@ -331,7 +330,7 @@ export class FundingsRepository {
           eq(modules.tenantId, tenantId),
           inArray(modules.id, moduleIds),
           isNull(modules.archivedAt),
-          or(isNull(projects.id), isNull(projects.archivedAt)),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
           paperListAccess(this.drizzle.db, userId),
         ),
       );
@@ -372,7 +371,7 @@ export class FundingsRepository {
           eq(fundingModules.tenantId, tenantId),
           eq(fundingModules.fundingId, fundingId),
           isNull(modules.archivedAt),
-          or(isNull(projects.id), isNull(projects.archivedAt)),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
   }
@@ -642,7 +641,7 @@ export class FundingsRepository {
             eq(fundingModules.tenantId, tenantId),
             inArray(fundingModules.fundingId, fundingIds),
             isNull(modules.archivedAt),
-            or(isNull(projects.id), isNull(projects.archivedAt)),
+            sql<boolean>`public.paper_parent_active(${modules.id})`,
           ),
         ),
     ]);

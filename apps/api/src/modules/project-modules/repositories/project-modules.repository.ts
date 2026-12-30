@@ -220,20 +220,7 @@ export class ProjectModulesRepository {
     const activePaperCondition = and(
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       visibilityCondition,
     );
 
@@ -308,20 +295,7 @@ export class ProjectModulesRepository {
           eq(modules.tenantId, tenantId),
           eq(modules.id, moduleId),
           isNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
     return module;
@@ -335,23 +309,17 @@ export class ProjectModulesRepository {
         and(
           eq(modules.id, moduleId),
           isNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
     return module;
+  }
+
+  async parentActive(moduleId: string) {
+    const result = await this.drizzle.db.execute(
+      sql`SELECT public.paper_parent_active(${moduleId}::uuid) AS active`,
+    );
+    return result.rows[0]?.active === true;
   }
 
   async findArchivedById(tenantId: string, moduleId: string) {
@@ -376,20 +344,7 @@ export class ProjectModulesRepository {
         and(
           eq(modules.tenantId, tenantId),
           isNotNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
           exists(
             this.drizzle.db
               .select({ id: moduleCollaborators.id })
@@ -524,20 +479,7 @@ export class ProjectModulesRepository {
     const conditions = [
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       paperListAccess(this.drizzle.db, callerUserId),
     ];
 
@@ -773,20 +715,7 @@ export class ProjectModulesRepository {
 
     const whereCondition = and(
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       visibilityCondition,
     );
 
@@ -923,21 +852,7 @@ export class ProjectModulesRepository {
           eq(moduleCollaborators.userId, callerUserId),
           eq(enumTable.category, 'project_role'),
           eq(enumTable.value, 'Owner'),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    eq(projects.tenantId, tenantId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       )
       .orderBy(asc(modules.shortTitle), asc(modules.title), asc(modules.id));

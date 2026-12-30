@@ -21,6 +21,7 @@ describe('ProjectModulesService', () => {
   let repository: {
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
+    parentActive: jest.Mock;
     findVisibleActiveByTenant: jest.Mock;
     findActiveProjectTitles: jest.Mock;
     create: jest.Mock;
@@ -53,6 +54,7 @@ describe('ProjectModulesService', () => {
     repository = {
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
+      parentActive: jest.fn().mockResolvedValue(true),
       findVisibleActiveByTenant: jest.fn(),
       findActiveProjectTitles: jest.fn().mockResolvedValue(new Map()),
       create: jest.fn(),
@@ -2168,7 +2170,7 @@ describe('ProjectModulesService', () => {
         projectId: 'archived-project',
         archivedAt: null,
       });
-      projectsRepository.findById.mockResolvedValue(undefined);
+      repository.parentActive.mockResolvedValue(false);
 
       await expect(
         service.archive('tenant-1', 'module-1', 'user-1', {

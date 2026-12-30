@@ -10,7 +10,6 @@ import {
   professionalRecords,
   projects,
 } from '@research-tracker/migrations';
-import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 
@@ -61,17 +60,10 @@ export class CalendarEventsRepository {
   // Return just dates and labels. The private registers must stay owner-only,
   // even when their linked projects or papers have other collaborators.
   async findMilestones(tenantId: string, userId: string) {
-    const paperProject = alias(projects, 'paper_project');
     const visiblePaper = and(
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        and(
-          eq(paperProject.tenantId, tenantId),
-          isNull(paperProject.archivedAt),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       sql<boolean>`public.check_module_access(${modules.tenantId}, ${modules.id}, ${userId}::uuid)`,
     );
     const [supervision, registers, requests, journals, submissions] =
@@ -151,7 +143,6 @@ export class CalendarEventsRepository {
           })
           .from(moduleSubmissions)
           .innerJoin(modules, eq(modules.id, moduleSubmissions.moduleId))
-          .leftJoin(paperProject, eq(paperProject.id, modules.projectId))
           .where(and(eq(moduleSubmissions.tenantId, tenantId), visiblePaper)),
         this.drizzle.db
           .select({
@@ -169,7 +160,6 @@ export class CalendarEventsRepository {
             eq(conferences.id, conferenceModules.conferenceId),
           )
           .leftJoin(modules, eq(modules.id, conferenceModules.moduleId))
-          .leftJoin(paperProject, eq(paperProject.id, modules.projectId))
           .leftJoin(projects, eq(projects.id, conferenceModules.projectId))
           .where(
             and(

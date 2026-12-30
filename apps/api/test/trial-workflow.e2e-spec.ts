@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import type { ExportCollections } from '../src/modules/data-export/data-export.types';
 import { registerNoteInvitationTests } from './note-invitation-access';
 
 /**
@@ -344,6 +345,8 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
       expect(statuses[0]).toBe(201);
       expect(statuses.slice(1).every((s) => [409, 410].includes(s))).toBe(true);
 
+      const revoke = `/tenant/${tenant}/${scope}/invitations`;
+      await call(owner, 'delete', `${revoke}/${invitation.id}`, 404);
       await call(member, 'get', mine, 200);
       await call(outsider, 'get', mine, 404);
       const { rows } = await data.query(
@@ -351,8 +354,65 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
         [invitation.id],
       );
       expect(rows).toEqual([{ status: 'accepted' }]);
+
+      const pending = await invite(scope, outsider.email);
+      await call(owner, 'delete', `${revoke}/${pending.id}`, 200);
+      await call(outsider, 'post', `/invitations/${pending.token}/accept`, 404);
     },
   );
+
+  it('opens a directly shared paper without opening its private project', async () => {
+    const invitee = await register('PaperInvitee');
+    const parent = (
+      await call(owner, 'post', `/tenant/${tenant}/projects`, 201, {
+        title: 'Private paper parent',
+      })
+    ).id;
+    const shared = (
+      await call(owner, 'post', `/tenant/${tenant}/modules`, 201, {
+        shortTitle: 'Directly shared paper',
+        projectId: parent,
+      })
+    ).id;
+    const sibling = (
+      await call(owner, 'post', `/tenant/${tenant}/modules`, 201, {
+        shortTitle: 'Private sibling',
+        projectId: parent,
+      })
+    ).id;
+    const invitation = await invite(`modules/${shared}`, invitee.email);
+    await call(invitee, 'post', `/invitations/${invitation.token}/accept`, 201);
+
+    const opened = await call(invitee, 'get', `/me/modules/${shared}`, 200);
+    expect(JSON.stringify(opened)).not.toContain('Private paper parent');
+    const listed = await call(invitee, 'get', '/me/modules', 200);
+    expect((listed.data as { id: string }[]).map((row) => row.id)).toContain(
+      shared,
+    );
+    await call(invitee, 'get', `/me/projects/${parent}`, 404);
+    await call(invitee, 'get', `/me/modules/${sibling}`, 404);
+    await call(outsider, 'get', `/me/modules/${shared}`, 404);
+
+    await data.query('UPDATE projects SET archived_at = now() WHERE id = $1', [
+      parent,
+    ]);
+    await call(invitee, 'get', `/me/modules/${shared}`, 404);
+    const archivedList = await call(invitee, 'get', '/me/modules', 200);
+    expect(
+      (archivedList.data as { id: string }[]).map((row) => row.id),
+    ).not.toContain(shared);
+    await data.query('UPDATE projects SET archived_at = NULL WHERE id = $1', [
+      parent,
+    ]);
+    await call(invitee, 'get', `/me/modules/${shared}`, 200);
+    await call(
+      owner,
+      'delete',
+      `/tenant/${tenant}/modules/${shared}/collaborators/${invitee.id}`,
+      200,
+    );
+    await call(invitee, 'get', `/me/modules/${shared}`, 404);
+  });
 
   it('does not extend project membership to its papers', async () => {
     await call(member, 'get', `/me/projects/${project}`, 200);
@@ -767,6 +827,43 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
       },
     );
     await call(member, 'get', `/tenant/${tenant}/fundings/${viaPaper.id}`, 404);
+    const viaProject = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/fundings`,
+      201,
+      {
+        fundingBody: 'Shared project funding',
+        projectIds: [project],
+        moduleIds: [],
+      },
+    );
+    const conference = await call(
+      owner,
+      'post',
+      `/tenant/${tenant}/conferences`,
+      201,
+      { name: 'Synthetic conference', moduleIds: [paper, standalone] },
+    );
+    const exported = (await call(member, 'get', '/me/data-export', 200))
+      .collections as ExportCollections;
+    expect(exported.fundings.map((row) => row.id).sort()).toEqual(
+      [funding.id, viaProject.id].sort(),
+    );
+    expect(exported.fundingPapers).toMatchObject([
+      { funding_id: funding.id, module_id: standalone },
+    ]);
+    expect(exported.fundingProjects).toMatchObject([
+      { funding_id: viaProject.id, project_id: project },
+    ]);
+    expect(exported.conferencePapers).toMatchObject([
+      { conference_id: conference.id, module_id: standalone },
+    ]);
+    const outsiderExport = await call(outsider, 'get', '/me/data-export', 200);
+    expect(outsiderExport.collections.fundings).toEqual([]);
+    expect(outsiderExport.collections.fundingPapers).toEqual([]);
+    expect(outsiderExport.collections.fundingProjects).toEqual([]);
+    expect(outsiderExport.collections.conferencePapers).toEqual([]);
     await call(member, 'post', `/tenant/${tenant}/fundings`, 403, {
       fundingBody: 'Cannot link',
       projectIds: [],

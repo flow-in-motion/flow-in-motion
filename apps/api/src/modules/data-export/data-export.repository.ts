@@ -1,17 +1,32 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { DrizzleService } from '../../db/drizzle.service';
-import type { ExportCollections } from './data-export.types';
 import { getRequestContext } from '../../db/request-context';
-import type { ExportRecord } from './data-export.types';
+import type { ExportCollections, ExportRecord } from './data-export.types';
+
+type WorkspaceRecord = ExportRecord & { id: string };
+type WorkspaceCollection =
+  | 'conferencePapers'
+  | 'fundings'
+  | 'fundingProjects'
+  | 'fundingPapers'
+  | 'fundingNotes'
+  | 'fundingTasks';
 
 @Injectable()
 export class DataExportRepository {
-  constructor(private readonly drizzle: DrizzleService) {}
-
   async readResearchData(userId: string): Promise<ExportCollections> {
-    const result = await this.drizzle.db.execute<{
-      collections: ExportCollections;
+    const context = getRequestContext();
+    if (!context?.tx || context.userId !== userId) {
+      throw new Error(
+        'Data export requires an authenticated request transaction',
+      );
+    }
+
+    const db = context.tx;
+    const result = await db.execute<{
+      collections: Omit<ExportCollections, WorkspaceCollection>;
+      tenant_ids: string[];
+      original_tenant_id: string | null;
     }>(sql`
       WITH
       caller AS (
@@ -41,19 +56,9 @@ export class DataExportRepository {
         SELECT paper.*
         FROM public.modules AS paper
         CROSS JOIN caller
-        WHERE EXISTS (
-          SELECT 1
-          FROM public.module_collaborators AS collaborator
-          WHERE collaborator.module_id = paper.id
-            AND collaborator.tenant_id = paper.tenant_id
-            AND collaborator.user_id = caller.id
-        )
-        OR EXISTS (
-          SELECT 1
-          FROM public.projects AS parent
-          WHERE parent.id = paper.project_id
-            AND parent.tenant_id = paper.tenant_id
-            AND parent.user_id = caller.id
+        -- The roster query expands invitation RLS for every candidate paper.
+        WHERE public.check_module_access(
+          paper.tenant_id, paper.id, caller.id
         )
       ),
       export_tasks AS (
@@ -130,63 +135,6 @@ export class DataExportRepository {
         INNER JOIN export_projects AS project
           ON project.id = link.project_id
           AND project.tenant_id = link.tenant_id
-      ),
-      export_conference_papers AS (
-        SELECT link.*
-        FROM public.conference_modules AS link
-        INNER JOIN export_conferences AS conference
-          ON conference.id = link.conference_id
-          AND conference.tenant_id = link.tenant_id
-        INNER JOIN export_papers AS paper
-          ON paper.id = link.module_id
-          AND paper.tenant_id = link.tenant_id
-      ),
-      export_fundings AS (
-        SELECT funding.*
-        FROM public.fundings AS funding
-        CROSS JOIN caller
-        WHERE funding.owner_user_id = caller.id
-          OR public.can_access_funding(funding.id, caller.id)
-      ),
-      export_funding_projects AS (
-        SELECT link.*
-        FROM public.funding_projects AS link
-        INNER JOIN export_fundings AS funding
-          ON funding.id = link.funding_id
-          AND funding.tenant_id = link.tenant_id
-        INNER JOIN export_projects AS project
-          ON project.id = link.project_id
-          AND project.tenant_id = link.tenant_id
-      ),
-      export_funding_papers AS (
-        SELECT link.*
-        FROM public.funding_modules AS link
-        INNER JOIN export_fundings AS funding
-          ON funding.id = link.funding_id
-          AND funding.tenant_id = link.tenant_id
-        INNER JOIN export_papers AS paper
-          ON paper.id = link.module_id
-          AND paper.tenant_id = link.tenant_id
-      ),
-      export_funding_notes AS (
-        SELECT link.*
-        FROM public.funding_notes AS link
-        INNER JOIN export_fundings AS funding
-          ON funding.id = link.funding_id
-          AND funding.tenant_id = link.tenant_id
-        INNER JOIN export_notes AS note
-          ON note.id = link.note_id
-          AND note.tenant_id = link.tenant_id
-      ),
-      export_funding_tasks AS (
-        SELECT link.*
-        FROM public.funding_tasks AS link
-        INNER JOIN export_fundings AS funding
-          ON funding.id = link.funding_id
-          AND funding.tenant_id = link.tenant_id
-        INNER JOIN export_tasks AS task
-          ON task.id = link.task_id
-          AND task.tenant_id = link.tenant_id
       ),
       export_calendar_events AS (
         SELECT event.*
@@ -302,30 +250,6 @@ export class DataExportRepository {
           (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
            FROM export_conference_projects AS row), '[]'::jsonb
         ),
-        'conferencePapers', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_conference_papers AS row), '[]'::jsonb
-        ),
-        'fundings', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_fundings AS row), '[]'::jsonb
-        ),
-        'fundingProjects', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_funding_projects AS row), '[]'::jsonb
-        ),
-        'fundingPapers', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_funding_papers AS row), '[]'::jsonb
-        ),
-        'fundingNotes', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_funding_notes AS row), '[]'::jsonb
-        ),
-        'fundingTasks', COALESCE(
-          (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
-           FROM export_funding_tasks AS row), '[]'::jsonb
-        ),
         'calendarEvents', COALESCE(
           (SELECT jsonb_agg(
              to_jsonb(row) ORDER BY row.event_date, row.id
@@ -335,7 +259,14 @@ export class DataExportRepository {
           (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
            FROM export_reference_values AS row), '[]'::jsonb
         )
-      ) AS collections
+      ) AS collections,
+      ARRAY(
+        SELECT tenant_id FROM export_projects
+        UNION SELECT tenant_id FROM export_papers
+        UNION SELECT tenant_id FROM public.fundings
+          WHERE owner_user_id = (SELECT id FROM caller)
+      ) AS tenant_ids,
+      current_setting('app.current_tenant_id', true) AS original_tenant_id
     `);
 
     const row = result.rows[0];
@@ -343,88 +274,90 @@ export class DataExportRepository {
       throw new Error('The data export query returned no result');
     }
 
-    row.collections.conferencePapers = await this.readConferencePaperLinks(
-      userId,
-      row.collections,
-    );
+    const { collections } = row;
+    const scoped: Record<WorkspaceCollection, WorkspaceRecord[]> = {
+      conferencePapers: [],
+      fundings: [],
+      fundingProjects: [],
+      fundingPapers: [],
+      fundingNotes: [],
+      fundingTasks: [],
+    };
 
-    return row.collections;
-  }
-  private async readConferencePaperLinks(
-    userId: string,
-    collections: ExportCollections,
-  ): Promise<ExportRecord[]> {
-    const context = getRequestContext();
-
-    if (!context?.tx || context.userId !== userId) {
-      throw new Error(
-        'Conference presentation export requires an authenticated request transaction',
-      );
-    }
-
-    const db = context.tx;
-    const settings = await db.execute<{ tenant_id: string | null }>(sql`
-      SELECT current_setting('app.current_tenant_id', true) AS tenant_id
-    `);
-    const originalTenantId = settings.rows[0]?.tenant_id ?? '';
-
-    const tenantIds = new Set(
-      collections.papers
-        .map((paper) => paper.tenant_id)
-        .filter((tenantId): tenantId is string => typeof tenantId === 'string'),
-    );
-
-    const links: ExportRecord[] = [];
-
-    // Run sequentially because each query uses this transaction's
-    // current workspace setting.
-    for (const tenantId of tenantIds) {
-      const paperIds = collections.papers
-        .filter((paper) => paper.tenant_id === tenantId)
-        .map((paper) => paper.id)
-        .filter((id): id is string => typeof id === 'string');
-
-      const conferenceIds = collections.conferences
-        .filter((conference) => conference.tenant_id === tenantId)
-        .map((conference) => conference.id)
-        .filter((id): id is string => typeof id === 'string');
-
-      if (paperIds.length === 0 || conferenceIds.length === 0) continue;
+    // Funding shared through projects or papers and conference links require tenant-scoped RLS.
+    for (const tenantId of row.tenant_ids) {
+      const ids = (records: ExportRecord[]) =>
+        sql.param(
+          records
+            .filter((record) => record.tenant_id === tenantId)
+            .map((record) => record.id),
+        );
+      const paperIds = ids(collections.papers);
 
       await db.execute(sql`
         SELECT set_config('app.current_tenant_id', ${tenantId}, true)
       `);
 
-      const result = await db.execute<{ record: ExportRecord }>(sql`
-        SELECT to_jsonb(link) AS record
+      const { rows } = await db.execute<{
+        collection: WorkspaceCollection;
+        record: WorkspaceRecord;
+      }>(sql`
+        WITH export_fundings AS (
+          SELECT funding.*
+          FROM public.fundings AS funding
+          WHERE funding.tenant_id = ${tenantId}::uuid
+            AND (funding.owner_user_id = ${userId}::uuid
+              OR public.can_access_funding(funding.id, ${userId}::uuid))
+        )
+        SELECT 'fundings' AS collection, to_jsonb(funding) AS record
+        FROM export_fundings AS funding
+        UNION ALL
+        SELECT 'fundingProjects', to_jsonb(link)
+        FROM public.funding_projects AS link
+        INNER JOIN export_fundings AS funding
+          ON funding.id = link.funding_id AND funding.tenant_id = link.tenant_id
+        WHERE link.project_id = ANY(${ids(collections.projects)}::uuid[])
+        UNION ALL
+        SELECT 'fundingPapers', to_jsonb(link)
+        FROM public.funding_modules AS link
+        INNER JOIN export_fundings AS funding
+          ON funding.id = link.funding_id AND funding.tenant_id = link.tenant_id
+        WHERE link.module_id = ANY(${paperIds}::uuid[])
+        UNION ALL
+        SELECT 'fundingNotes', to_jsonb(link)
+        FROM public.funding_notes AS link
+        INNER JOIN export_fundings AS funding
+          ON funding.id = link.funding_id AND funding.tenant_id = link.tenant_id
+        WHERE link.note_id = ANY(${ids(collections.notes)}::uuid[])
+        UNION ALL
+        SELECT 'fundingTasks', to_jsonb(link)
+        FROM public.funding_tasks AS link
+        INNER JOIN export_fundings AS funding
+          ON funding.id = link.funding_id AND funding.tenant_id = link.tenant_id
+        WHERE link.task_id = ANY(${ids(collections.tasks)}::uuid[])
+        UNION ALL
+        SELECT 'conferencePapers', to_jsonb(link)
         FROM public.conference_modules AS link
         WHERE link.tenant_id = ${tenantId}::uuid
-          AND link.module_id IN (
-            ${sql.join(
-              paperIds.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )}
-          )
-          AND link.conference_id IN (
-            ${sql.join(
-              conferenceIds.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )}
-          )
-        ORDER BY link.id
+          AND link.module_id = ANY(${paperIds}::uuid[])
+          AND link.conference_id = ANY(${ids(collections.conferences)}::uuid[])
       `);
 
-      links.push(...result.rows.map((row) => row.record));
+      for (const { collection, record } of rows) {
+        scoped[collection].push(record);
+      }
     }
 
-    await db.execute(sql`
-      SELECT set_config(
-        'app.current_tenant_id',
-        ${originalTenantId},
-        true
-      )
-    `);
+    if (row.tenant_ids.length) {
+      await db.execute(sql`
+        SELECT set_config('app.current_tenant_id', ${row.original_tenant_id ?? ''}, true)
+      `);
+    }
 
-    return links;
+    for (const records of Object.values(scoped)) {
+      records.sort((a, b) => a.id.localeCompare(b.id));
+    }
+
+    return { ...collections, ...scoped };
   }
 }

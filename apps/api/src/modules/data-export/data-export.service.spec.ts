@@ -1,5 +1,4 @@
 import { InternalServerErrorException } from '@nestjs/common';
-import { DataExportRepository } from './data-export.repository';
 import { DataExportService } from './data-export.service';
 import {
   EXPORT_COLLECTIONS,
@@ -31,9 +30,7 @@ describe('DataExportService', () => {
     const repository = {
       readResearchData: jest.fn().mockResolvedValue(collections),
     };
-    const service = new DataExportService(
-      repository as unknown as DataExportRepository,
-    );
+    const service = new DataExportService(repository);
 
     return { collections, repository, service };
   }

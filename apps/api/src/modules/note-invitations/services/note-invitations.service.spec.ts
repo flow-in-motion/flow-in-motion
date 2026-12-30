@@ -31,7 +31,7 @@ describe('NoteInvitationsService', () => {
     create: jest.Mock;
     markSent: jest.Mock;
     markAccepted: jest.Mock;
-    delete: jest.Mock;
+    deleteUnaccepted: jest.Mock;
   };
   let noteMembersRepository: { create: jest.Mock };
   let notesRepository: { findByIdGlobal: jest.Mock };
@@ -47,7 +47,7 @@ describe('NoteInvitationsService', () => {
       create: jest.fn(),
       markSent: jest.fn(),
       markAccepted: jest.fn(),
-      delete: jest.fn(),
+      deleteUnaccepted: jest.fn(),
     };
     noteMembersRepository = { create: jest.fn() };
     notesRepository = { findByIdGlobal: jest.fn() };
@@ -289,16 +289,21 @@ describe('NoteInvitationsService', () => {
   });
 
   describe('revoke', () => {
-    it('deletes the invitation', async () => {
-      repository.delete.mockResolvedValue({ id: 'invite-1' });
+    it('returns the revoked invitation', async () => {
+      const revoked = { id: 'invite-1', status: 'pending' };
+      repository.deleteUnaccepted.mockResolvedValue(revoked);
 
-      await service.revoke('note-1', 'invite-1');
-
-      expect(repository.delete).toHaveBeenCalledWith('note-1', 'invite-1');
+      await expect(service.revoke('note-1', 'invite-1')).resolves.toEqual(
+        revoked,
+      );
+      expect(repository.deleteUnaccepted).toHaveBeenCalledWith(
+        'note-1',
+        'invite-1',
+      );
     });
 
-    it('throws when the invitation does not exist', async () => {
-      repository.delete.mockResolvedValue(undefined);
+    it('throws when there is no unaccepted invitation to revoke', async () => {
+      repository.deleteUnaccepted.mockResolvedValue(undefined);
 
       await expect(service.revoke('note-1', 'invite-1')).rejects.toBeInstanceOf(
         NotFoundException,

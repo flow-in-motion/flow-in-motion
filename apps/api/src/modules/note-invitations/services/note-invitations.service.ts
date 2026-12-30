@@ -210,7 +210,7 @@ export class NoteInvitationsService {
   }
 
   async revoke(noteId: string, id: string) {
-    const row = await this.repository.delete(noteId, id);
+    const row = await this.repository.deleteUnaccepted(noteId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }
