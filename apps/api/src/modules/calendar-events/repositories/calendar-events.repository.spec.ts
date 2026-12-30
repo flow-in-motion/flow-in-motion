@@ -28,7 +28,7 @@ describe('CalendarEventsRepository', () => {
       } else {
         expect(query.sql).toContain('"archived_at" is null');
         expect(query.sql).toContain('public.check_module_access');
-        expect(query.sql).toContain('"paper_project"."tenant_id" =');
+        expect(query.sql).toContain('public.paper_parent_active');
         if (query.sql.includes('conference_modules')) {
           expect(query.sql).toContain(
             'public.is_conference_module_collaborator',

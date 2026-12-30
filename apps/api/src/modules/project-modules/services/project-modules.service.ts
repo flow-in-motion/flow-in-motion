@@ -769,10 +769,7 @@ export class ProjectModulesService {
 
       if (
         destination.projectId &&
-        !(await this.projectsRepository.findById(
-          tenantId,
-          destination.projectId,
-        ))
+        !(await this.repository.parentActive(destination.id))
       ) {
         throw new BadRequestException(
           'The destination paper must belong to an active project',
@@ -855,10 +852,7 @@ export class ProjectModulesService {
         'Only the paper owner can restore this paper',
       );
     }
-    if (
-      existing.projectId &&
-      !(await this.projectsRepository.findById(tenantId, existing.projectId))
-    ) {
+    if (existing.projectId && !(await this.repository.parentActive(moduleId))) {
       throw new BadRequestException(
         'Restore the parent project before restoring this paper',
       );

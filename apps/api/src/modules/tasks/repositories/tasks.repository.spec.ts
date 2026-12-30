@@ -214,6 +214,7 @@ describe('TasksRepository linked labels after paging', () => {
       'tenant-1',
     ]);
     expect(paperQuery).toContain('"modules"."archived_at" is null');
+    expect(paperQuery).toContain('public.paper_parent_active("modules"."id")');
     expect(paperQuery).toContain(
       '"module_collaborators"."module_id" = "modules"."id"',
     );

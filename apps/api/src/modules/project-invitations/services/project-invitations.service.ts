@@ -222,7 +222,7 @@ export class ProjectInvitationsService {
   }
 
   async revoke(projectId: string, id: string) {
-    const row = await this.repository.delete(projectId, id);
+    const row = await this.repository.deleteUnaccepted(projectId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }

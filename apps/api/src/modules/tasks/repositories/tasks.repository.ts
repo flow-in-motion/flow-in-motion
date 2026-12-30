@@ -99,23 +99,6 @@ export class TasksRepository {
     return this.drizzle.db.transaction((tx) => operation(tx));
   }
 
-  private activePaperParent() {
-    return or(
-      isNull(modules.projectId),
-      exists(
-        this.drizzle.db
-          .select({ id: projects.id })
-          .from(projects)
-          .where(
-            and(
-              eq(projects.id, modules.projectId),
-              isNull(projects.archivedAt),
-            ),
-          ),
-      ),
-    );
-  }
-
   /**
    * A task is hidden while its project or paper is archived. That must not
    * depend on the caller being able to read the parent: an invitee can hold one
@@ -401,7 +384,7 @@ export class TasksRepository {
           inArray(modules.id, [...moduleIds]),
           eq(modules.tenantId, tenantId),
           isNull(modules.archivedAt),
-          this.activePaperParent(),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
           paperListAccess(this.drizzle.db, callerUserId),
         ),
       );

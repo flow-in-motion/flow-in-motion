@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { moduleInvitations } from '@research-tracker/migrations';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 @Injectable()
@@ -124,13 +124,14 @@ export class ModuleInvitationsRepository {
     return row;
   }
 
-  async delete(moduleId: string, id: string) {
+  async deleteUnaccepted(moduleId: string, id: string) {
     const [row] = await this.drizzle.db
       .delete(moduleInvitations)
       .where(
         and(
           eq(moduleInvitations.id, id),
           eq(moduleInvitations.moduleId, moduleId),
+          inArray(moduleInvitations.status, ['draft', 'pending']),
         ),
       )
       .returning();

@@ -221,7 +221,7 @@ export class ModuleInvitationsService {
   }
 
   async revoke(moduleId: string, id: string) {
-    const row = await this.repository.delete(moduleId, id);
+    const row = await this.repository.deleteUnaccepted(moduleId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }
