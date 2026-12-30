@@ -994,11 +994,10 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
       200,
     );
     expect(calendar.meta.totalItems).toBe(3);
-    expect(calendar.data.map((task: Json) => task.title).sort()).toEqual([
-      'Completed',
-      'Day six',
-      'Today',
-    ]);
+    const calendarTitles = (calendar.data as { title: string }[])
+      .map((task) => task.title)
+      .sort();
+    expect(calendarTitles).toEqual(['Completed', 'Day six', 'Today']);
     expect(calendar.summary).toEqual({
       open: 2,
       overdue: 0,
