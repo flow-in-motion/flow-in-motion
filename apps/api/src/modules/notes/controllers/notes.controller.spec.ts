@@ -163,6 +163,8 @@ describe('NotesController', () => {
         page: 2,
         projectId: 'project-1',
         moduleId: 'paper-24',
+        calendarFrom: '2027-01-01',
+        calendarThrough: '2027-01-31',
       });
 
       expect(usersService.findByExternalAuthId).toHaveBeenCalledWith(
@@ -180,6 +182,7 @@ describe('NotesController', () => {
         undefined,
         false,
         'paper-24',
+        { from: '2027-01-01', through: '2027-01-31' },
       );
 
       expect(result).toBe(response);

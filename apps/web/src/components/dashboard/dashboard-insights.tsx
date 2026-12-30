@@ -15,6 +15,8 @@ import {
 } from "@/api/hooks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/shared/error-state";
+import { LoadingState } from "@/components/shared/loading-state";
 import {
   Card,
   CardContent,
@@ -34,18 +36,11 @@ export type DashboardInsightId =
 
 const PRIORITY_ROWS = [
   // Only the priorities that need attention get colour (see lib/tones).
-  { label: "Critical", tone: TONE_DOT_CLASSES.danger },
-  { label: "High", tone: TONE_DOT_CLASSES.attention },
-  { label: "Medium", tone: "bg-muted-foreground/60" },
-  { label: "Low", tone: "bg-muted-foreground/35" },
-  { label: "Unassigned", tone: "bg-muted-foreground/20" },
+  { key: "critical", label: "Critical", tone: TONE_DOT_CLASSES.danger },
+  { key: "high", label: "High", tone: TONE_DOT_CLASSES.attention },
+  { key: "medium", label: "Medium", tone: "bg-muted-foreground/60" },
+  { key: "low", label: "Low", tone: "bg-muted-foreground/35" },
 ] as const;
-
-function addDays(date: Date, days: number) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return localDateKey(next);
-}
 
 const STALLED_PAPER_LIMIT = 6;
 /** Papers at or beyond this many days in their current stage are flagged as at-risk. */
@@ -89,7 +84,11 @@ export function StalledPapersCard() {
         </Button>
       </CardHeader>
       <CardContent className="pt-6">
-        {stalled.length === 0 ? (
+        {modulesQuery.isError ? (
+          <ErrorState title="Could not load papers" onRetry={() => void modulesQuery.refetch()} />
+        ) : modulesQuery.isPending ? (
+          <LoadingState title="Loading papers" />
+        ) : stalled.length === 0 ? (
           <div className="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed bg-muted/40 px-6 text-center">
             <Hourglass className="mb-3 h-7 w-7 text-muted-foreground/60" />
             <p className="font-medium">No pipeline data yet</p>
@@ -132,25 +131,21 @@ export function StalledPapersCard() {
 export function TaskHealthCard() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const tasksQuery = useTasks(tenantId, undefined, 1, true, { pageSize: "all" });
-  const tasks = tasksQuery.data?.data ?? [];
-
-  const today = localDateKey(new Date());
-  const nextWeek = addDays(new Date(), 7);
-  const completed = tasks.filter((task) => task.status === "Complete").length;
-  const activeTasks = tasks.filter((task) => task.status !== "Complete");
-  const overdue = activeTasks.filter((task) => task.dueDate && task.dueDate < today).length;
-  const dueSoon = activeTasks.filter(
-    (task) => task.dueDate && task.dueDate >= today && task.dueDate <= nextWeek,
-  ).length;
-  const open = Math.max(0, activeTasks.length - overdue - dueSoon);
-  const totalTasks = tasks.length;
+  const tasksQuery = useTasks(tenantId, undefined, 1, true, {
+    pageSize: 1,
+    today: localDateKey(new Date()),
+  });
+  const counts = tasksQuery.data?.summary;
+  const totalTasks = tasksQuery.data?.meta.totalItems ?? 0;
+  const activeTasks = counts?.open ?? 0;
+  const overdue = counts?.overdue ?? 0;
+  const dueSoon = counts?.dueSoon ?? 0;
+  const completed = totalTasks - activeTasks;
+  const open = activeTasks - overdue - dueSoon;
   const completedPercent = totalTasks > 0 ? Math.round((completed / totalTasks) * 100) : 0;
-  const overduePercent = totalTasks > 0 ? Math.round((overdue / totalTasks) * 100) : 0;
-  const dueSoonPercent = totalTasks > 0 ? Math.round((dueSoon / totalTasks) * 100) : 0;
   const completedStop = completedPercent;
-  const overdueStop = completedStop + overduePercent;
-  const dueSoonStop = overdueStop + dueSoonPercent;
+  const overdueStop = totalTasks > 0 ? Math.round(((completed + overdue) / totalTasks) * 100) : 0;
+  const dueSoonStop = totalTasks > 0 ? Math.round(((completed + overdue + dueSoon) / totalTasks) * 100) : 0;
   const chartBackground = totalTasks > 0
     ? `conic-gradient(#10b981 0% ${completedStop}%, #ef4444 ${completedStop}% ${overdueStop}%, #f59e0b ${overdueStop}% ${dueSoonStop}%, hsl(var(--muted-foreground) / 0.35) ${dueSoonStop}% 100%)`
     : "conic-gradient(hsl(var(--muted)) 0% 100%)";
@@ -176,6 +171,13 @@ export function TaskHealthCard() {
           <Link to="/tasks">View tasks</Link>
         </Button>
       </CardHeader>
+      {tasksQuery.isError || (tasksQuery.data && counts?.dueSoon === undefined) ? (
+        <ErrorState title="Could not load task health" onRetry={() => void tasksQuery.refetch()} />
+      ) : tasksQuery.isPending ? (
+        <LoadingState title="Loading task health" />
+      ) : totalTasks === 0 ? (
+        <CardContent className="pt-6 text-sm text-muted-foreground">No tasks to measure yet.</CardContent>
+      ) : (
       <CardContent className="grid gap-6 pt-6 sm:grid-cols-[auto_1fr] sm:items-center xl:grid-cols-1 2xl:grid-cols-[auto_1fr]">
         <div
           className="relative mx-auto h-40 w-40 shrink-0 rounded-full shadow-inner"
@@ -205,6 +207,7 @@ export function TaskHealthCard() {
           ))}
         </div>
       </CardContent>
+      )}
     </Card>
   );
 }
@@ -212,14 +215,19 @@ export function TaskHealthCard() {
 export function PriorityWorkloadCard() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const tasksQuery = useTasks(tenantId, undefined, 1, true, { pageSize: "all" });
-  const activeTasks = (tasksQuery.data?.data ?? []).filter((task) => task.status !== "Complete");
-
+  const tasksQuery = useTasks(tenantId, undefined, 1, true, {
+    pageSize: 1,
+    today: localDateKey(new Date()),
+  });
+  const counts = tasksQuery.data?.summary;
+  const activeTasks = counts?.open ?? 0;
   const priorityCounts = PRIORITY_ROWS.map((priority) => ({
     ...priority,
-    count: activeTasks.filter((task) => (task.priority ?? "Unassigned") === priority.label).length,
+    count: counts?.[priority.key] ?? 0,
   }));
-  const largestPriority = Math.max(1, ...priorityCounts.map((priority) => priority.count));
+  const unassigned = activeTasks - priorityCounts.reduce((total, priority) => total + priority.count, 0);
+  const workload = [...priorityCounts, { label: "Unassigned", tone: "bg-muted-foreground/20", count: unassigned }];
+  const largestPriority = Math.max(1, ...workload.map((priority) => priority.count));
 
   return (
     <Card className="overflow-hidden">
@@ -236,15 +244,21 @@ export function PriorityWorkloadCard() {
         </Button>
       </CardHeader>
       <CardContent className="pt-6">
-        {activeTasks.length === 0 ? (
+        {tasksQuery.isError || (tasksQuery.data && counts?.critical === undefined) ? (
+          <ErrorState title="Could not load priority workload" onRetry={() => void tasksQuery.refetch()} />
+        ) : tasksQuery.isPending ? (
+          <LoadingState title="Loading priority workload" />
+        ) : activeTasks === 0 ? (
           <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed bg-muted/40 text-center">
             <CheckCircle2 className="mb-3 h-7 w-7 text-emerald-500" />
             <p className="font-medium">No open workload</p>
-            <p className="mt-1 text-sm text-muted-foreground">All tasks are complete.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {tasksQuery.data?.meta.totalItems ? "All tasks are complete." : "No tasks yet."}
+            </p>
           </div>
         ) : (
           <div className="space-y-4" role="img" aria-label="Open task count by priority">
-            {priorityCounts.map((priority) => (
+            {workload.map((priority) => (
               <div key={priority.label} className="grid grid-cols-[5rem_1fr_2rem] items-center gap-3">
                 <span className="text-sm font-medium">{priority.label}</span>
                 <div className="h-3 overflow-hidden rounded-full bg-muted">

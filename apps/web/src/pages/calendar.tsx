@@ -1,5 +1,5 @@
 import { formatEstimate } from "@/lib/time-format";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   Calendar as CalendarIcon,
   CalendarDays,
@@ -40,7 +40,6 @@ import {
   type CalendarEventFormInput,
 } from "@/components/calendar/calendar-event-dialog";
 import { ErrorState } from "@/components/shared/error-state";
-import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeading } from "@/components/typography/heading";
 import { Button } from "@/components/ui/button";
 import { paperDisplayTitle } from "@/lib/paper-title";
@@ -70,6 +69,10 @@ const FILTERS = {
 
 const emptyRecords: readonly never[] = [];
 
+function loadedData<Data>(query: { isError: boolean; data: Data | undefined }) {
+  return query.isError ? undefined : query.data;
+}
+
 type CalendarEvent = {
   id: string;
   kind: keyof typeof FILTERS;
@@ -77,6 +80,7 @@ type CalendarEvent = {
   dueDate: string;
   href: string | null;
   meta: string | null;
+  editableEvent?: ApiCalendarEvent;
 };
 
 type CalendarFilter = CalendarEvent["kind"];
@@ -98,6 +102,7 @@ const monthFormatter = new Intl.DateTimeFormat(undefined, {
   month: "long",
   year: "numeric",
 });
+const fullDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "full" });
 
 function dateKey(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -204,6 +209,55 @@ function kindMobileBorderClass(kind: CalendarEvent["kind"]) {
   }
 }
 
+function CalendarActivity({
+  activity,
+  compact = false,
+  dateId,
+  onEdit,
+}: {
+  activity: CalendarEvent;
+  compact?: boolean;
+  dateId: string;
+  onEdit: (event: ApiCalendarEvent, trigger: HTMLButtonElement) => void;
+}) {
+  const Icon = FILTERS[activity.kind][1];
+  const kind = kindLabel(activity.kind);
+  const kindId = useId();
+  const description = compact ? `${kindId} ${dateId}` : dateId;
+  const className = cn(
+    "w-full text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    compact
+      ? ["flex items-center gap-1 rounded-md border-l-4 px-2 py-1 text-xs font-medium", kindPillClass(activity.kind)]
+      : ["block rounded-lg border p-2.5 text-sm", kindMobileBorderClass(activity.kind)],
+    (activity.href || activity.editableEvent) && (compact ? "hover:opacity-80" : "hover:bg-accent"),
+  );
+  const title = compact ? `${kind}: ${activity.title}` : undefined;
+  const body = compact ? (
+    <>
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
+      <span className="min-w-0 truncate">{activity.title}</span>
+      <span id={kindId} hidden>{kind}</span>
+    </>
+  ) : (
+    <>
+      <span className="break-words font-medium">{activity.title}</span>
+      <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
+        <Icon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+        <span>{kind}{activity.meta ? ` · ${activity.meta}` : ""}</span>
+      </span>
+    </>
+  );
+
+  if (activity.href) return <Link to={activity.href} title={title} aria-describedby={description} className={className}>{body}</Link>;
+  const event = activity.editableEvent;
+  if (!event) return <div title={title} aria-describedby={description} className={className}>{body}</div>;
+  return (
+    <button type="button" title={title} aria-describedby={description} className={className} onClick={(click) => onEdit(event, click.currentTarget)}>
+      {body}
+    </button>
+  );
+}
+
 function milestoneEvents(
   milestones: CalendarMilestones | undefined,
   funding: readonly ApiFunding[],
@@ -297,201 +351,187 @@ function milestoneEvents(
 }
 
 export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
-  const workspace = useCurrentWorkspace();
+  const dateIdPrefix = useId();
+  // The parent route guards load and refresh these two queries.
+  const workspace = useCurrentWorkspace(false);
   const tenantId = workspace.data?.id ?? "";
-  const me = useMe();
+  const me = useMe(false);
   const userId = me.data?.id;
-  const projectsQuery = useCalendarRecords(tenantId, userId, "projects");
-  const projects = projectsQuery.data ?? emptyRecords;
-  const modulesQuery = useCalendarRecords(tenantId, userId, "modules");
-  const modules = modulesQuery.data ?? emptyRecords;
-  const tasksQuery = useCalendarRecords(tenantId, userId, "tasks");
-  const tasks = tasksQuery.data ?? emptyRecords;
-  const conferencesQuery = useConferenceCalendar(tenantId);
-  const conferences = conferencesQuery.data?.data ?? emptyRecords;
-  const calendarEventsQuery = useCalendarRecords(
-    tenantId,
-    userId,
-    "calendar-events",
-  );
-  const calendarEvents = calendarEventsQuery.data ?? emptyRecords;
-  const notesQuery = useCalendarRecords(tenantId, userId, "notes");
-  const notes = notesQuery.data ?? emptyRecords;
-  const reviewsQuery = useReviewDeadlines(tenantId, "all");
-  const reviewDeadlines = reviewsQuery.data?.data;
-  const fundingQuery = useCalendarRecords(tenantId, userId, "fundings");
-  const milestonesQuery = useCalendarMilestones(tenantId, userId);
-  const createCalendarEvent = useCreateCalendarEvent(tenantId);
-  const updateCalendarEvent = useUpdateCalendarEvent(tenantId);
-  const deleteCalendarEvent = useDeleteCalendarEvent(tenantId);
-  const [visibleMonth, setVisibleMonth] = useState(
-    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  );
-  const [activeFilter, setActiveFilter] =
+  const [storedFilter, setActiveFilter] =
     useSessionListState<CalendarFilter | null>(
-      me.data?.id,
+      userId,
       tenantId,
       agenda ? "dashboard:agenda-filter" : "calendar:filter",
       null,
     );
+  const activeFilter =
+    typeof storedFilter === "string" && Object.prototype.hasOwnProperty.call(FILTERS, storedFilter)
+      ? storedFilter
+      : null;
+  function includes(...kinds: CalendarFilter[]) {
+    return activeFilter === null || kinds.includes(activeFilter);
+  }
+  const [visibleMonth, setVisibleMonth] = useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  );
+  const days = useMemo(() => buildCalendarDays(visibleMonth).map((date) => ({
+    date,
+    key: dateKey(date.getFullYear(), date.getMonth(), date.getDate()),
+    inMonth: date.getMonth() === visibleMonth.getMonth(),
+  })), [visibleMonth]);
+  const range = { from: days[0].key, through: days[days.length - 1].key };
+
+  const projectsQuery = useCalendarRecords(
+    tenantId, userId, "projects", includes("project", "module", "task"),
+  );
+  const projects = loadedData(projectsQuery) ?? emptyRecords;
+  const modulesQuery = useCalendarRecords(tenantId, userId, "modules", includes("module"));
+  const modules = loadedData(modulesQuery) ?? emptyRecords;
+  const tasksQuery = useCalendarRecords(tenantId, userId, "tasks", includes("task"), range);
+  const tasks = loadedData(tasksQuery) ?? emptyRecords;
+  const conferencesQuery = useConferenceCalendar(tenantId, includes("conference"), range);
+  const conferences = loadedData(conferencesQuery)?.data ?? emptyRecords;
+  const calendarEventsQuery = useCalendarRecords(
+    tenantId,
+    userId,
+    "calendar-events",
+    includes("event"),
+    range,
+  );
+  const calendarEvents = loadedData(calendarEventsQuery) ?? emptyRecords;
+  const notesQuery = useCalendarRecords(tenantId, userId, "notes", includes("note"), range);
+  const notes = loadedData(notesQuery) ?? emptyRecords;
+  const reviewsQuery = useReviewDeadlines(tenantId, "all", includes("review", "examination"), range);
+  const reviewDeadlines = loadedData(reviewsQuery)?.data;
+  const fundingQuery = useCalendarRecords(tenantId, userId, "fundings", includes("funding"), range);
+  const milestonesQuery = useCalendarMilestones(
+    tenantId, userId,
+    includes("module", "conference", "review", "examination", "supervision", "ethics", "service"),
+    range,
+  );
+  const funding = loadedData(fundingQuery) ?? emptyRecords;
+  const milestones = loadedData(milestonesQuery);
+  const createCalendarEvent = useCreateCalendarEvent(tenantId);
+  const updateCalendarEvent = useUpdateCalendarEvent(tenantId);
+  const deleteCalendarEvent = useDeleteCalendarEvent(tenantId);
   const [isNewEventOpen, setIsNewEventOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<ApiCalendarEvent | null>(
     null,
   );
+  const eventTrigger = useRef<HTMLButtonElement | null>(null);
+  const todayButton = useRef<HTMLButtonElement>(null);
 
   const projectById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
     [projects],
   );
 
-  const calendarEventById = useMemo(
-    () => new Map(calendarEvents.map((event) => [event.id, event])),
-    [calendarEvents],
-  );
-
-  const days = useMemo(() => buildCalendarDays(visibleMonth), [visibleMonth]);
-
-  const events = useMemo(() => {
-    const rows = milestoneEvents(
-      milestonesQuery.data,
-      fundingQuery.data ?? emptyRecords,
-      modules,
-    ).filter((row) => activeFilter === null || row.kind === activeFilter);
-    if (activeFilter === null || activeFilter === "project") {
-      for (const project of projects) {
-        if (project.scheduledFor) {
-          rows.push({
-            id: `scheduled:${project.id}`,
-            kind: "project",
-            title: `${project.title} — scheduled`,
-            dueDate: project.scheduledFor,
-            href: `/projects/${project.id}`,
-            meta: project.status,
-          });
-        }
-        if (!project.dueDate) continue;
+  const eventsByDate = useMemo(() => {
+    const rows = milestoneEvents(milestones, funding, modules);
+    for (const project of projects) {
+      if (project.scheduledFor) {
         rows.push({
-          id: project.id,
+          id: `scheduled:${project.id}`,
           kind: "project",
-          title: project.title,
-          dueDate: project.dueDate,
+          title: `${project.title} — scheduled`,
+          dueDate: project.scheduledFor,
           href: `/projects/${project.id}`,
           meta: project.status,
         });
       }
+      if (!project.dueDate) continue;
+      rows.push({
+        id: project.id,
+        kind: "project",
+        title: project.title,
+        dueDate: project.dueDate,
+        href: `/projects/${project.id}`,
+        meta: project.status,
+      });
     }
-    if (activeFilter === null || activeFilter === "module") {
-      for (const module of modules) {
-        if (module.workingDate) {
-          rows.push({
-            id: `paper-work:${module.id}`,
-            kind: "module",
-            title: `Work on ${paperDisplayTitle(module)}${module.plannedHours ? ` (${formatEstimate(module.plannedHours)})` : ""}`,
-            dueDate: module.workingDate,
-            href: `/modules/${module.id}`,
-            meta: "Planned work",
-          });
-        }
-        if (!module.dueDate) continue;
+    for (const module of modules) {
+      if (!module.workingDate && !module.dueDate) continue;
+      const title = paperDisplayTitle(module);
+      if (module.workingDate) {
         rows.push({
-          id: module.id,
+          id: `paper-work:${module.id}`,
           kind: "module",
-          title: paperDisplayTitle(module),
-          dueDate: module.dueDate,
+          title: `Work on ${title}${module.plannedHours ? ` (${formatEstimate(module.plannedHours)})` : ""}`,
+          dueDate: module.workingDate,
           href: `/modules/${module.id}`,
-          meta: module.projectId
-            ? (projectById.get(module.projectId)?.title ?? null)
-            : "Independent paper",
+          meta: "Planned work",
         });
       }
+      if (!module.dueDate) continue;
+      rows.push({
+        id: module.id,
+        kind: "module",
+        title,
+        dueDate: module.dueDate,
+        href: `/modules/${module.id}`,
+        meta: module.projectId
+          ? (projectById.get(module.projectId)?.title ?? null)
+          : "Independent paper",
+      });
     }
-    if (activeFilter === null || activeFilter === "task") {
-      for (const task of tasks) {
-        if (!task.dueDate) continue;
+    for (const task of tasks) {
+      if (!task.dueDate) continue;
+      rows.push({
+        id: task.id,
+        kind: "task",
+        title: task.title,
+        dueDate: task.dueDate,
+        href: `/tasks/${task.id}`,
+        meta: taskProjectName(task, projectById),
+      });
+    }
+    for (const conference of conferences) {
+      if (conference.preparationDate) {
         rows.push({
-          id: task.id,
-          kind: "task",
-          title: task.title,
-          dueDate: task.dueDate,
-          href: `/tasks/${task.id}`,
-          meta: taskProjectName(task, projectById),
+          id: `${conference.id}-preparation`,
+          kind: "conference",
+          title: `${conference.name} — preparation`,
+          dueDate: conference.preparationDate,
+          href: `/conferences/${conference.id}`,
+          meta: "Preparation reminder",
         });
       }
-    }
-    if (activeFilter === null || activeFilter === "conference") {
-      for (const conference of conferences) {
-        if (conference.preparationDate) {
-          rows.push({
-            id: `${conference.id}-preparation`,
-            kind: "conference",
-            title: `${conference.name} — preparation`,
-            dueDate: conference.preparationDate,
-            href: `/conferences/${conference.id}`,
-            meta: "Preparation reminder",
-          });
-        }
-        if (conference.submissionDue) {
-          rows.push({
-            id: `${conference.id}-submission`,
-            kind: "conference",
-            title: `${conference.name} — submission deadline`,
-            dueDate: conference.submissionDue,
-            href: `/conferences/${conference.id}`,
-            meta: "Submission deadline",
-          });
-        }
-
-        const eventStart = conference.startDate ?? conference.endDate;
-        const eventEnd = conference.endDate ?? conference.startDate;
-        if (eventStart && eventEnd) {
-          for (const date of days) {
-            const key = dateKey(
-              date.getFullYear(),
-              date.getMonth(),
-              date.getDate(),
-            );
-            if (key < eventStart || key > eventEnd) continue;
-            rows.push({
-              id: `${conference.id}-event-${key}`,
-              kind: "conference",
-              title: conference.name,
-              dueDate: key,
-              href: `/conferences/${conference.id}`,
-              meta: conference.location,
-            });
-          }
-        }
-      }
-    }
-    if (activeFilter === null || activeFilter === "event") {
-      for (const calendarEvent of calendarEvents) {
+      if (conference.submissionDue) {
         rows.push({
-          id: calendarEvent.id,
-          kind: "event",
-          title: calendarEvent.title,
-          dueDate: calendarEvent.eventDate,
-          href: null,
-          meta: null,
+          id: `${conference.id}-submission`,
+          kind: "conference",
+          title: `${conference.name} — submission deadline`,
+          dueDate: conference.submissionDue,
+          href: `/conferences/${conference.id}`,
+          meta: "Submission deadline",
         });
       }
     }
-    if (activeFilter === null || activeFilter === "note") {
-      for (const note of notes) {
-        if (!note.followUpDate) continue;
-        rows.push({
-          id: note.id,
-          kind: "note",
-          title: note.title,
-          dueDate: note.followUpDate,
-          href: `/daily-notes/${note.id}`,
-          meta: "Follow up",
-        });
-      }
+    for (const calendarEvent of calendarEvents) {
+      rows.push({
+        id: calendarEvent.id,
+        kind: "event",
+        title: calendarEvent.title,
+        dueDate: calendarEvent.eventDate,
+        href: null,
+        meta: null,
+        editableEvent: calendarEvent.createdBy === userId ? calendarEvent : undefined,
+      });
+    }
+    for (const note of notes) {
+      if (!note.followUpDate) continue;
+      rows.push({
+        id: note.id,
+        kind: "note",
+        title: note.title,
+        dueDate: note.followUpDate,
+        href: `/daily-notes/${note.id}`,
+        meta: "Follow up",
+      });
     }
     for (const record of reviewDeadlines ?? []) {
       const kind = record.kind === "journal" ? "review" : "examination";
-      if (!record.dueOn || (activeFilter !== null && activeFilter !== kind))
-        continue;
+      if (!record.dueOn) continue;
       rows.push({
         id: `${kind}:${record.id}`,
         kind,
@@ -503,12 +543,16 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
         meta: record.status ?? null,
       });
     }
-    return rows.sort((a, b) => a.title.localeCompare(b.title));
+    const grouped = new Map<string, CalendarEvent[]>();
+    for (const event of rows) {
+      const entries = grouped.get(event.dueDate);
+      if (entries) entries.push(event);
+      else grouped.set(event.dueDate, [event]);
+    }
+    return grouped;
   }, [
-    activeFilter,
-    days,
-    milestonesQuery.data,
-    fundingQuery.data,
+    milestones,
+    funding,
     reviewDeadlines,
     calendarEvents,
     conferences,
@@ -517,18 +561,40 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
     projectById,
     projects,
     tasks,
+    userId,
   ]);
 
-  const eventsByDate = useMemo(() => {
-    const grouped = new Map<string, CalendarEvent[]>();
-    for (const event of events) {
-      const entries = grouped.get(event.dueDate);
-      if (entries) entries.push(event);
-      else grouped.set(event.dueDate, [event]);
-    }
-    return grouped;
-  }, [events]);
+  const visibleDays = useMemo(() => {
+    const conferenceRanges = activeFilter === null || activeFilter === "conference"
+      ? conferences.filter((conference) => {
+          const start = conference.startDate ?? conference.endDate;
+          const end = conference.endDate ?? conference.startDate;
+          return start && end && start <= days[days.length - 1].key && end >= days[0].key;
+        })
+      : emptyRecords;
+    return days.map((day) => {
+      const activities = (eventsByDate.get(day.key) ?? []).filter(
+        (event) => activeFilter === null || event.kind === activeFilter,
+      );
+      for (const conference of conferenceRanges) {
+        const start = conference.startDate ?? conference.endDate;
+        const end = conference.endDate ?? conference.startDate;
+        if (!start || !end || day.key < start || day.key > end) continue;
+        activities.push({
+          id: `${conference.id}-event-${day.key}`,
+          kind: "conference",
+          title: conference.name,
+          dueDate: day.key,
+          href: `/conferences/${conference.id}`,
+          meta: conference.location,
+        });
+      }
+      activities.sort((a, b) => a.title.localeCompare(b.title));
+      return { ...day, activities };
+    });
+  }, [activeFilter, conferences, days, eventsByDate]);
 
+  const agendaDays = visibleDays.filter((day) => day.inMonth && day.activities.length > 0);
   const currentTodayKey = todayKey();
 
   function changeMonth(offset: number) {
@@ -547,6 +613,24 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
     setActiveFilter((current) => (current === filter ? null : filter));
   }
 
+  function openNewEvent(event: MouseEvent<HTMLButtonElement>) {
+    eventTrigger.current = event.currentTarget;
+    setIsNewEventOpen(true);
+  }
+
+  function openEditEvent(event: ApiCalendarEvent, trigger: HTMLButtonElement) {
+    eventTrigger.current = trigger;
+    setEditingEvent(event);
+  }
+
+  function restoreEventFocus(event: Event) {
+    event.preventDefault();
+    const trigger = eventTrigger.current;
+    eventTrigger.current = null;
+    if (trigger?.isConnected) trigger.focus();
+    if (document.activeElement !== trigger) todayButton.current?.focus();
+  }
+
   async function handleCreateEvent(input: CalendarEventFormInput) {
     await createCalendarEvent.mutateAsync(input);
   }
@@ -561,41 +645,20 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
     await deleteCalendarEvent.mutateAsync(editingEvent.id);
   }
 
-  const sources = [
-    workspace,
-    me,
-    projectsQuery,
-    modulesQuery,
-    tasksQuery,
-    conferencesQuery,
-    calendarEventsQuery,
-    notesQuery,
-    reviewsQuery,
-    fundingQuery,
-    milestonesQuery,
-  ];
-  const failed = sources.filter((source) => source.isError);
-  if (failed.length) {
-    return (
-      <ErrorState
-        title={
-          agenda ? "Research agenda could not be loaded" : "Calendar could not be loaded"
-        }
-        description={failed[0].error?.message ?? "Please try again."}
-        onRetry={() =>
-          void Promise.all(failed.map((source) => source.refetch()))
-        }
-      />
-    );
-  }
-  if (sources.some((source) => source.isPending)) {
-    return (
-      <LoadingState
-        title={agenda ? "Loading research agenda" : "Loading calendar"}
-        layout="canvas"
-      />
-    );
-  }
+  const activitySources = [
+    { label: "Projects", query: projectsQuery },
+    { label: "Papers", query: modulesQuery },
+    { label: "Tasks", query: tasksQuery },
+    { label: "Conferences", query: conferencesQuery },
+    { label: "Events", query: calendarEventsQuery },
+    { label: "Notes", query: notesQuery },
+    { label: "Review and HDR examination deadlines", query: reviewsQuery },
+    { label: "Funding", query: fundingQuery },
+    { label: "Research milestones", query: milestonesQuery },
+  ].filter(({ query }) => query.isEnabled);
+  const failed = activitySources.filter(({ query }) => query.isError && !query.isFetching);
+  const pending = activitySources.some(({ query }) => query.isPending || (query.isError && query.isFetching));
+  const complete = !failed.length && !pending && Boolean(tenantId && userId);
 
   return (
     <div className="page-stack">
@@ -607,7 +670,7 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
           title="Calendar"
           description="View scheduled work, deadlines, submissions and follow-ups across your research."
           actions={
-            <Button onClick={() => setIsNewEventOpen(true)}>New Event</Button>
+            <Button onClick={openNewEvent} disabled={!tenantId || !userId}>New Event</Button>
           }
         />
       )}
@@ -616,6 +679,7 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
         open={isNewEventOpen}
         onOpenChange={setIsNewEventOpen}
         onSave={handleCreateEvent}
+        onCloseAutoFocus={restoreEventFocus}
       />
       <CalendarEventDialog
         open={editingEvent !== null}
@@ -625,12 +689,13 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
         event={editingEvent}
         onSave={handleUpdateEvent}
         onDelete={handleDeleteEvent}
+        onCloseAutoFocus={restoreEventFocus}
       />
 
       <section className="overflow-hidden rounded-lg border bg-card">
         <div className="flex flex-col gap-4 border-b border-primary/10 bg-gradient-to-r from-accent/60 via-card/80 to-card p-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={goToToday}>
+            <Button ref={todayButton} variant="outline" size="sm" onClick={goToToday}>
               Today
             </Button>
             <Button
@@ -639,7 +704,7 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
               onClick={() => changeMonth(-1)}
               aria-label="Previous month"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
             </Button>
             <Button
               variant="outline"
@@ -647,7 +712,7 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
               onClick={() => changeMonth(1)}
               aria-label="Next month"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
             </Button>
             <h2
               className="ml-1 text-lg font-semibold sm:text-xl"
@@ -659,6 +724,7 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
 
           <div
             className="flex flex-wrap items-center gap-2"
+            role="group"
             aria-label="Calendar filters"
           >
             <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -673,13 +739,13 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
                   aria-pressed={activeFilter === kind}
                   onClick={() => toggleFilter(kind)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     activeFilter === kind
                       ? `${selected} text-white`
                       : "border-border bg-background text-muted-foreground hover:bg-accent",
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                   {label}
                 </button>
               );
@@ -687,230 +753,106 @@ export default function CalendarPage({ agenda = false }: { agenda?: boolean }) {
           </div>
         </div>
 
+        {failed.length > 0 && (
+          <ErrorState
+            title="Some activities could not be loaded"
+            description={failed.map(({ label, query }) => `${label} · ${query.error?.message ?? "Please try again."}`).join("\n")}
+            onRetry={() => void Promise.all(failed.map(({ query }) => query.refetch({ cancelRefetch: false })))}
+          />
+        )}
+        {pending && (
+          <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+            Loading more activities…
+          </p>
+        )}
         {!agenda && (
-          <>
-            <div className="hidden grid-cols-7 border-b border-primary/10 bg-accent/45 md:grid">
-              {WEEKDAYS.map((day) => (
-                <div
-                  key={day}
-                  className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                >
-                  {day.slice(0, 3)}
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden grid-cols-7 md:grid">
-              {days.map((day) => {
-                const key = dateKey(
-                  day.getFullYear(),
-                  day.getMonth(),
-                  day.getDate(),
-                );
-                const dayEvents = eventsByDate.get(key) ?? [];
-                const inMonth = day.getMonth() === visibleMonth.getMonth();
-                const isToday = key === currentTodayKey;
-                return (
-                  <div
-                    key={key}
-                    className={cn(
-                      "min-h-32 border-b border-r border-border p-2 last:border-r-0 lg:min-h-36",
-                      !inMonth && "bg-muted/20",
-                    )}
+          <table aria-label="Monthly calendar" className="hidden w-full table-fixed md:table">
+            <thead className="border-b border-primary/10 bg-accent/45">
+              <tr>
+                {WEEKDAYS.map((day) => (
+                  <th
+                    key={day}
+                    scope="col"
+                    className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                   >
-                    <div className="mb-1 flex justify-end">
-                      <span
-                        className={cn(
-                          "flex h-7 w-7 items-center justify-center rounded-full text-sm",
-                          isToday &&
-                            "bg-primary font-semibold text-primary-foreground",
-                          !inMonth && !isToday && "text-muted-foreground/60",
-                        )}
-                      >
-                        {day.getDate()}
-                      </span>
-                    </div>
-                    <div className="space-y-1">
-                      {dayEvents.map((event) => {
-                        const Icon = FILTERS[event.kind][1];
-                        const title = `${kindLabel(event.kind)}: ${event.title}`;
-                        const pillClassName = cn(
-                          "flex w-full items-center gap-1 rounded-md border-l-4 px-2 py-1 text-left text-xs font-medium transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          kindPillClass(event.kind),
-                        );
-                        const key = `${event.kind}-${event.id}`;
-                        const body = (
-                          <>
-                            <Icon aria-hidden="true" className="size-3 shrink-0" />
-                            <span className="min-w-0 truncate">{event.title}</span>
-                          </>
-                        );
-
-                        if (event.href) {
-                          return (
-                            <Link
-                              key={key}
-                              to={event.href}
-                              title={title}
-                              className={pillClassName}
+                    <span aria-hidden="true">{day.slice(0, 3)}</span>
+                    <span className="sr-only">{day}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 6 }, (_, week) => {
+                const weekDays = visibleDays.slice(week * 7, (week + 1) * 7);
+                return (
+                  <tr key={weekDays[0].key}>
+                    {weekDays.map(({ date, key, inMonth, activities }) => {
+                      const isToday = key === currentTodayKey;
+                      const dateId = `${dateIdPrefix}-grid-${key}`;
+                      return (
+                        <td key={key} className={cn("h-32 border-b border-r border-border p-2 align-top last:border-r-0 lg:h-36", !inMonth && "bg-muted/20")}>
+                          <h3 className="mb-1 flex justify-end">
+                            <time
+                              id={dateId}
+                              dateTime={key}
+                              aria-current={isToday ? "date" : undefined}
+                              className={cn(
+                                "flex h-7 w-7 items-center justify-center rounded-full text-sm",
+                                isToday && "bg-primary font-semibold text-primary-foreground",
+                                !inMonth && !isToday && "text-muted-foreground",
+                              )}
                             >
-                              {body}
-                            </Link>
-                          );
-                        }
-
-                        const canEdit =
-                          calendarEventById.get(event.id)?.createdBy ===
-                          me.data?.id;
-                        if (!canEdit) {
-                          return (
-                            <span
-                              key={key}
-                              title={title}
-                              className={cn(pillClassName, "cursor-default")}
-                            >
-                              {body}
-                            </span>
-                          );
-                        }
-
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            title={title}
-                            onClick={() =>
-                              setEditingEvent(
-                                calendarEventById.get(event.id) ?? null,
-                              )
-                            }
-                            className={pillClassName}
-                          >
-                            {body}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                              <span aria-hidden="true">{date.getDate()}</span>
+                              <span className="sr-only">{fullDateFormatter.format(date)}</span>
+                            </time>
+                          </h3>
+                          <div className="space-y-1">
+                            {activities.map((activity) => (
+                              <CalendarActivity key={`${activity.kind}-${activity.id}`} activity={activity} compact dateId={dateId} onEdit={openEditEvent} />
+                            ))}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
                 );
               })}
-            </div>
-          </>
+            </tbody>
+          </table>
         )}
         <div
           className={cn(
             "divide-y divide-border",
-            agenda ? "max-h-[32rem] overflow-y-auto" : "md:hidden",
+            agenda ? "max-h-[32rem] overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" : "md:hidden",
           )}
           key={visibleMonth.getTime()}
+          role={agenda ? "region" : undefined}
+          aria-label={agenda ? "Research agenda activities" : undefined}
+          tabIndex={agenda && agendaDays.length ? 0 : undefined}
         >
-          {days
-            .filter((day) => day.getMonth() === visibleMonth.getMonth())
-            .map((day) => {
-              const key = dateKey(
-                day.getFullYear(),
-                day.getMonth(),
-                day.getDate(),
-              );
-              const dayEvents = eventsByDate.get(key) ?? [];
-              if (dayEvents.length === 0) return null;
-              return (
-                <div
-                  key={key}
-                  className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 p-4"
-                >
-                  <div>
-                    <div className="text-xs font-semibold uppercase text-muted-foreground">
-                      {WEEKDAYS[(day.getDay() + 6) % 7].slice(0, 3)}
-                    </div>
-                    <div className="text-sm font-semibold">
-                      {shortDateFormatter.format(day)}
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    {dayEvents.map((event) => {
-                      const Icon = FILTERS[event.kind][1];
-                      const rowClassName = cn(
-                        "block w-full rounded-lg border p-2.5 text-left text-sm transition-colors hover:bg-accent",
-                        kindMobileBorderClass(event.kind),
-                      );
-                      const key = `${event.kind}-${event.id}`;
-                      const body = (
-                        <>
-                          <span className="break-words font-medium">
-                            {event.title}
-                          </span>
-                          <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
-                            <Icon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                            <span>
-                              {kindLabel(event.kind)}
-                              {event.meta ? ` · ${event.meta}` : ""}
-                            </span>
-                          </span>
-                        </>
-                      );
-
-                      if (event.href) {
-                        return (
-                          <Link
-                            key={key}
-                            to={event.href}
-                            className={rowClassName}
-                          >
-                            {body}
-                          </Link>
-                        );
-                      }
-
-                      const canEdit =
-                        calendarEventById.get(event.id)?.createdBy ===
-                        me.data?.id;
-                      if (!canEdit) {
-                        return (
-                          <div
-                            key={key}
-                            className={cn(
-                              rowClassName,
-                              "cursor-default hover:bg-transparent",
-                            )}
-                          >
-                            {body}
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() =>
-                            setEditingEvent(
-                              calendarEventById.get(event.id) ?? null,
-                            )
-                          }
-                          className={rowClassName}
-                        >
-                          {body}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          {events.filter((event) =>
-            event.dueDate.startsWith(
-              dateKey(
-                visibleMonth.getFullYear(),
-                visibleMonth.getMonth(),
-                1,
-              ).slice(0, 7),
-            ),
-          ).length === 0 ? (
-            <div className="p-10 text-center text-sm text-muted-foreground">
+          {agendaDays.map(({ date, key, activities }) => (
+            <div key={key} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 p-4">
+              <h3>
+                <time id={`${dateIdPrefix}-list-${key}`} dateTime={key} aria-current={key === currentTodayKey ? "date" : undefined}>
+                  <span aria-hidden="true" className="block text-xs font-semibold uppercase text-muted-foreground">
+                    {WEEKDAYS[(date.getDay() + 6) % 7].slice(0, 3)}
+                  </span>
+                  <span aria-hidden="true" className="block text-sm font-semibold">{shortDateFormatter.format(date)}</span>
+                  <span className="sr-only">{fullDateFormatter.format(date)}</span>
+                </time>
+              </h3>
+              <div className="space-y-2">
+                {activities.map((activity) => (
+                  <CalendarActivity key={`${activity.kind}-${activity.id}`} activity={activity} dateId={`${dateIdPrefix}-list-${key}`} onEdit={openEditEvent} />
+                ))}
+              </div>
+            </div>
+          ))}
+          {complete && agendaDays.length === 0 && (
+            <div role="status" className="p-10 text-center text-sm text-muted-foreground">
               No matching activities this month.
             </div>
-          ) : null}
+          )}
         </div>
       </section>
     </div>

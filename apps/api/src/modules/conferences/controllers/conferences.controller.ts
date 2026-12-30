@@ -31,6 +31,10 @@ import { UpdateConferenceDto } from '../dto/update-conference.dto';
 import { ConferencesService } from '../services/conferences.service';
 import { ConfigService } from '@nestjs/config';
 import { ListConferencesDto } from '../dto/list-conferences.dto';
+import {
+  CalendarRangeQueryDto,
+  calendarRange,
+} from '../../../common/dto/calendar-range-query.dto';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -99,9 +103,14 @@ export class ConferencesController {
   async calendar(
     @Param('tenantId') tenantId: string,
     @Req() req: AuthenticatedRequest,
+    @Query() query: CalendarRangeQueryDto,
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
-    return this.conferencesService.calendar(tenantId, user.id);
+    return this.conferencesService.calendar(
+      tenantId,
+      user.id,
+      calendarRange(query),
+    );
   }
 
   @ApiOperation({

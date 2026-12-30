@@ -78,7 +78,12 @@ describe('Reviews HTTP boundary', () => {
     await request(app.getHttpServer())
       .get(`/api/v1/tenant/${tenant}/reviews/deadlines`)
       .expect(200);
-    expect(service.deadlines).toHaveBeenCalledWith(tenant, 'caller', undefined);
+    expect(service.deadlines).toHaveBeenCalledWith(
+      tenant,
+      'caller',
+      undefined,
+      undefined,
+    );
     service.deadlines.mockClear();
     authenticated = false;
     await request(app.getHttpServer())
@@ -96,7 +101,12 @@ describe('Reviews HTTP boundary', () => {
     await request(app.getHttpServer())
       .get(`/api/v1/tenant/${tenant}/reviews/deadlines?scope=all`)
       .expect(200);
-    expect(service.deadlines).toHaveBeenCalledWith(tenant, 'caller', 'all');
+    expect(service.deadlines).toHaveBeenCalledWith(
+      tenant,
+      'caller',
+      'all',
+      undefined,
+    );
     service.deadlines.mockClear();
     await request(app.getHttpServer())
       .get(`/api/v1/tenant/${tenant}/reviews/deadlines?scope=invalid`)

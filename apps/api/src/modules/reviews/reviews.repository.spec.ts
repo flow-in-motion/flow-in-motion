@@ -22,14 +22,22 @@ describe('Review status persistence', () => {
   });
 
   it('keeps owner and tenant restrictions for completed calendar history', async () => {
-    await repository.deadlines('tenant', 'owner', 'all');
-    expect(statement(0).params).toEqual(['tenant', 'owner']);
+    await repository.deadlines('tenant', 'owner', 'all', {
+      from: '2027-01-01',
+      through: '2027-01-31',
+    });
+    expect(statement(0).params).toEqual([
+      'tenant',
+      'owner',
+      '2027-01-01',
+      '2027-01-31',
+    ]);
     expect(statement(0).sql).toContain('"academic_reviews"."tenant_id" = $1');
     expect(statement(0).sql).toContain(
       '"academic_reviews"."owner_user_id" = $2',
     );
     expect(statement(0).sql).toContain(
-      '"academic_reviews"."due_on" is not null',
+      '"academic_reviews"."due_on" between $3 and $4',
     );
     expect(statement(0).sql).not.toContain(' limit ');
     expect(statement(0).sql).not.toContain('"abstract"');

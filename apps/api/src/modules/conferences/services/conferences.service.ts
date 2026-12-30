@@ -22,15 +22,24 @@ import {
   paginationOffset,
 } from '../../../common/pagination';
 import type { ConferenceListOptions } from '../dto/list-conferences.dto';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { SaveConferencePresentationDto } from '../dto/save-conference-presentation.dto';
 
 @Injectable()
 export class ConferencesService {
   constructor(private readonly repository: ConferencesRepository) {}
 
-  async calendar(tenantId: string, callerUserId: string) {
+  async calendar(
+    tenantId: string,
+    callerUserId: string,
+    range?: CalendarRange,
+  ) {
     return {
-      data: await this.repository.findCalendarByUser(tenantId, callerUserId),
+      data: await this.repository.findCalendarByUser(
+        tenantId,
+        callerUserId,
+        range,
+      ),
     };
   }
 

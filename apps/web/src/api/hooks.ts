@@ -38,7 +38,18 @@ export interface PaginationMeta {
 export interface PaginatedResponse<T> {
   data: T[];
   meta: PaginationMeta;
-  summary?: { active?: number; review?: number; rr?: number; open?: number };
+  summary?: {
+    active?: number;
+    review?: number;
+    rr?: number;
+    open?: number;
+    overdue?: number;
+    dueSoon?: number;
+    critical?: number;
+    high?: number;
+    medium?: number;
+    low?: number;
+  };
 }
 
 export interface Me {
@@ -240,6 +251,8 @@ export interface ApiTask {
   myLoggedSeconds?: number;
   /** Display label supplied by the workspace task list. */
   linkedToLabel?: string;
+  linkedPaperTitle?: string;
+  linkedProjectTitle?: string;
 }
 
 export interface ApiTaskDescriptionEntry {
@@ -3433,13 +3446,24 @@ export type ApiConferenceCalendarItem = Pick<ApiConference,
   "id" | "name" | "location" | "submissionDue" | "preparationDate" | "startDate" | "endDate"
 >;
 
-export function useConferenceCalendar(tenantId: string) {
+export interface CalendarRange {
+  from: string;
+  through: string;
+}
+
+function calendarRangeSearch(range?: CalendarRange) {
+  if (!range) return "";
+  return `?${new URLSearchParams({ calendarFrom: range.from, calendarThrough: range.through })}`;
+}
+
+export function useConferenceCalendar(tenantId: string, enabled = true, range?: CalendarRange) {
   return useQuery({
-    queryKey: ["api", "tenant", tenantId, "conferences", "calendar"],
-    enabled: Boolean(tenantId),
+    queryKey: ["api", "tenant", tenantId, "conferences", "calendar", ...(range ? [range.from, range.through] : [])],
+    enabled: Boolean(tenantId) && enabled,
     staleTime: 30_000,
-    queryFn: () => authenticatedJson<{ data: ApiConferenceCalendarItem[] }>(
-      `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences/calendar`,
+    queryFn: ({ signal }) => authenticatedJson<{ data: ApiConferenceCalendarItem[] }>(
+      `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences/calendar${calendarRangeSearch(range)}`,
+      { signal },
     ),
   });
 }
@@ -3890,15 +3914,16 @@ export interface CalendarMilestones {
   }[];
 }
 
-export function useCalendarMilestones(tenantId: string, userId?: string) {
+export function useCalendarMilestones(tenantId: string, userId?: string, enabled = true, range?: CalendarRange) {
   return useQuery({
-    queryKey: ["api", "tenant", tenantId, "calendar-milestones", userId],
-    enabled: Boolean(tenantId && userId),
-    // Changes originate in several independent registers. Refresh on return.
-    staleTime: 0,
-    queryFn: () =>
+    queryKey: ["api", "tenant", tenantId, "calendar-milestones", userId, ...(range ? [range.from, range.through] : [])],
+    enabled: Boolean(tenantId && userId) && enabled,
+    // Refresh after visiting other registers. Filter changes can reuse the snapshot.
+    refetchOnMount: "always",
+    queryFn: ({ signal }) =>
       authenticatedJson<CalendarMilestones>(
-        `/api/v1/tenant/${encodeURIComponent(tenantId)}/calendar-events/milestones`,
+        `/api/v1/tenant/${encodeURIComponent(tenantId)}/calendar-events/milestones${calendarRangeSearch(range)}`,
+        { signal },
       ),
   });
 }

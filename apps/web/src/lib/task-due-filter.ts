@@ -15,3 +15,10 @@ export function localDateKey(date: Date) {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+// The window includes today, so seven days ends six calendar days from today.
+export function dueHorizonEnd(today: Date, days: number) {
+  return localDateKey(
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() + days - 1),
+  );
+}

@@ -279,22 +279,29 @@ export class TasksRepository {
       );
     }
 
-    const { due, today } = options;
+    const { due, today, calendar } = options;
+    if (calendar) {
+      conditions.push(between(tasks.dueDate, calendar.from, calendar.through));
+    }
+    const localDate = sql`${today}::date`;
+    const during = (days: number) =>
+      between(
+        tasks.dueDate,
+        localDate,
+        sql`${localDate} + ${days - 1}::integer`,
+      );
     if (due === 'none') {
       conditions.push(isNull(tasks.dueDate));
     } else if (due && today) {
-      const localDate = sql`${today}::date`;
       conditions.push(
-        due === 'overdue'
-          ? lt(tasks.dueDate, localDate)
-          : between(
-              tasks.dueDate,
-              localDate,
-              sql`${localDate} + ${Number(due) - 1}::integer`,
-            ),
+        due === 'overdue' ? lt(tasks.dueDate, localDate) : during(Number(due)),
       );
     }
     const whereCondition = and(...conditions);
+    const isOpen = sql`${tasks.statusId} is null or ${tasks.statusId} not in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'task_status' and ${enumTable.value} = 'Complete')`;
+    const priority = sql`(select ${enumTable.value} from ${enumTable} where ${enumTable.id} = ${tasks.priorityId} and ${enumTable.category} = 'importance')`;
+    const countOpen = (condition: SQLWrapper) =>
+      sql<number>`count(*) filter (where (${isOpen}) and ${condition})::int`;
 
     const taskRows = this.drizzle.db.select(getTableColumns(tasks)).from(tasks);
     const orderedRows =
@@ -329,16 +336,37 @@ export class TasksRepository {
       this.drizzle.db
         .select({
           count: sql<number>`count(*)::int`,
-          open: sql<number>`count(*) filter (where ${tasks.statusId} is null or ${tasks.statusId} not in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'task_status' and ${enumTable.value} = 'Complete'))::int`,
+          open: sql<number>`count(*) filter (where ${isOpen})::int`,
+          ...(today && !due
+            ? {
+                overdue: countOpen(sql`${tasks.dueDate} < ${localDate}`),
+                dueSoon: countOpen(during(7)),
+                critical: countOpen(sql`${priority} = 'Critical'`),
+                high: countOpen(sql`${priority} = 'High'`),
+                medium: countOpen(sql`${priority} = 'Medium'`),
+                low: countOpen(sql`${priority} = 'Low'`),
+              }
+            : {}),
         })
         .from(tasks)
         .where(whereCondition),
     ]);
 
+    const totals = countResult[0];
     return {
       data,
-      totalItems: countResult[0]?.count ?? 0,
-      summary: { open: countResult[0]?.open ?? 0 },
+      totalItems: totals?.count ?? 0,
+      summary: {
+        open: totals?.open ?? 0,
+        ...(totals?.overdue !== undefined && {
+          overdue: totals.overdue,
+          dueSoon: totals.dueSoon,
+          critical: totals.critical,
+          high: totals.high,
+          medium: totals.medium,
+          low: totals.low,
+        }),
+      },
     };
   }
 
@@ -351,11 +379,11 @@ export class TasksRepository {
     const projectIds = new Set<string>();
     for (const { moduleId, projectId } of links) {
       if (moduleId) moduleIds.add(moduleId);
-      else if (projectId) projectIds.add(projectId);
+      if (projectId) projectIds.add(projectId);
     }
 
     const labels = {
-      papers: new Map<string, string>(),
+      papers: new Map<string, { label: string; title: string | null }>(),
       projects: new Map<string, string>(),
     };
     if (!moduleIds.size && !projectIds.size) return labels;
@@ -401,7 +429,10 @@ export class TasksRepository {
         : projectNames);
     for (const { id, kind, title, shortTitle } of names) {
       if (kind === 'paper') {
-        labels.papers.set(id, shortTitle || title || 'Untitled paper');
+        labels.papers.set(id, {
+          label: shortTitle || title || 'Untitled paper',
+          title,
+        });
       } else if (title !== null) {
         labels.projects.set(id, title);
       }

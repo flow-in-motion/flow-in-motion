@@ -40,6 +40,7 @@ describe('CalendarEventsService', () => {
         tenantId,
         0,
         5000,
+        undefined,
       );
       expect(result.meta.totalPages).toBe(1);
       repository.findPageByTenant.mockResolvedValue({
@@ -55,12 +56,14 @@ describe('CalendarEventsService', () => {
         totalItems: 21,
       });
 
-      const result = await service.list(tenantId, 2, 20);
+      const range = { from: '2027-01-01', through: '2027-01-31' };
+      const result = await service.list(tenantId, 2, 20, range);
 
       expect(repository.findPageByTenant).toHaveBeenCalledWith(
         tenantId,
         20,
         20,
+        range,
       );
       expect(result).toEqual({
         data: [{ id: 'event-1' }],

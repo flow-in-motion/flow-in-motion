@@ -72,6 +72,7 @@ describe('CalendarEventsController', () => {
     expect(calendarEventsService.milestones).toHaveBeenCalledWith(
       'tenant-1',
       'user-1',
+      undefined,
     );
   });
 
@@ -82,6 +83,7 @@ describe('CalendarEventsController', () => {
         'tenant-1',
         1,
         'all',
+        undefined,
       );
     });
 
@@ -93,13 +95,18 @@ describe('CalendarEventsController', () => {
 
       calendarEventsService.list.mockResolvedValue(response);
 
-      const result = await controller.list('tenant-1', { page: 2 });
+      const result = await controller.list('tenant-1', {
+        page: 2,
+        calendarFrom: '2027-01-01',
+        calendarThrough: '2027-01-31',
+      });
 
       expect(configService.get).toHaveBeenCalledWith('PAGE_SIZE', 20);
       expect(calendarEventsService.list).toHaveBeenCalledWith(
         'tenant-1',
         2,
         20,
+        { from: '2027-01-01', through: '2027-01-31' },
       );
       expect(result).toBe(response);
     });

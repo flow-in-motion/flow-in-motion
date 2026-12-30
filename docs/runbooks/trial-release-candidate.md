@@ -79,7 +79,9 @@ A free hosted rehearsal is assessed in the
 - The deploy workflow builds in a job without cloud credentials and deploys in
   one that runs no packages. This stops a compromised build tool from taking
   the AWS role. It does not stop one from altering the Lambda package itself.
-  The first run on `main` is also the first test on GitHub, and it deploys.
+  The first run on `main` exercises packaging. Follow the
+  [coordinated release](database-release.md#coordinated-trial-release)
+  to hold Amplify and attest to database verification before API deployment.
 - `docker-compose.yml` stays on PostgreSQL 16, because changing it would stop
   existing local database volumes from starting.
 - `apps/web/openapi.json` omits many current endpoints, as it does on `main`.

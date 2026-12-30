@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import {
   assertAllFits,
   buildPaginationMeta,
@@ -30,6 +31,7 @@ export class FundingsService {
     search?: string,
     sortBy?: FundingSortField,
     sortDirection?: FundingSortDirection,
+    range?: CalendarRange,
   ) {
     const pageSize = listPageSize(requestedPageSize);
     const { data, totalItems } = await this.repository.findVisiblePageByUser(
@@ -40,6 +42,7 @@ export class FundingsService {
       search,
       sortBy,
       sortDirection,
+      range,
     );
     assertAllFits(requestedPageSize, totalItems);
 

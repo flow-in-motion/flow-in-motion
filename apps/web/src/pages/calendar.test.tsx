@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { useCalendarRecords } from "@/api/calendar-records";
+import { sessionListStateKey } from "@/hooks/use-session-list-state";
 import CalendarPage from "@/pages/calendar";
 
 type CalendarEventFixture = {
@@ -40,6 +41,7 @@ const fixtures = vi.hoisted(() => {
     dueDate,
     recordRequests: vi.fn(),
     recordFailure: null as Error | null,
+    pendingTasks: false,
     retryRecords: vi.fn(),
     milestoneRequests: vi.fn(),
     reviewRequests: vi.fn(),
@@ -105,7 +107,7 @@ const fixtures = vi.hoisted(() => {
 vi.mock("@/api/reviews", () => ({
   useReviewDeadlines: (...args: unknown[]) => {
     fixtures.reviewRequests(...args);
-    return { data: { data: fixtures.reviews }, isPending: false, isError: false };
+    return { data: { data: fixtures.reviews }, isEnabled: args[2], isPending: false, isError: false };
   },
   reviewRecordPath: (kind: string, id: string) => `/future/reviews-hdr-examinations?kind=${kind}&record=${id}`,
 }));
@@ -121,6 +123,7 @@ vi.mock("@/api/calendar-records", async () => {
         calendarEventsStore.get,
       );
       const error = source === "modules" ? fixtures.recordFailure : null;
+      const isPending = source === "tasks" && fixtures.pendingTasks;
       const records = {
         projects: fixtures.projects,
         modules: fixtures.modules,
@@ -133,8 +136,9 @@ vi.mock("@/api/calendar-records", async () => {
         ],
       };
       return {
-        data: error ? undefined : records[source],
-        isPending: false,
+        data: isPending ? undefined : records[source],
+        isEnabled: args[3],
+        isPending,
         isError: Boolean(error),
         error,
         refetch: fixtures.retryRecords,
@@ -152,6 +156,7 @@ vi.mock("@/api/hooks", () => {
     useMe: () => ({ data: { id: "user-owner" } }),
     useCalendarMilestones: (...args: unknown[]) => ({
       _request: fixtures.milestoneRequests(...args),
+      isEnabled: args[2],
       data: {
         supervision: [{ id: "student", name: "Student A", startDate: fixtures.dueDate, submissionDueDate: fixtures.dueDate }],
         registers: [
@@ -163,7 +168,8 @@ vi.mock("@/api/hooks", () => {
         submissions: [{ id: "poster", conferenceId: "conference-partial", conference: "Research meeting", title: "Poster", submissionDue: fixtures.dueDate, presentedDate: fixtures.dueDate }],
       },
     }),
-    useConferenceCalendar: () => ({
+    useConferenceCalendar: (_tenantId: string, isEnabled: boolean) => ({
+      isEnabled,
       data: {
         data: fixtures.conferences,
         meta: {
@@ -231,15 +237,23 @@ describe("CalendarPage", () => {
     calendarEventsStore.set([]);
     fixtures.recordRequests.mockClear();
     fixtures.recordFailure = null;
+    fixtures.pendingTasks = false;
     fixtures.retryRecords.mockClear();
+    fixtures.milestoneRequests.mockClear();
+    fixtures.reviewRequests.mockClear();
   });
 
   it("shows all date sources in the dashboard agenda once and links to their records", () => {
     render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
-    for (const source of ["projects", "modules", "tasks", "notes", "calendar-events", "fundings"]) {
-      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", source);
+    for (const source of ["projects", "modules"]) {
+      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", source, true);
     }
-    expect(fixtures.milestoneRequests).toHaveBeenCalledWith("workspace-1", "user-owner");
+    const range = fixtures.recordRequests.mock.calls.find(([, , source]) => source === "tasks")?.[4];
+    expect((Date.parse(range.through) - Date.parse(range.from)) / 86_400_000).toBe(41);
+    expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "notes", true, range);
+    expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "calendar-events", true, range);
+    expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "fundings", true, range);
+    expect(fixtures.milestoneRequests).toHaveBeenCalledWith("workspace-1", "user-owner", true, range);
     for (const [name, path] of [
       ["Research launch — scheduled", "/projects/project-1"],
       ["Science Council · Early career — application deadline", "/funding/grant"],
@@ -261,23 +275,71 @@ describe("CalendarPage", () => {
     }
     expect(screen.queryByText(/No dates/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    const taskRequests = fixtures.recordRequests.mock.calls.filter(([, , source]) => source === "tasks");
+    const nextRange = taskRequests[taskRequests.length - 1]?.[4];
+    expect(nextRange).not.toEqual(range);
+    expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "notes", true, nextRange);
     expect(screen.queryByText(/Early career/)).not.toBeInTheDocument();
     expect(screen.getByText("No matching activities this month.")).toBeInTheDocument();
   });
 
-  it("shows a retryable error when an agenda source is incomplete", () => {
+  it.each([false, true])("keeps available activities visible when a source fails (agenda=%s)", (agenda) => {
     fixtures.recordFailure = new Error("Could not load all papers.");
-    render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+    render(<MemoryRouter><CalendarPage agenda={agenda} /></MemoryRouter>);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Research agenda could not be loaded");
+    expect(screen.getByRole("alert")).toHaveTextContent("Some activities could not be loaded");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load all papers.");
+    expect(screen.getAllByRole("link", { name: /Follow up with collaborator/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Analysis module")).not.toBeInTheDocument();
+    if (!agenda) expect(screen.getByRole("table", { name: "Monthly calendar" })).toBeInTheDocument();
     expect(screen.queryByText("No matching activities this month.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(fixtures.retryRecords).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Follow up with collaborator/ }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps available activities visible while other sources are loading", () => {
+    fixtures.pendingTasks = true;
+    const { rerender } = render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading more activities");
+    expect(screen.getByRole("link", { name: /Follow up with collaborator/ })).toBeInTheDocument();
+    expect(screen.queryByText("Submit ethics application")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(screen.queryByText("No matching activities this month.")).not.toBeInTheDocument();
+
+    fixtures.pendingTasks = false;
+    rerender(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+    expect(screen.getByRole("status")).toHaveTextContent("No matching activities this month.");
+  });
+
+  it("keeps the planner filters independent and enables only the saved filter's sources", () => {
+    window.sessionStorage.setItem(
+      sessionListStateKey("user-owner", "workspace-1", "dashboard:agenda-filter"),
+      JSON.stringify({ kind: "value", value: "note" }),
+    );
+    const { rerender } = render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
+    const enabledRecords = () => fixtures.recordRequests.mock.calls
+      .filter(([, , , enabled]) => enabled)
+      .map(([, , source]) => source);
+    expect(enabledRecords()).toEqual(["notes"]);
+    expect(fixtures.milestoneRequests).toHaveBeenCalledWith("workspace-1", "user-owner", false, expect.any(Object));
+    expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all", false, expect.any(Object));
+    expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute("aria-pressed", "true");
+
+    rerender(<MemoryRouter><CalendarPage key="calendar" /></MemoryRouter>);
+    expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("columnheader", { name: "Monday" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Research launch" })).not.toHaveLength(0);
   });
 
   it.each([false, true])("uses dated item icons with accessible type text (agenda=%s)", (agenda) => {
     render(<MemoryRouter><CalendarPage agenda={agenda} /></MemoryRouter>);
+    const [year, month, day] = fixtures.dueDate.split("-").map(Number);
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date(year, month - 1, day));
 
     for (const [title, kind, icon] of [
       ["Research launch", "Project", "folder-kanban"],
@@ -285,14 +347,21 @@ describe("CalendarPage", () => {
     ]) {
       const rows = screen.getAllByText(title).map((node) => node.closest("a"));
       expect(rows).toHaveLength(agenda ? 1 : 2);
+      const dateIds = new Set<string>();
       for (const row of rows) {
         expect(row?.querySelector(`svg.lucide-${icon}`)).toHaveAttribute("aria-hidden", "true");
+        const ids = row?.getAttribute("aria-describedby")?.split(" ") ?? [];
+        const dateId = ids[ids.length - 1];
+        expect(document.getElementById(dateId)).toHaveAttribute("datetime", fixtures.dueDate);
+        dateIds.add(dateId);
         if (row?.hasAttribute("title")) {
-          expect(row).toHaveAccessibleDescription(`${kind}: ${title}`);
+          expect(row).toHaveAccessibleDescription(`${kind} ${date}`);
         } else {
           expect(row).toHaveAccessibleName(new RegExp(kind));
+          expect(row).toHaveAccessibleDescription(date);
         }
       }
+      expect(dateIds.size).toBe(rows.length);
     }
   });
 
@@ -319,7 +388,7 @@ describe("CalendarPage", () => {
         { ...original[0]!, id: "paper-25", title: "Twenty-fifth paper", workingDate: fixtures.dueDate, plannedHours: "1.5" },
       ];
       render(<MemoryRouter><CalendarPage /></MemoryRouter>);
-      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "modules");
+      expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "modules", true);
       expect(screen.getAllByRole("link", { name: "Twenty-fifth paper" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("link", { name: /Work on Twenty-fifth paper \(1h 30m\)/ }).length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: /Tasks/ }));
@@ -531,6 +600,14 @@ describe("CalendarPage", () => {
     );
   });
 
+  it("restores focus to New Event when the dialog is dismissed", async () => {
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    const trigger = screen.getByRole("button", { name: "New Event" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it("edits and deletes an existing calendar event created by the caller", async () => {
     calendarEventsStore.set([
       {
@@ -562,6 +639,7 @@ describe("CalendarPage", () => {
     await waitFor(() =>
       expect(screen.queryByText("Existing reminder")).not.toBeInTheDocument(),
     );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Today" })).toHaveFocus());
   });
   it("shows private review and examination deadlines, including completed records, with independent filters", () => {
     fixtures.reviews = [
@@ -569,7 +647,7 @@ describe("CalendarPage", () => {
       { id: "e1", kind: "examination", status: "To do", dueOn: fixtures.dueDate, studentName: "Calendar examination" },
     ];
     render(<MemoryRouter><CalendarPage /></MemoryRouter>);
-    expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all");
+    expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all", true, expect.any(Object));
     expect(screen.getAllByRole("link", { name: /Calendar review/ })[0]).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=journal&record=r1");
     expect(screen.getAllByText("Calendar examination").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Reviews" }));

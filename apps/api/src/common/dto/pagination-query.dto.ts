@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -11,6 +11,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { CalendarRangeQueryDto } from './calendar-range-query.dto';
 
 export class PaginationQueryDto {
   @ApiPropertyOptional({ example: 1, minimum: 1, default: 1 })
@@ -65,7 +66,10 @@ export class ProjectScopedPaginationQueryDto extends PaginationQueryDto {
   projectOnly?: boolean;
 }
 
-export class LinkedWorkPaginationQueryDto extends ProjectScopedPaginationQueryDto {
+export class LinkedWorkPaginationQueryDto extends IntersectionType(
+  ProjectScopedPaginationQueryDto,
+  CalendarRangeQueryDto,
+) {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()

@@ -18,6 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Request } from 'express';
+import { calendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
@@ -59,6 +60,7 @@ export class FundingsController {
       query.search?.trim() || undefined,
       query.sortBy,
       query.sortDirection,
+      calendarRange(query),
     );
   }
 

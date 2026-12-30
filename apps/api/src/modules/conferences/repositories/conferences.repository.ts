@@ -13,6 +13,7 @@ import {
   and,
   arrayOverlaps,
   asc,
+  between,
   eq,
   exists,
   ilike,
@@ -26,6 +27,7 @@ import {
 } from 'drizzle-orm';
 import { alias, type SelectedFields } from 'drizzle-orm/pg-core';
 import { searchPattern } from '../../../common/pagination';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { DrizzleService } from '../../../db/drizzle.service';
 import {
   CONFERENCE_INTENTS,
@@ -99,7 +101,11 @@ export class ConferencesRepository {
   constructor(private readonly drizzle: DrizzleService) {}
 
   /** Calendar dates only, across all visible conferences in one query. */
-  async findCalendarByUser(tenantId: string, userId: string) {
+  async findCalendarByUser(
+    tenantId: string,
+    userId: string,
+    range?: CalendarRange,
+  ) {
     return this.drizzle.db
       .selectDistinct({
         id: conferences.id,
@@ -134,12 +140,19 @@ export class ConferencesRepository {
             isNotNull(projectCollaborators.userId),
             sql<boolean>`public.is_conference_module_collaborator(${conferences.id}, ${userId}::uuid)`,
           ),
-          or(
-            isNotNull(conferences.submissionDue),
-            isNotNull(conferences.preparationDate),
-            isNotNull(conferences.startDate),
-            isNotNull(conferences.endDate),
-          ),
+          range
+            ? or(
+                between(conferences.submissionDue, range.from, range.through),
+                between(conferences.preparationDate, range.from, range.through),
+                sql`coalesce(${conferences.startDate}, ${conferences.endDate}) <= ${range.through}
+                  and coalesce(${conferences.endDate}, ${conferences.startDate}) >= ${range.from}`,
+              )
+            : or(
+                isNotNull(conferences.submissionDue),
+                isNotNull(conferences.preparationDate),
+                isNotNull(conferences.startDate),
+                isNotNull(conferences.endDate),
+              ),
         ),
       );
   }

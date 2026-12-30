@@ -246,17 +246,28 @@ describe('ConferencesRepository', () => {
       expect(query.params).toContain('2026-11-30');
     }
   });
-  it('returns all calendar dates with the original visibility rules and no notes payload', async () => {
+  it('includes visible conference dates and spans that overlap the calendar window', async () => {
     const { queries, repository } = setup();
-    await repository.findCalendarByUser('tenant', 'user');
+    await repository.findCalendarByUser('tenant', 'user', {
+      from: '2027-01-01',
+      through: '2027-01-31',
+    });
     expect(queries).toHaveLength(1);
     const query = queries[0];
     if (!query) throw new Error('Missing calendar query');
     expect(query.sql).not.toContain(' limit ');
     expect(query.sql).not.toContain('"notes"');
-    expect(query.sql).toContain('"conferences"."preparation_date"');
+    expect(query.sql).toContain('"conferences"."preparation_date" between');
+    expect(query.sql).toContain(
+      'coalesce("conferences"."start_date", "conferences"."end_date") <=',
+    );
+    expect(query.sql).toContain(
+      'coalesce("conferences"."end_date", "conferences"."start_date") >=',
+    );
     expect(query.params).toContain('tenant');
     expect(query.params).toContain('user');
+    expect(query.params).toContain('2027-01-01');
+    expect(query.params).toContain('2027-01-31');
   });
   it('lists owned active link options without a text filter for an empty search', async () => {
     const { queries, repository } = setup();

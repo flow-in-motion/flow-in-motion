@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  enumTable,
   modules,
   notes,
   projectCollaborators,
@@ -177,14 +178,25 @@ export class ProjectsRepository {
         .offset(offset),
 
       this.drizzle.db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({
+          count: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${enumTable.value} = 'Active')::int`,
+        })
         .from(projects)
+        .leftJoin(
+          enumTable,
+          and(
+            eq(enumTable.id, projects.statusId),
+            eq(enumTable.category, 'project_status'),
+          ),
+        )
         .where(whereCondition),
     ]);
 
     return {
       data,
       totalItems: countResult[0]?.count ?? 0,
+      summary: { active: countResult[0]?.active ?? 0 },
     };
   }
 

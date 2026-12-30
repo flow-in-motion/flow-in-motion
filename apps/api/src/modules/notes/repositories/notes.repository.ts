@@ -1,4 +1,5 @@
 import { searchPattern } from '../../../common/pagination';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { Injectable } from '@nestjs/common';
 import {
   modules,
@@ -7,7 +8,17 @@ import {
   noteMembers,
   projects,
 } from '@research-tracker/migrations';
-import { and, desc, eq, exists, ilike, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  between,
+  desc,
+  eq,
+  exists,
+  ilike,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { sharedNote } from './shared-note';
 import { getRequestContext } from '../../../db/request-context';
@@ -102,6 +113,7 @@ export class NotesRepository {
     search?: string,
     projectOnly = false,
     moduleId?: string,
+    calendar?: CalendarRange,
   ) {
     const conditions = [
       eq(notes.tenantId, tenantId),
@@ -114,6 +126,11 @@ export class NotesRepository {
     }
     if (moduleId) conditions.push(eq(notes.moduleId, moduleId));
     if (projectOnly) conditions.push(isNull(notes.moduleId));
+    if (calendar) {
+      conditions.push(
+        between(notes.followUpDate, calendar.from, calendar.through),
+      );
+    }
     if (search) {
       const pattern = searchPattern(search);
       conditions.push(

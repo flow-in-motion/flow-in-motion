@@ -5,7 +5,6 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,25 +20,22 @@ jobs:
     # CI also runs for pull requests, and a fork's branch can be called main.
     # Only a push to this repository may reach production.
     if: >-
-      (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main')
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha
     runs-on: ubuntu-latest
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
       SAM_CLI_TELEMETRY: "0"
-      TF_IN_AUTOMATION: "true"
 
     steps:
       - name: Checkout tested commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -79,18 +75,8 @@ jobs:
       - name: Set up AWS SAM
         uses: aws-actions/setup-sam@v2
 
-      - name: Set up OpenTofu
-        uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ vars.OPENTOFU_VERSION }}
-          tofu_wrapper: false
-
-      - name: Validate templates
-        run: |
-          sam validate --template-file template.yaml
-          tofu -chdir=infrastructure/opentofu/environments/production fmt -check
-          tofu -chdir=infrastructure/opentofu/environments/production init -backend=false -input=false
-          tofu -chdir=infrastructure/opentofu/environments/production validate
+      - name: Validate SAM template
+        run: sam validate --template-file template.yaml
 
       - name: Build and package Lambda
         shell: bash
@@ -162,6 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     permissions:
+      actions: read
       contents: read
       id-token: write
 
@@ -174,17 +161,38 @@ jobs:
       TF_VAR_amplify_test_origin: ${{ vars.AMPLIFY_TEST_ORIGIN }}
 
     steps:
+      - &release-gate
+        name: Require verified database and current green main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ vars.PRODUCTION_DATABASE_VERIFIED_SHA }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERIFIED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Record db:verify for this SHA in the production environment before approval."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" |
+            jq -e --arg sha "$GITHUB_SHA" --argjson id "$CI_RUN_ID" --argjson attempt "$CI_ATTEMPT" '
+              .workflow_runs[0] | .id == $id and .run_attempt == $attempt and .head_sha == $sha
+              and .status == "completed" and .conclusion == "success"'
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test "$main_sha" = "$GITHUB_SHA"
+
       - name: Checkout tested infrastructure
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
           sparse-checkout: infrastructure/opentofu
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: ${{ vars.OPENTOFU_VERSION }}
+          tofu_version: ${{ vars.OPENTOFU_VERSION || '1.12.1' }}
           tofu_wrapper: false
 
       - name: Download Lambda package
@@ -219,6 +227,7 @@ jobs:
             -chdir=infrastructure/opentofu/environments/production \
             init \
             -reconfigure \
+            -lockfile=readonly \
             -input=false \
             -backend-config="bucket=${state_bucket}"
 
@@ -234,6 +243,9 @@ jobs:
             -input=false \
             -lock-timeout=5m \
             -out=deployment.tfplan
+
+      # A newer push or CI rerun may have arrived during planning.
+      - *release-gate
 
       - name: Apply production deployment
         run: |

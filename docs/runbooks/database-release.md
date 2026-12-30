@@ -4,9 +4,9 @@
 
 CI applies migrations only to a job-scoped PostgreSQL 17 service with
 synthetic credentials. That matches production's major version. The
-CI-triggered backend deployment waits for this check. Enabling production
-migration automation requires verified production parity and explicit
-deployment authorization.
+CI gate includes both OpenTofu environments and their mocked plans.
+Only a successful push run for current `main` can start backend packaging.
+Production migrations and Amplify publishing remain separate operator steps.
 
 ## Developer and CI verification
 
@@ -72,12 +72,16 @@ ownership, extensions, TLS and connection modes.
    requesting deployment authorization. Infrastructure owns target isolation,
    backups and alarms. Security reviews role grants and RLS with the database
    owner.
-5. Once parity and authorization are recorded, the release owner applies the
-   approved SQL and runs `db:verify` and the application smoke checks. Hold
-   the merge of any application change that depends on the new schema until
-   these guard checks pass, because successful main CI triggers backend
-   deployment. Use a protected release environment, session credentials and
-   per-target concurrency for any later production migration automation.
+5. Before merging, confirm the GitHub `production` environment requires
+   review and restricts deployment to `main`. Clear any previous
+   `PRODUCTION_DATABASE_VERIFIED_SHA` there and ensure there is no repository
+   or organization fallback. Drain older deployments and pending approvals,
+   including runs from the previous workflow. Hold all other pushes to
+   `main` until the release ends.
+6. Check the production branch in Amplify Hosting. With authorization, pause
+   automatic builds and deployment hooks and confirm no release is queued
+   or running. This repository does not control those external settings.
+   **Stop before merge** if either the API or web rollout cannot be held.
 
 The active history intentionally jumps from migration 0016 to 0033. The
 pre-reset archive is outside the active journal. A missing entry, unexpected
@@ -86,9 +90,9 @@ requires reconciliation before proceeding. Compare the deployed revision and
 schema artifacts with the archived history first. Keep production ledger
 changes out of any reconciliation until separately reviewed and approved.
 
-## Trial release: migrations 0113 to 0120
+## Coordinated trial release
 
-These eight migrations restrict runtime grants, scope roster and invitation
+Migrations 0113 to 0120 restrict runtime grants, scope roster and invitation
 changes to resource managers, align funding with paper access, clean up
 invitations during account deletion, bind invitation acceptance to the exact
 link, protect paper ownership and change history, and let task and note invitees
@@ -104,11 +108,19 @@ running each combination on synthetic data:
 | New application, released schema | Invitation links and task and note pages that check their parents fail because the database functions introduced in `0117`, `0119` and `0120` are missing. |
 | New application, new schema | All workflows pass. Links sent before the release stay valid. |
 
-Use this order in an agreed quiet window:
+Use this order for the complete journal at the approved revision.
 
-1. Confirm the recorded ledger ends at the expected baseline using `db:plan`.
+1. With both deployment holds confirmed, merge the approved candidate.
+   Record the full resulting `main` SHA, check the merged tree against the
+   rehearsed candidate and use a clean checkout of that SHA for all database
+   steps. Wait for green push CI and the Deploy Backend package to finish.
+   Leave the production job awaiting review. If the SHA changes, stop and
+   repeat the review and verification for the new revision.
+2. Confirm the recorded ledger ends at the expected baseline using `db:plan`.
    The rehearsed baseline is `0112_ethics_application_data_sharing`.
-2. Run these read-only checks before the window:
+   Review every pending tag through the last entry in
+   `database/migrations/sql/meta/_journal.json`. Run these read-only checks
+   before the window.
 
    ~~~sql
    -- Accounts whose emails differ only by case. Deletion is refused for them.
@@ -120,13 +132,24 @@ Use this order in an agreed quiet window:
    ~~~
 
    Resolve duplicates through a reviewed change before the release.
-3. Apply the migrations, run `db:verify`, then deploy the API and the web
-   application at once. Invitation links are unavailable between those steps.
-4. Check that a synthetic invitation can be opened and accepted, and that a
-   synthetic account with a paper can be deleted.
-
-Successful CI on `main` starts the backend deployment and does not apply
-migrations. Merge only inside the window, after step 3's `db:verify` passes.
+3. In the approved quiet window, pause affected traffic and confirm the
+   recovery point. Run `db:migrate`, `db:verify` and `db:plan` against the
+   authorized target. Require a clean verification and zero pending entries.
+   Keep traffic paused while the API and schema are incompatible.
+4. Record that evidence and set the GitHub **production environment** variable
+   `PRODUCTION_DATABASE_VERIFIED_SHA` to the full verified commit SHA. This
+   is the release owner's attestation. The workflow uses no migration
+   credentials. Approve only that run. Before AWS access and again before
+   apply, the job requires the attested SHA to match current `main` and the
+   latest push CI attempt to have passed for that SHA. For a retry, recheck
+   the target and SHA before rerunning the failed job.
+5. Wait for both Lambda updates, public health checks and authenticated API
+   smoke to pass. Then release that same SHA in Amplify, confirm the deployed
+   revision, and check [headers and deep links](amplify-frontend-headers.md).
+   Check that a synthetic invitation can be opened and accepted and that a
+   synthetic account with a paper can be deleted before reopening traffic.
+6. Clear the environment variable after success or failure. Leave automatic
+   frontend deployments paused until their release order is reviewed.
 
 An application rollback leaves invitation links unavailable until a forward
 fix. The migrations have no down scripts.

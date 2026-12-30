@@ -47,7 +47,7 @@ function taskWhere(query: string) {
 }
 
 describe('TasksRepository list ordering and due filters', () => {
-  it('uses the same row and count SQL and parameters as main 15534c4 without sortBy', async () => {
+  it('keeps the default order and unfiltered totals without sortBy', async () => {
     const { queries } = await listTasks();
     expect(queries).toMatchInlineSnapshot(`
      [
@@ -69,7 +69,7 @@ describe('TasksRepository list ordering and due filters', () => {
            "tenant-1",
            "user-1",
          ],
-         "sql": "select count(*)::int, count(*) filter (where "status_id" is null or "status_id" not in (select "id" from "enum" where "category" = 'task_status' and "value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id")))",
+         "sql": "select count(*)::int, count(*) filter (where "tasks"."status_id" is null or "tasks"."status_id" not in (select "enum"."id" from "enum" where "enum"."category" = 'task_status' and "enum"."value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id")))",
        },
      ]
     `);
@@ -209,6 +209,7 @@ describe('TasksRepository linked labels after paging', () => {
       'member-1',
       'member-1',
       'member-1',
+      'paper-parent',
       'general-project',
       'tenant-1',
     ]);
@@ -221,11 +222,14 @@ describe('TasksRepository linked labels after paging', () => {
     );
     // The stub returns a General row the database row rules allow a non-owner to see.
     expect(projectQuery).toContain(
-      'where ("projects"."id" in ($7) and "projects"."tenant_id" = $8 and "projects"."archived_at" is null)',
+      'where ("projects"."id" in ($7, $8) and "projects"."tenant_id" = $9 and "projects"."archived_at" is null)',
     );
     expect(projectQuery).not.toContain('user_id');
-    expect(labels.papers.get('paper-1')).toBe('Short title');
-    expect(labels.papers.get('paper-2')).toBe('Untitled paper');
+    expect(labels.papers.get('paper-1')).toEqual({
+      label: 'Short title',
+      title: 'Long title',
+    });
+    expect(labels.papers.get('paper-2')?.label).toBe('Untitled paper');
     expect(labels.projects.get('general-project')).toBe('General');
   });
 

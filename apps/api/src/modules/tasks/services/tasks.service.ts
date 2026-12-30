@@ -128,14 +128,28 @@ export class TasksService {
     const shaped = await this.withLoggedTime(displayRows, callerUserId);
 
     return {
-      data: shaped.map((task) => ({
-        ...task,
-        linkedToLabel: task.moduleId
-          ? (labels.papers.get(task.moduleId) ?? 'Unknown module')
-          : task.projectId
-            ? (labels.projects.get(task.projectId) ?? 'Unknown project')
-            : 'General',
-      })),
+      data: shaped.map((task) => {
+        const paper = task.moduleId
+          ? labels.papers.get(task.moduleId)
+          : undefined;
+        const projectTitle = task.projectId
+          ? labels.projects.get(task.projectId)
+          : undefined;
+        return {
+          ...task,
+          linkedToLabel: task.moduleId
+            ? (paper?.label ?? 'Unknown module')
+            : task.projectId
+              ? (projectTitle ?? 'Unknown project')
+              : 'General',
+          ...(paper?.title && paper.title !== paper.label
+            ? { linkedPaperTitle: paper.title }
+            : {}),
+          ...(task.moduleId && projectTitle
+            ? { linkedProjectTitle: projectTitle }
+            : {}),
+        };
+      }),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };

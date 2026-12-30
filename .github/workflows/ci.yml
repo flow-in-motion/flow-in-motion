@@ -10,6 +10,9 @@ permissions:
   contents: read
 
 jobs:
+  infrastructure:
+    uses: ./.github/workflows/validate-infrastructure.yml
+
   ci:
     runs-on: ubuntu-latest
     services:
@@ -67,8 +70,8 @@ jobs:
           FLOW_DB_CI_ADMIN_URL: postgresql://postgres:flow-db-ci-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
         run: pnpm --filter @research-tracker/migrations db:ci
 
-      - name: Build database schema package
-        run: pnpm --filter @research-tracker/migrations build
+      - name: Type-check and build the API's database schema dependency
+        run: pnpm type-check
 
       - name: Verify trial workflows through the API
         timeout-minutes: 10
@@ -79,14 +82,8 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Type-check
-        run: pnpm type-check
-
-      - name: Backend tests
+      - name: Unit tests and local staging QA contracts
         run: pnpm test
-
-      - name: Verify staging QA safety and probe contracts
-        run: node --test tests/e2e/hosted-target.test.mjs
       
       - name: Frontend production build
         run: pnpm --filter @research-tracker/web build

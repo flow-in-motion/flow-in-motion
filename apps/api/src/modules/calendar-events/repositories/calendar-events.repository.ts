@@ -11,7 +11,18 @@ import {
   projects,
 } from '@research-tracker/migrations';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  eq,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+  type SQLWrapper,
+} from 'drizzle-orm';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 interface CreateCalendarEventValues {
@@ -36,12 +47,21 @@ export class CalendarEventsRepository {
    * Calendar events have no per-record visibility rules — every tenant
    * member can see every event, the same way "General" tasks and notes work.
    */
-  async findPageByTenant(tenantId: string, offset: number, limit: number) {
+  async findPageByTenant(
+    tenantId: string,
+    offset: number,
+    limit: number,
+    range?: CalendarRange,
+  ) {
+    const visible = and(
+      eq(calendarEvents.tenantId, tenantId),
+      range && between(calendarEvents.eventDate, range.from, range.through),
+    );
     const [data, countResult] = await Promise.all([
       this.drizzle.db
         .select()
         .from(calendarEvents)
-        .where(eq(calendarEvents.tenantId, tenantId))
+        .where(visible)
         .orderBy(asc(calendarEvents.eventDate), asc(calendarEvents.id))
         .limit(limit)
         .offset(offset),
@@ -49,7 +69,7 @@ export class CalendarEventsRepository {
       this.drizzle.db
         .select({ count: sql<number>`count(*)::int` })
         .from(calendarEvents)
-        .where(eq(calendarEvents.tenantId, tenantId)),
+        .where(visible),
     ]);
 
     return {
@@ -60,7 +80,14 @@ export class CalendarEventsRepository {
 
   // Return just dates and labels. The private registers must stay owner-only,
   // even when their linked projects or papers have other collaborators.
-  async findMilestones(tenantId: string, userId: string) {
+  async findMilestones(
+    tenantId: string,
+    userId: string,
+    range?: CalendarRange,
+  ) {
+    const dated = (date: SQLWrapper) =>
+      range ? between(date, range.from, range.through) : isNotNull(date);
+    const amendmentDate = dated(sql`amendment ->> 'date'`);
     const paperProject = alias(projects, 'paper_project');
     const visiblePaper = and(
       eq(modules.tenantId, tenantId),
@@ -89,8 +116,8 @@ export class CalendarEventsRepository {
               eq(hdrPeople.tenantId, tenantId),
               eq(hdrPeople.ownerUserId, userId),
               or(
-                isNotNull(hdrPeople.startDate),
-                isNotNull(hdrPeople.submissionDueDate),
+                dated(hdrPeople.startDate),
+                dated(hdrPeople.submissionDueDate),
               ),
             ),
           ),
@@ -108,7 +135,7 @@ export class CalendarEventsRepository {
                 'name', amendment ->> 'name', 'date', amendment ->> 'date'
               )), '[]'::jsonb)
               from jsonb_array_elements(${professionalRecords.amendments}) amendment
-              where amendment ->> 'date' is not null
+              where ${amendmentDate}
             )`,
           })
           .from(professionalRecords)
@@ -117,11 +144,13 @@ export class CalendarEventsRepository {
               eq(professionalRecords.tenantId, tenantId),
               eq(professionalRecords.ownerUserId, userId),
               or(
-                isNotNull(professionalRecords.startDate),
-                isNotNull(professionalRecords.endDate),
-                isNotNull(professionalRecords.applicationDate),
-                isNotNull(professionalRecords.expiryDate),
-                sql`jsonb_array_length(${professionalRecords.amendments}) > 0`,
+                dated(professionalRecords.startDate),
+                dated(professionalRecords.endDate),
+                dated(professionalRecords.applicationDate),
+                dated(professionalRecords.expiryDate),
+                range
+                  ? sql`exists (select 1 from jsonb_array_elements(${professionalRecords.amendments}) amendment where ${amendmentDate})`
+                  : sql`jsonb_array_length(${professionalRecords.amendments}) > 0`,
               ),
             ),
           ),
@@ -137,7 +166,7 @@ export class CalendarEventsRepository {
             and(
               eq(academicReviews.tenantId, tenantId),
               eq(academicReviews.ownerUserId, userId),
-              isNotNull(academicReviews.requestedOn),
+              dated(academicReviews.requestedOn),
             ),
           ),
         // Submission and parent rows retain the database's caller-scoped RLS.
@@ -152,7 +181,17 @@ export class CalendarEventsRepository {
           .from(moduleSubmissions)
           .innerJoin(modules, eq(modules.id, moduleSubmissions.moduleId))
           .leftJoin(paperProject, eq(paperProject.id, modules.projectId))
-          .where(and(eq(moduleSubmissions.tenantId, tenantId), visiblePaper)),
+          .where(
+            and(
+              eq(moduleSubmissions.tenantId, tenantId),
+              visiblePaper,
+              range &&
+                or(
+                  dated(moduleSubmissions.submittedDate),
+                  dated(moduleSubmissions.decisionDate),
+                ),
+            ),
+          ),
         this.drizzle.db
           .select({
             id: conferenceModules.id,
@@ -193,8 +232,8 @@ export class CalendarEventsRepository {
                 ),
               ),
               or(
-                isNotNull(conferenceModules.submissionDue),
-                isNotNull(conferenceModules.presentedDate),
+                dated(conferenceModules.submissionDue),
+                dated(conferenceModules.presentedDate),
               ),
             ),
           ),

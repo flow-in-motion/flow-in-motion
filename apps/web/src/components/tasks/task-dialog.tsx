@@ -61,6 +61,7 @@ interface TaskDialogProps {
   onOpenChange: (open: boolean) => void;
   tenantId: string;
   projects: ApiProject[];
+  projectOptionsFeedback?: ReactNode;
   modules: ApiModule[];
   task?: ApiTask | null;
   /** Pre-links a new task to this project when the dialog is opened for creation. */
@@ -277,6 +278,7 @@ export function TaskDialog({
   onOpenChange,
   tenantId,
   projects,
+  projectOptionsFeedback,
   modules,
   task,
   initialProjectId,
@@ -419,6 +421,7 @@ export function TaskDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {projectOptionsFeedback}
             </FormField>
           ) : null}
 

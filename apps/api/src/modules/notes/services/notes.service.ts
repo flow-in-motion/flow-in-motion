@@ -10,6 +10,7 @@ import { ProjectModulesRepository } from '../../project-modules/repositories/pro
 import { ProjectsRepository } from '../../projects/repositories/projects.repository';
 import { TenantSequencesRepository } from '../../tenant-sequences/repositories/tenant-sequences.repository';
 import { NotesRepository } from '../repositories/notes.repository';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import {
   assertAllFits,
   listPageSize,
@@ -85,6 +86,7 @@ export class NotesService {
     search?: string,
     projectOnly = false,
     moduleId?: string,
+    calendar?: CalendarRange,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
@@ -99,6 +101,7 @@ export class NotesService {
       search,
       projectOnly,
       moduleId,
+      calendar,
     );
 
     assertAllFits(pageSize, totalItems);

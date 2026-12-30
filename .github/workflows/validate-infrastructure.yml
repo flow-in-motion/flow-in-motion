@@ -1,16 +1,7 @@
 name: Validate Infrastructure
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'infrastructure/opentofu/**'
-      - '.github/workflows/validate-infrastructure.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'infrastructure/opentofu/**'
-      - '.github/workflows/validate-infrastructure.yml'
+  workflow_call:
 
 permissions:
   contents: read

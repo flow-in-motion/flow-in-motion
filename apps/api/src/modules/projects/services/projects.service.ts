@@ -38,10 +38,12 @@ export class ProjectsService {
     const requestedPage = pageSize === 'all' ? 1 : page;
     const offset = paginationOffset(requestedPage, limit);
 
-    const [{ data: rows, totalItems }, generalRow] = await Promise.all([
-      this.repository.findActiveByTenant(tenantId, offset, limit, search),
-      this.repository.findGeneralByTenant(tenantId),
-    ]);
+    const [{ data: rows, totalItems, summary }, generalRow] = await Promise.all(
+      [
+        this.repository.findActiveByTenant(tenantId, offset, limit, search),
+        this.repository.findGeneralByTenant(tenantId),
+      ],
+    );
 
     assertAllFits(pageSize, totalItems);
 
@@ -51,6 +53,7 @@ export class ProjectsService {
     return {
       generalProject: generalRow ? (shaped[0] ?? null) : null,
       data: generalRow ? shaped.slice(1) : shaped,
+      summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
   }

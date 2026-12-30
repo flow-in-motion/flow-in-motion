@@ -708,6 +708,7 @@ describe('NotesService', () => {
         undefined,
         false,
         'paper-24',
+        { from: '2027-01-01', through: '2027-01-31' },
       );
 
       expect(repository.findVisibleByTenant).toHaveBeenCalledWith(
@@ -719,6 +720,7 @@ describe('NotesService', () => {
         undefined,
         false,
         'paper-24',
+        { from: '2027-01-01', through: '2027-01-31' },
       );
 
       expect(result.data.map((note) => note.id)).toEqual(['note-1', 'note-2']);

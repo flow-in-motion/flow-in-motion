@@ -13,6 +13,8 @@ import {
 import { Link } from "react-router-dom";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
+import { ErrorState } from "@/components/shared/error-state";
+import { LoadingState } from "@/components/shared/loading-state";
 
 import {
   useCurrentWorkspace,
@@ -108,10 +110,7 @@ export function PipelineOverviewTable() {
   );
   const modulesQuery = useModules(tenantId, undefined, 1, true, {
     pageSize: "all",
-    sortBy,
-    sortDirection,
   });
-  const papers = modulesQuery.data?.data ?? [];
   const pipelineStagesQuery = useModulePipelineStagePool(tenantId);
 
   const [search, setSearch] = useSessionListState<string>(
@@ -160,18 +159,6 @@ const currentlyWithCollaboratorsQuery = usePaperCurrentlyWithCollaborators(
 
 const currentlyWithCollaborators = currentlyWithCollaboratorsQuery.data ?? [];
 
-const selectedCollaborators = currentlyWithCollaborators.filter((contact) =>
-  selectedCurrentlyWithContacts.has(contact.id),
-);
-
-const selectedCurrentlyWithUserIds = new Set(
-  selectedCollaborators.flatMap((contact) => contact.userIds),
-);
-
-const selectedCurrentlyWithInvitationIds = new Set(
-  selectedCollaborators.flatMap((contact) => contact.invitationIds),
-);
-
   const stages = useMemo(
     () =>
       [...(pipelineStagesQuery.data ?? [])]
@@ -195,7 +182,7 @@ const selectedCurrentlyWithInvitationIds = new Set(
 
   const paperRows = useMemo(
     () =>
-      papers.map((paper) => {
+      (modulesQuery.data?.data ?? []).map((paper) => {
         const stageIndex = paper.pipelineStage
           ? stageIndexByValue.get(paper.pipelineStage)
           : undefined;
@@ -211,16 +198,21 @@ const selectedCurrentlyWithInvitationIds = new Set(
           completion: progressByStage.get(paper.pipelineStage ?? "") ?? 0,
         };
       }),
-    [papers, progressByStage, stageIndexByValue],
+    [modulesQuery.data?.data, progressByStage, stageIndexByValue],
   );
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const selectedCollaborators = (currentlyWithCollaboratorsQuery.data ?? []).filter((contact) =>
+      selectedCurrentlyWithContacts.has(contact.id),
+    );
+    const selectedUserIds = new Set(selectedCollaborators.flatMap((contact) => contact.userIds));
+    const selectedInvitationIds = new Set(selectedCollaborators.flatMap((contact) => contact.invitationIds));
     const matching = paperRows.filter((row) => {
       const rowStage =
         row.stageIndex === undefined
           ? "Unassigned"
-          : stageNames[row.stageIndex];
+          : stages[row.stageIndex].value;
       if (selectedStages.size > 0 && !selectedStages.has(rowStage))
         return false;
       if (selectedStatuses.size > 0 && !selectedStatuses.has(row.status))
@@ -232,9 +224,9 @@ const selectedCurrentlyWithInvitationIds = new Set(
         !(
           row.currentlyWithType === "collaborator" &&
           ((row.assignedToUserId !== null &&
-            selectedCurrentlyWithUserIds.has(row.assignedToUserId)) ||
+            selectedUserIds.has(row.assignedToUserId)) ||
             (row.assignedToInvitationId !== null &&
-              selectedCurrentlyWithInvitationIds.has(
+              selectedInvitationIds.has(
                 row.assignedToInvitationId,
               )))
         )
@@ -266,11 +258,10 @@ const selectedCurrentlyWithInvitationIds = new Set(
     selectedStatuses,
     sortBy,
     sortDirection,
-    stageNames,
+    stages,
     selectedCurrentlyWith,
     selectedCurrentlyWithContacts,
-    selectedCurrentlyWithUserIds,
-    selectedCurrentlyWithInvitationIds,
+    currentlyWithCollaboratorsQuery.data,
   ]);
 
   const hasActiveFilters =
@@ -427,6 +418,24 @@ const selectedCurrentlyWithInvitationIds = new Set(
   }
 
   function renderPipelineTable(enlarged = false) {
+    const failedQueries = [
+      modulesQuery,
+      pipelineStagesQuery,
+      ...(selectedCurrentlyWithContacts.size > 0 ? [currentlyWithCollaboratorsQuery] : []),
+    ]
+      .filter((query) => query.isError);
+    if (failedQueries.length > 0) {
+      return <ErrorState
+        title="Pipeline could not be loaded"
+        onRetry={() => {
+          for (const query of failedQueries) void query.refetch();
+        }}
+      />;
+    }
+    if (modulesQuery.isPending || pipelineStagesQuery.isPending ||
+      (selectedCurrentlyWithContacts.size > 0 && currentlyWithCollaboratorsQuery.isLoading)) {
+      return <LoadingState title="Loading pipeline" />;
+    }
     return (
       <Table className={enlarged ? "table-fixed" : undefined}>
         <TableHeader>

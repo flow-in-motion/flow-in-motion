@@ -17,6 +17,7 @@ import {
 import {
   asc,
   and,
+  between,
   desc,
   eq,
   exists,
@@ -27,6 +28,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { searchPattern } from '../../../common/pagination';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
 import type {
@@ -158,6 +160,7 @@ export class FundingsRepository {
     search?: string,
     sortBy?: FundingSortField,
     sortDirection: FundingSortDirection = 'asc',
+    range?: CalendarRange,
   ) {
     const visibility = or(
       eq(fundings.ownerUserId, userId),
@@ -204,6 +207,11 @@ export class FundingsRepository {
       eq(fundings.tenantId, tenantId),
       visibility,
       searchFilter,
+      range &&
+        or(
+          between(fundings.applicationDeadline, range.from, range.through),
+          between(fundings.followUpDate, range.from, range.through),
+        ),
     );
     const direction = sortDirection === 'asc' ? asc : desc;
     const linksCount = sql<number>`(

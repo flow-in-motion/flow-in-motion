@@ -66,6 +66,8 @@ describe('TasksController', () => {
         sortDirection: 'desc',
         due: '7',
         today: '2026-12-07',
+        calendarFrom: '2026-12-01',
+        calendarThrough: '2026-12-31',
       });
 
       expect(tasksService.list).toHaveBeenCalledWith(
@@ -84,6 +86,7 @@ describe('TasksController', () => {
           sortDirection: 'desc',
           due: '7',
           today: '2026-12-07',
+          calendar: { from: '2026-12-01', through: '2026-12-31' },
         },
       );
     });

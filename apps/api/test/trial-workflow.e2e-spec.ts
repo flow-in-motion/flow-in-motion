@@ -831,6 +831,88 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
     );
   });
 
+  it('summarizes visible tasks across pages and the seven-day deadline window', async () => {
+    const person = await register('DeadlineOwner');
+    const workspace = (
+      await call(person, 'post', '/workspaces', 201, {
+        name: 'Deadline workspace',
+      })
+    ).id;
+    const base = `/tenant/${workspace}/tasks`;
+    for (const task of [
+      { title: 'Today', dueDate: '2027-01-18', priority: 'Critical' },
+      { title: 'Day six', dueDate: '2027-01-24', priority: 'High' },
+      { title: 'Day seven', dueDate: '2027-01-25', priority: 'Medium' },
+      { title: 'Overdue', dueDate: '2027-01-17', priority: 'Low' },
+      { title: 'Undated', priority: 'High' },
+      {
+        title: 'Completed',
+        dueDate: '2027-01-18',
+        priority: 'Critical',
+        status: 'Complete',
+      },
+    ]) {
+      await call(person, 'post', base, 201, task);
+    }
+    await data.query(
+      `INSERT INTO tasks (tenant_id, created_by, title, due_date, priority_id, visibility_id)
+       SELECT $1, $2, 'Hidden task', '2027-01-18',
+         (SELECT id FROM "enum" WHERE category = 'importance' AND value = 'Critical'),
+         (SELECT id FROM "enum" WHERE category = 'visibility' AND value = 'Private')`,
+      [workspace, outsider.id],
+    );
+
+    const all = await call(
+      person,
+      'get',
+      `${base}?pageSize=1&today=2027-01-18`,
+      200,
+    );
+    expect(all.data).toHaveLength(1);
+    expect(all.meta.totalItems).toBe(6);
+    expect(all.summary).toEqual({
+      open: 5,
+      overdue: 1,
+      dueSoon: 2,
+      critical: 1,
+      high: 2,
+      medium: 1,
+      low: 1,
+    });
+
+    const window = await call(
+      person,
+      'get',
+      `${base}?pageSize=1&today=2027-01-18&due=7`,
+      200,
+    );
+    expect(window.data).toHaveLength(1);
+    expect(window.meta.totalItems).toBe(3); // Includes the completed task in the window.
+    expect(window.summary.open).toBe(2);
+
+    const calendar = await call(
+      person,
+      'get',
+      `${base}?pageSize=all&today=2027-01-18&calendarFrom=2027-01-18&calendarThrough=2027-01-24`,
+      200,
+    );
+    expect(calendar.meta.totalItems).toBe(3);
+    expect(calendar.data.map((task: Json) => task.title).sort()).toEqual([
+      'Completed',
+      'Day six',
+      'Today',
+    ]);
+    expect(calendar.summary).toEqual({
+      open: 2,
+      overdue: 0,
+      dueSoon: 2,
+      critical: 1,
+      high: 1,
+      medium: 0,
+      low: 0,
+    });
+  });
+
   it('serves every workspace overview to its owner', async () => {
     for (const path of [
       'projects',

@@ -123,8 +123,6 @@ describe("PipelineOverviewTable popup", () => {
       true,
       {
         pageSize: "all",
-        sortBy: "dateAdded",
-        sortDirection: "desc",
       },
     ]);
   });

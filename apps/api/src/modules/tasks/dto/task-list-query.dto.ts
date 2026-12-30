@@ -9,6 +9,7 @@ import {
   Matches,
   ValidateIf,
 } from 'class-validator';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { LinkedWorkPaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 const TASK_SORT_FIELDS = [
@@ -28,7 +29,7 @@ const DUE_FILTERS = ['overdue', '7', '14', '30', 'none'] as const;
 export type TaskListOrderOptions = Pick<
   TaskListQueryDto,
   'sortBy' | 'sortDirection' | 'due' | 'today'
->;
+> & { calendar?: CalendarRange };
 
 function parseSelections(value: unknown): unknown {
   if (typeof value === 'string') {
@@ -93,7 +94,8 @@ export class TaskListQueryDto extends LinkedWorkPaginationQueryDto {
   due?: (typeof DUE_FILTERS)[number];
 
   @ApiPropertyOptional({
-    description: 'Local date (YYYY-MM-DD), required for dated due filters',
+    description:
+      'Local date (YYYY-MM-DD) for due filters or unfiltered deadline counts',
   })
   @ValidateIf(
     (query: TaskListQueryDto, value: unknown) =>

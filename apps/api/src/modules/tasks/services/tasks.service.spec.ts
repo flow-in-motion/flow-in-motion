@@ -576,7 +576,9 @@ describe('TasksService', () => {
         summary: { open: 21 },
       });
       repository.findLinkedLabels.mockResolvedValue({
-        papers: new Map([['paper-24', 'Paper 24']]),
+        papers: new Map([
+          ['paper-24', { label: 'Paper 24', title: 'Full paper title' }],
+        ]),
         projects: new Map([['parent-1', 'Parent project']]),
       });
 
@@ -623,6 +625,8 @@ describe('TasksService', () => {
         pageRows,
       );
       expect(result.data[0]?.linkedToLabel).toBe('Paper 24');
+      expect(result.data[0]?.linkedPaperTitle).toBe('Full paper title');
+      expect(result.data[0]?.linkedProjectTitle).toBe('Parent project');
       expect(result.meta).toEqual({
         page: 2,
         pageSize: 20,

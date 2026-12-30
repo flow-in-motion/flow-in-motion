@@ -3,8 +3,20 @@ import {
   academicReviewNotes,
   academicReviews,
 } from '@research-tracker/migrations';
-import { and, asc, desc, eq, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  desc,
+  eq,
+  ilike,
+  isNotNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { DrizzleService } from '../../db/drizzle.service';
+import type { CalendarRange } from '../../common/dto/calendar-range-query.dto';
 import { searchPattern } from '../../common/pagination';
 import { ReviewKind } from './dto/review.dto';
 
@@ -24,6 +36,7 @@ export class ReviewsRepository {
     tenantId: string,
     userId: string,
     scope: 'active' | 'all' = 'active',
+    range?: CalendarRange,
   ) {
     return this.drizzle.db
       .select({
@@ -42,7 +55,9 @@ export class ReviewsRepository {
           eq(academicReviews.tenantId, tenantId),
           eq(academicReviews.ownerUserId, userId),
           scope === 'all' ? undefined : ne(academicReviews.status, 'Complete'),
-          isNotNull(academicReviews.dueOn),
+          range
+            ? between(academicReviews.dueOn, range.from, range.through)
+            : isNotNull(academicReviews.dueOn),
         ),
       )
       .orderBy(asc(academicReviews.dueOn), asc(academicReviews.id));

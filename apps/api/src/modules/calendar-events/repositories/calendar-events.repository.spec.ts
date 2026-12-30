@@ -12,11 +12,16 @@ describe('CalendarEventsRepository', () => {
     const repository = new CalendarEventsRepository({
       db,
     } as unknown as DrizzleService);
-    await repository.findMilestones('tenant', 'caller');
+    await repository.findMilestones('tenant', 'caller', {
+      from: '2027-01-01',
+      through: '2027-01-31',
+    });
     expect(queries).toHaveLength(5);
     for (const query of queries) {
       expect(query.params).toContain('tenant');
       expect(query.params).toContain('caller');
+      expect(query.params).toContain('2027-01-01');
+      expect(query.params).toContain('2027-01-31');
       expect(query.sql).not.toMatch(/"notes"|"documents"|"abstract"|"email"/);
       if (/hdr_people|professional_records|academic_reviews/.test(query.sql)) {
         expect(query.sql).toContain('"owner_user_id" =');

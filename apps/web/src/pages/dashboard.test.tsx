@@ -65,6 +65,7 @@ const queryState = vi.hoisted(() => ({
   tasksPending: false,
   stagesPending: false,
   projectsError: null as Error | null,
+  projectList: vi.fn(),
   tasksError: null as Error | null,
   stagesError: null as Error | null,
   projectsRefetch: vi.fn(),
@@ -96,16 +97,23 @@ vi.mock("@/api/hooks", () => ({
     error: queryState.stagesError,
     refetch: queryState.stagesRefetch,
   }),
-  useProjects: () => ({
-    data: { data: [], meta: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 } },
-    isPending: queryState.projectsPending,
-    isError: queryState.projectsError !== null,
-    error: queryState.projectsError,
-    refetch: queryState.projectsRefetch,
-  }),
+  useProjects: (...args: unknown[]) => {
+    queryState.projectList(...args);
+    return {
+      data: queryState.projectsPending || queryState.projectsError ? undefined : {
+        summary: { active: 45 },
+        data: [],
+        meta: { page: 1, pageSize: 1, totalItems: 69, totalPages: 69 },
+      },
+      isPending: queryState.projectsPending,
+      isError: queryState.projectsError !== null,
+      error: queryState.projectsError,
+      refetch: queryState.projectsRefetch,
+    };
+  },
   useTasks: () => ({
-    data: {
-      summary: { open: 61 },
+    data: queryState.tasksPending || queryState.tasksError ? undefined : {
+      summary: { open: 61, overdue: 3, dueSoon: 12 },
       data: [],
       meta: {
         page: 1,
@@ -256,11 +264,15 @@ describe("DashboardPage", () => {
     expect(screen.getByText("61", { exact: true })).toBeInTheDocument();
     expect(screen.queryByText("61 of 85")).not.toBeInTheDocument();
     expect(screen.getByText("25")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Active Projects/ })).toHaveTextContent("45");
+    expect(queryState.projectList).toHaveBeenCalledWith("workspace-1", 1, true, { pageSize: 1 });
+    expect(queryState.projectList).not.toHaveBeenCalledWith("workspace-1", 1, true, { pageSize: "all" });
   });
 
   beforeEach(() => {
     window.localStorage.clear();
     queryState.projectsPending = false;
+    queryState.projectList.mockClear();
     queryState.tasksPending = false;
     queryState.stagesPending = false;
     queryState.projectsError = null;
@@ -271,7 +283,7 @@ describe("DashboardPage", () => {
     queryState.stagesRefetch.mockReset();
   });
 
-  it("shows a loading state while dashboard data is pending", () => {
+  it("shows a pending count while the rest of the dashboard is usable", () => {
     queryState.projectsPending = true;
     render(
       <MemoryRouter>
@@ -279,11 +291,12 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading dashboard");
-    expect(screen.queryByRole("heading", { name: "Longest in current stage" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Active Projects/ })).toHaveTextContent("Loading count");
+    expect(screen.getByRole("button", { name: "Research agenda" })).toBeVisible();
+    expect(screen.getByTestId("dashboard-table-pipeline")).toBeVisible();
   });
 
-  it("shows an error state and retries when dashboard data fails to load", () => {
+  it("retries only failed counts and keeps the dashboard available", () => {
     queryState.tasksError = new Error("Tasks endpoint is down");
     render(
       <MemoryRouter>
@@ -291,9 +304,12 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Tasks endpoint is down")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Some dashboard counts could not be loaded");
+    expect(screen.getByRole("link", { name: /Open Tasks/ })).toHaveTextContent("Count unavailable");
+    expect(screen.getByRole("link", { name: /Active Projects/ })).toHaveTextContent("45");
+    fireEvent.click(screen.getByRole("button", { name: "Retry counts" }));
     expect(queryState.tasksRefetch).toHaveBeenCalledOnce();
+    expect(queryState.projectsRefetch).not.toHaveBeenCalled();
   });
 
   it("shows only the pipeline and conference tables by default, with insight cards hidden", () => {
