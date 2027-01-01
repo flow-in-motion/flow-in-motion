@@ -15,12 +15,14 @@ import {
   eq,
   exists,
   ilike,
+  inArray,
   isNull,
+  ne,
   or,
   sql,
 } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
-import { sharedNote } from './shared-note';
+import { noteVisibleTo } from './shared-note';
 import { getRequestContext } from '../../../db/request-context';
 type NotesWriteDatabase = Pick<
   DrizzleService['db'],
@@ -77,24 +79,7 @@ export class NotesRepository {
   }
 
   private visibleTo(userId: string) {
-    return or(
-      eq(notes.createdBy, userId),
-      and(
-        sharedNote(),
-        exists(
-          this.drizzle.db
-            .select({ id: noteMembers.id })
-            .from(noteMembers)
-            .where(
-              and(
-                eq(noteMembers.tenantId, notes.tenantId),
-                eq(noteMembers.noteId, notes.id),
-                eq(noteMembers.userId, userId),
-              ),
-            ),
-        ),
-      ),
-    );
+    return noteVisibleTo(this.drizzle.db, userId);
   }
 
   async findVisibleByCaller(userId: string) {
@@ -114,9 +99,27 @@ export class NotesRepository {
     projectOnly = false,
     moduleId?: string,
     calendar?: CalendarRange,
+    includeShared = false,
   ) {
+    // Looked up first, so the list never scans other workspaces' notes.
+    const sharedIds = includeShared
+      ? (
+          await this.drizzle.db
+            .select({ id: noteMembers.noteId })
+            .from(noteMembers)
+            .where(eq(noteMembers.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
     const conditions = [
-      eq(notes.tenantId, tenantId),
+      sharedIds.length
+        ? or(
+            eq(notes.tenantId, tenantId),
+            and(
+              inArray(notes.id, sharedIds),
+              ne(notes.createdBy, callerUserId),
+            ),
+          )
+        : eq(notes.tenantId, tenantId),
       this.visibleTo(callerUserId),
       this.activeParentCondition(),
     ];
@@ -173,8 +176,15 @@ export class NotesRepository {
         .select()
         .from(notes)
         .where(whereCondition)
-        // Notes pinned on the Notes page come first, across every page.
-        .orderBy(desc(notes.pinned), desc(notes.updatedAt), desc(notes.id))
+        // Notes pinned on the Notes page come first, across every page. Someone
+        // else's pin does not reorder this workspace's list.
+        .orderBy(
+          includeShared
+            ? desc(and(eq(notes.pinned, true), eq(notes.tenantId, tenantId))!)
+            : desc(notes.pinned),
+          desc(notes.updatedAt),
+          desc(notes.id),
+        )
         .limit(limit)
         .offset(offset),
 

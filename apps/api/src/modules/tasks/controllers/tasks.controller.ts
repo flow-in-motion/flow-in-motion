@@ -76,6 +76,7 @@ export class TasksController {
         due: query.due,
         today: query.today,
         calendar: calendarRange(query),
+        includeShared: query.includeShared,
       },
     );
   }

@@ -559,9 +559,63 @@ describe('ProjectModulesService', () => {
       expect(repository.findActiveProjectTitles).toHaveBeenCalledWith(
         'tenant-1',
         ['project-34'],
+        undefined,
       );
       expect(result.data.map((paper) => paper.projectLabel)).toEqual([
         'Project outside the first list page',
+        'Independent paper',
+      ]);
+    });
+
+    it('leaves the label empty for shared papers without a visible project title', async () => {
+      repository.findVisibleActiveByTenant.mockResolvedValue({
+        data: [
+          { id: 'shared-titled', tenantId: 'tenant-2', projectId: 'open' },
+          { id: 'shared-private', tenantId: 'tenant-2', projectId: 'private' },
+          { id: 'shared-independent', tenantId: 'tenant-2', projectId: null },
+          { id: 'own', tenantId: 'tenant-1', projectId: null },
+        ].map((paper) => ({
+          ...paper,
+          statusId: null,
+          priorityId: null,
+          pipelineStageId: null,
+        })),
+        totalItems: 4,
+      });
+      repository.findActiveProjectTitles.mockResolvedValue(
+        new Map([['open', 'Open project']]),
+      );
+
+      const result = await service.listActive(
+        'tenant-1',
+        'user-1',
+        1,
+        20,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        true,
+      );
+
+      const calls = repository.findVisibleActiveByTenant.mock
+        .calls as unknown[][];
+      expect(calls[0]?.at(-1)).toBe(true);
+      expect(repository.findActiveProjectTitles).toHaveBeenCalledWith(
+        'tenant-1',
+        ['open', 'private'],
+        'user-1',
+      );
+      expect(result.data.map((paper) => paper.projectLabel)).toEqual([
+        'Open project',
+        null,
+        null,
         'Independent paper',
       ]);
     });
@@ -639,6 +693,7 @@ describe('ProjectModulesService', () => {
         undefined,
         [],
         false,
+        false,
       );
 
       expect(result.data.map((module) => module.id)).toEqual([
@@ -692,6 +747,7 @@ describe('ProjectModulesService', () => {
         undefined,
         [],
         false,
+        false,
       );
     });
 
@@ -720,7 +776,7 @@ describe('ProjectModulesService', () => {
       );
       const calls = repository.findVisibleActiveByTenant.mock
         .calls as unknown[][];
-      expect(calls[0]?.slice(-2)).toEqual([[], true]);
+      expect(calls[0]?.slice(-3)).toEqual([[], true, false]);
       expect(result.summary).toEqual(summary);
     });
 
@@ -753,7 +809,7 @@ describe('ProjectModulesService', () => {
       );
       const [call] = repository.findVisibleActiveByTenant.mock
         .calls as unknown[][];
-      expect(call?.at(-2)).toEqual(['Drafting']);
+      expect(call?.at(-3)).toEqual(['Drafting']);
     });
   });
 

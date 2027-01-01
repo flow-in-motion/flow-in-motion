@@ -9,17 +9,34 @@ import {
 } from '@research-tracker/migrations';
 import {
   and,
+  asc,
   desc,
   eq,
+  getTableColumns,
   ilike,
+  inArray,
   isNotNull,
   isNull,
   ne,
   or,
   sql,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { DrizzleService } from '../../../db/drizzle.service';
 import { searchPattern } from '../../../common/pagination';
+import { noteVisibleTo } from '../../notes/repositories/shared-note';
+import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
+import type { ProjectListOptions } from '../dto/list-projects.dto';
+
+// The order people work through, matching the Projects page status filter.
+const STATUS_ORDER = [
+  'Proposed',
+  'Active',
+  'Stalled',
+  'Complete',
+  'Parked',
+  'Closed',
+];
 
 @Injectable()
 export class ProjectsRepository {
@@ -191,6 +208,139 @@ export class ProjectsRepository {
           ),
         )
         .where(whereCondition),
+    ]);
+
+    return {
+      data,
+      totalItems: countResult[0]?.count ?? 0,
+      summary: { active: countResult[0]?.active ?? 0 },
+    };
+  }
+
+  /**
+   * One page of the Projects list. Searching, filtering and sorting run before
+   * paging, so they cover every project. Paper and note counts include only
+   * what the caller can open.
+   */
+  async findListPage(
+    tenantId: string,
+    callerUserId: string,
+    offset: number,
+    limit: number,
+    search: string | undefined,
+    options: ProjectListOptions,
+  ) {
+    const db = this.drizzle.db;
+    const callerMembership = and(
+      eq(projectCollaborators.tenantId, projects.tenantId),
+      eq(projectCollaborators.projectId, projects.id),
+      eq(projectCollaborators.userId, callerUserId),
+    );
+    const roles = alias(enumTable, 'role_enum');
+    const role = sql<string | null>`(${db
+      .select({ value: roles.value })
+      .from(projectCollaborators)
+      .innerJoin(roles, eq(roles.id, projectCollaborators.roleId))
+      .where(callerMembership)
+      .limit(1)})`;
+    const paperCount = sql<number>`(${db
+      .select({ count: sql`count(*)::int` })
+      .from(modules)
+      .where(
+        and(
+          eq(modules.tenantId, projects.tenantId),
+          eq(modules.projectId, projects.id),
+          isNull(modules.archivedAt),
+          paperListAccess(db, callerUserId),
+        ),
+      )})`.as('paper_count');
+    const noteCount = sql<number>`(${db
+      .select({ count: sql`count(*)::int` })
+      .from(notes)
+      .where(
+        and(
+          eq(notes.tenantId, projects.tenantId),
+          eq(notes.projectId, projects.id),
+          noteVisibleTo(db, callerUserId),
+          or(
+            isNull(notes.moduleId),
+            sql`public.note_parents_active(${notes.id})`,
+          ),
+        ),
+      )})`.as('note_count');
+
+    // Another workspace's project needs an explicit membership. Looked up
+    // first, so the list never scans those workspaces.
+    const sharedIds = options.includeShared
+      ? (
+          await db
+            .select({ id: projectCollaborators.projectId })
+            .from(projectCollaborators)
+            .where(eq(projectCollaborators.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
+    const pattern = search ? searchPattern(search) : undefined;
+    const where = and(
+      sharedIds.length
+        ? or(
+            eq(projects.tenantId, tenantId),
+            and(
+              ne(projects.userId, callerUserId),
+              inArray(projects.id, sharedIds),
+            ),
+          )
+        : eq(projects.tenantId, tenantId),
+      isNull(projects.archivedAt),
+      pattern
+        ? or(
+            ilike(projects.title, pattern),
+            ilike(projects.description, pattern),
+            ilike(projects.researchArea, pattern),
+          )
+        : undefined,
+      options.statuses?.length
+        ? inArray(enumTable.value, options.statuses)
+        : undefined,
+      options.roles?.length ? inArray(role, options.roles) : undefined,
+    );
+
+    const title = sql`lower(${projects.title})`;
+    const sortKey = {
+      project: title,
+      role,
+      status: sql`array_position(array[${sql.join(
+        STATUS_ORDER.map((status) => sql`${status}`),
+        sql`, `,
+      )}]::text[], ${enumTable.value}::text)`,
+      papers: sql`${paperCount}`,
+      notes: sql`${noteCount}`,
+      scheduled: sql`${projects.scheduledFor}`,
+      due: sql`${projects.dueDate}`,
+    }[options.sortBy];
+    const direction = options.sortDirection === 'desc' ? sql`desc` : sql`asc`;
+    const status = eq(enumTable.id, projects.statusId);
+
+    const [data, countResult] = await Promise.all([
+      db
+        .select({ ...getTableColumns(projects), paperCount, noteCount })
+        .from(projects)
+        .leftJoin(enumTable, status)
+        .where(where)
+        .orderBy(
+          sql`${sortKey} ${direction} nulls last`,
+          asc(title),
+          asc(projects.id),
+        )
+        .limit(limit)
+        .offset(offset),
+      db
+        .select({
+          count: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${enumTable.value} = 'Active')::int`,
+        })
+        .from(projects)
+        .leftJoin(enumTable, status)
+        .where(where),
     ]);
 
     return {

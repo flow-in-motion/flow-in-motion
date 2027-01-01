@@ -29,6 +29,7 @@ interface PaperCurrentlyWithSelectProps {
   currentUserId?: string;
   collaborators: PaperCollaboratorContact[];
   collaboratorsPending?: boolean;
+  noCollaboratorsLabel?: string;
   onOpenChange?: (open: boolean) => void;
   triggerClassName?: string;
   ariaLabel?: string;
@@ -49,6 +50,7 @@ export function PaperCurrentlyWithSelect({
   currentUserId,
   collaborators,
   collaboratorsPending = false,
+  noCollaboratorsLabel = "No collaborators added",
   onOpenChange,
   triggerClassName,
   ariaLabel,
@@ -68,8 +70,13 @@ export function PaperCurrentlyWithSelect({
     currentlyWithType === "collaborator" &&
     !assignedToUserId &&
     !assignedToInvitationId;
+  // "me" is whoever holds the paper, not always the person looking at it.
+  const isWithSomeoneElse =
+    currentlyWithType === "me" &&
+    Boolean(assignedToUserId && currentUserId) &&
+    assignedToUserId !== currentUserId;
   const label =
-    currentlyWithType === "collaborator"
+    currentlyWithType === "collaborator" || isWithSomeoneElse
       ? isGeneralCollaborator
         ? GENERAL_COLLABORATOR_LABEL
         : (selectedCollaborator?.displayName ??
@@ -149,7 +156,7 @@ export function PaperCurrentlyWithSelect({
               ))
             ) : (
               <DropdownMenuItem disabled>
-                No collaborators added
+                {noCollaboratorsLabel}
               </DropdownMenuItem>
             )}
           </DropdownMenuSubContent>

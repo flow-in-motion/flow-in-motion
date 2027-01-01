@@ -36,6 +36,17 @@ function renderSelect(
 }
 
 describe("PaperCurrentlyWithSelect", () => {
+  it("names the holder when a shared paper is with its owner", () => {
+    renderSelect({
+      currentlyWithType: "me",
+      assignedToUserId: "owner-1",
+      assignedToDisplayName: "Avery Owner",
+    });
+    expect(
+      screen.getByRole("combobox", { name: "Currently With" }),
+    ).toHaveTextContent("Avery Owner");
+  });
+
   it("offers a general Collaborator/Author option above named collaborators", async () => {
     const onChange = renderSelect();
 

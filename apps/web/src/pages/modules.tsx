@@ -23,6 +23,7 @@ import {
   useProjects,
   useTrackEvent,
   useUpdateModule,
+  useUpdateMyModule,
   type ApiModule,
   type ModuleSortField,
   type PaperCurrentlyWithType,
@@ -126,10 +127,12 @@ function InlinePaperCurrentlyWith({
   ) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Contacts are only readable inside the paper's own workspace.
+  const shared = paper.tenantId !== tenantId;
   const collaboratorsQuery = useModuleCollaboratorContacts(
     tenantId,
     paper.id,
-    open,
+    open && !shared,
   );
 
   return (
@@ -141,7 +144,10 @@ function InlinePaperCurrentlyWith({
       assignedToDisplayName={paper.assignedToDisplayName}
       currentUserId={currentUserId}
       collaborators={collaboratorsQuery.data ?? []}
-      collaboratorsPending={collaboratorsQuery.isPending}
+      collaboratorsPending={!shared && collaboratorsQuery.isPending}
+      noCollaboratorsLabel={
+        shared ? "Not listed for shared papers" : undefined
+      }
       onOpenChange={setOpen}
       triggerClassName="h-8 px-2 text-sm"
       ariaLabel={`Change Currently With for ${paperDisplayTitle(paper)}`}
@@ -237,6 +243,7 @@ export default function ModulesPage() {
     currentlyWithInvitationIds: selectedCurrentlyWithInvitationIds,
     sortBy: SERVER_SORT_FIELD[sortColumn],
     sortDirection,
+    includeShared: true,
   });
   const modules = modulesQuery.data?.data ?? [];
   const paginationMeta = modulesQuery.data?.meta;
@@ -270,6 +277,17 @@ export default function ModulesPage() {
   const members = workspaceMembers.data?.data ?? [];
   const createModule = useCreateModule(tenantId);
   const updateModule = useUpdateModule(tenantId);
+  const updateMyModule = useUpdateMyModule();
+  const isShared = (paper: ApiModule) => paper.tenantId !== tenantId;
+  // Papers shared from another workspace can only be saved through /me.
+  const savePaper = (
+    paper: ApiModule,
+    input: Parameters<typeof updateMyModule.mutateAsync>[0]["input"],
+  ) =>
+    (isShared(paper) ? updateMyModule : updateModule).mutateAsync({
+      moduleId: paper.id,
+      input,
+    });
   const { requestMove, moveDialogProps } = useMoveToSubmitted(
     tenantId,
     (moduleId, input) => updateModule.mutateAsync({ moduleId, input }),
@@ -577,10 +595,15 @@ export default function ModulesPage() {
                           </Link>
 
                           <div className="flex shrink-0 items-center gap-1">
-                            <PaperTimerButton
-                              moduleId={module.id}
-                              paperTitle={paperDisplayTitle(module)}
-                            />
+                            {/* The database refuses time on a paper whose project you can't open. */}
+                            {!isShared(module) ||
+                            !module.projectId ||
+                            module.projectLabel ? (
+                              <PaperTimerButton
+                                moduleId={module.id}
+                                paperTitle={paperDisplayTitle(module)}
+                              />
+                            ) : null}
 
                             <Link
                               to={`/modules/${module.id}?edit=true`}
@@ -591,15 +614,17 @@ export default function ModulesPage() {
                               <Pencil className="h-3.5 w-3.5" />
                             </Link>
 
-                            <button
-                              type="button"
-                              aria-label={`Delete ${paperDisplayTitle(module)}`}
-                              title="Delete paper"
-                              onClick={() => void archive(module)}
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {isShared(module) ? null : (
+                              <button
+                                type="button"
+                                aria-label={`Delete ${paperDisplayTitle(module)}`}
+                                title="Delete paper"
+                                onClick={() => void archive(module)}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                         <span className="line-clamp-3 max-w-md break-words text-xs leading-4 text-muted-foreground">
@@ -609,7 +634,8 @@ export default function ModulesPage() {
                     </div>
                   ) : null}
                   {columns.isColumnVisible("project") ? (
-                    module.projectId ? (
+                    module.projectId &&
+                    (!isShared(module) || module.projectLabel) ? (
                       <Link
                         to={`/projects/${module.projectId}`}
                         className="max-w-56 text-sm font-medium text-primary hover:underline"
@@ -618,7 +644,9 @@ export default function ModulesPage() {
                       </Link>
                     ) : (
                       <span className="max-w-56 text-sm text-muted-foreground">
-                        Independent paper
+                        {isShared(module)
+                          ? "Shared with you"
+                          : "Independent paper"}
                       </span>
                     )
                   ) : null}
@@ -631,10 +659,7 @@ export default function ModulesPage() {
                       valueClassName={statusPillClass}
                       onChange={async (nextStatus) => {
                         setActionError(null);
-                        await updateModule.mutateAsync({
-                          moduleId: module.id,
-                          input: { status: nextStatus },
-                        });
+                        await savePaper(module, { status: nextStatus });
                       }}
                       onError={(message) =>
                         setActionError(
@@ -652,10 +677,7 @@ export default function ModulesPage() {
                       valueClassName={priorityPillClass}
                       onChange={async (nextPriority) => {
                         setActionError(null);
-                        await updateModule.mutateAsync({
-                          moduleId: module.id,
-                          input: { priority: nextPriority },
-                        });
+                        await savePaper(module, { priority: nextPriority });
                       }}
                       onError={(message) =>
                         setActionError(
@@ -667,11 +689,19 @@ export default function ModulesPage() {
                   {columns.isColumnVisible("progress") ? (
                     <ProgressCell
                       percent={
-                        progressByStage.get(module.pipelineStage ?? "") ?? 0
+                        (isShared(module)
+                          ? module.stageProgress
+                          : progressByStage.get(module.pipelineStage ?? "")) ??
+                        0
                       }
                     />
                   ) : null}
-                  {columns.isColumnVisible("stage") ? (
+                  {columns.isColumnVisible("stage") && isShared(module) ? (
+                    <span className="text-xs text-muted-foreground">
+                      {module.pipelineStage ?? "—"}
+                    </span>
+                  ) : null}
+                  {columns.isColumnVisible("stage") && !isShared(module) ? (
                     <InlineFieldSelect
                       value={module.pipelineStage}
                       options={stageOptionsFor(module.pipelineStage)}
@@ -745,31 +775,28 @@ export default function ModulesPage() {
                       tenantId={tenantId}
                       paper={module}
                       currentUserId={me.data?.id}
-                      disabled={updateModule.isPending}
+                      disabled={
+                        updateModule.isPending || updateMyModule.isPending
+                      }
                       onChange={(
                         currentlyWithType,
                         assignedToUserId,
                         assignedToInvitationId,
                       ) => {
                         setActionError(null);
-                        void updateModule
-                          .mutateAsync({
-                            moduleId: module.id,
-                            input: {
-                              currentlyWithType,
-                              assignedToUserId,
-                              assignedToInvitationId,
-                            },
-                          })
-                          .catch((error: unknown) => {
-                            setActionError(
-                              `Could not update who “${paperDisplayTitle(module)}” is currently with. ${
-                                error instanceof Error
-                                  ? error.message
-                                  : "Please try again."
-                              }`,
-                            );
-                          });
+                        void savePaper(module, {
+                          currentlyWithType,
+                          assignedToUserId,
+                          assignedToInvitationId,
+                        }).catch((error: unknown) => {
+                          setActionError(
+                            `Could not update who “${paperDisplayTitle(module)}” is currently with. ${
+                              error instanceof Error
+                                ? error.message
+                                : "Please try again."
+                            }`,
+                          );
+                        });
                       }}
                     />
                   ) : null}

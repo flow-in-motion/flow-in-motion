@@ -87,6 +87,7 @@ export class NotesService {
     projectOnly = false,
     moduleId?: string,
     calendar?: CalendarRange,
+    includeShared?: boolean,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
@@ -102,6 +103,7 @@ export class NotesService {
       projectOnly,
       moduleId,
       calendar,
+      includeShared,
     );
 
     assertAllFits(pageSize, totalItems);

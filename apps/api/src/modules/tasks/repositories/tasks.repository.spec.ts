@@ -8,6 +8,10 @@ const defaultOrder = '"tasks"."created_at" desc, "tasks"."id" desc';
 function captureQueries(result: unknown[][] = []) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const db = drizzle((query, params) => {
+    // The caller's shared task IDs are looked up before the list itself.
+    if (query.startsWith('select "task_id" from')) {
+      return Promise.resolve({ rows: [['shared-1']] });
+    }
     queries.push({ sql: query, params });
     return Promise.resolve({ rows: result });
   });
@@ -182,6 +186,52 @@ describe('TasksRepository list ordering and due filters', () => {
       expect(taskWhere(rows.sql)).toContain(condition);
     },
   );
+});
+
+describe('TasksRepository shared rows from other workspaces', () => {
+  const filter = (query: string) =>
+    query.match(/ where (.+?)(?= order by |$)/)![1]!.replace(/\$\d+/g, '$n');
+
+  it('leaves the SQL unchanged without the flag', async () => {
+    expect((await listTasks({ includeShared: false })).queries).toEqual(
+      (await listTasks()).queries,
+    );
+  });
+
+  it('adds only explicit memberships elsewhere, to rows and totals', async () => {
+    const own = await listTasks();
+    const shared = await listTasks({ includeShared: true });
+    for (const key of ['rows', 'totals'] as const) {
+      expect(filter(shared[key].sql)).toBe(
+        filter(own[key].sql)
+          .replace(
+            '"tasks"."tenant_id" = $n and',
+            '("tasks"."tenant_id" = $n or ("tasks"."id" in ($n) and "tasks"."created_by" <> $n)) and',
+          )
+          .replace(
+            '"task_members"."tenant_id" = $n',
+            '"task_members"."tenant_id" = "tasks"."tenant_id"',
+          ),
+      );
+      expect(shared[key].params.slice(0, 5)).toEqual([
+        'tenant-1',
+        'shared-1',
+        'user-1',
+        'user-1',
+        'user-1',
+      ]);
+    }
+  });
+
+  it('sorts rows from other workspaces by the shared label', async () => {
+    const { rows } = await listTasks({
+      includeShared: true,
+      sortBy: 'linkedTo',
+    });
+    expect(rows.sql).toMatch(
+      /order by lower\(case when "tasks"\."tenant_id" <> \$\d+ then 'Shared with you' else case /,
+    );
+  });
 });
 
 describe('TasksRepository linked labels after paging', () => {

@@ -39,6 +39,7 @@ const store = vi.hoisted(() => {
 });
 const hookMocks = vi.hoisted(() => ({
   useNotes: vi.fn(),
+  includeShared: vi.fn(),
   useModules: vi.fn(),
   useProjects: vi.fn(),
   pagination: {
@@ -184,10 +185,11 @@ vi.mock("@/api/hooks", async () => {
       projectId?: string,
       page = 1,
       _enabled = true,
-      options?: { search?: string },
+      options?: { search?: string; includeShared?: boolean },
     ) => {
       void _enabled;
       hookMocks.useNotes(tenantId, projectId, page);
+      hookMocks.includeShared(options?.includeShared);
 
       const notes = useSyncExternalStore(store.subscribe, store.getNotes);
 
@@ -285,6 +287,31 @@ describe("DailyNotesPage", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
       },
     ]);
+  });
+
+  it("limits a note from another workspace to what an invitee may do", () => {
+    const shared = {
+      ...store.getNotes()[0],
+      tenantId: "workspace-2",
+      createdBy: "user-other",
+      visibility: "Shared",
+    };
+    store.setNotes([
+      { ...shared, projectId: "their-project" },
+      { ...shared, id: "note-2", title: "Their general note" },
+    ]);
+
+    renderPage();
+
+    expect(hookMocks.includeShared).toHaveBeenCalledWith(true);
+    expect(screen.getAllByText("Shared with you")).toHaveLength(2);
+    expect(screen.queryByText("Unknown project")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Pin|Unpin|Delete) / })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Edit Initial observations" }),
+    ).toHaveAttribute("href", "/daily-notes/note-1?edit=true");
+    expect(screen.queryByTestId("timer-note-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("timer-note-2")).toBeInTheDocument();
   });
 
   it("lists notes using the flat table layout shared with Projects/Papers/Tasks", () => {
@@ -634,4 +661,6 @@ describe("DailyNotesPage", () => {
   });
 });
 
-vi.mock("@/components/time-tracking/work-timer-controls", () => ({ WorkTimerControls: () => null }));
+vi.mock("@/components/time-tracking/work-timer-controls", () => ({
+  WorkTimerControls: ({ targetId }: { targetId: string }) => <span data-testid={`timer-${targetId}`} />,
+}));

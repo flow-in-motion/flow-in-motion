@@ -64,6 +64,17 @@ export class ProjectScopedPaginationQueryDto extends PaginationQueryDto {
   )
   @IsBoolean()
   projectOnly?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Also list items shared with the caller from other workspaces',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  includeShared?: boolean;
 }
 
 export class LinkedWorkPaginationQueryDto extends IntersectionType(

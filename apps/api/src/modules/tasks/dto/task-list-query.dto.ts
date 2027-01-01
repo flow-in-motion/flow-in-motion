@@ -28,7 +28,7 @@ const DUE_FILTERS = ['overdue', '7', '14', '30', 'none'] as const;
 
 export type TaskListOrderOptions = Pick<
   TaskListQueryDto,
-  'sortBy' | 'sortDirection' | 'due' | 'today'
+  'sortBy' | 'sortDirection' | 'due' | 'today' | 'includeShared'
 > & { calendar?: CalendarRange };
 
 function parseSelections(value: unknown): unknown {

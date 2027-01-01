@@ -31,6 +31,7 @@ import {
   useDeleteMyTask,
   useUpdateModule,
   useUpdateMyModule,
+  useUpdateMyNote,
   useUpdateMyProject,
   useUpdateProject,
   useUpdateMyTask,
@@ -145,6 +146,18 @@ describe("'My*' mutations invalidate the matching tenant-scoped list", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(queryClient.getQueryState(apiKeys.tasks(tenantId))?.isInvalidated).toBe(true);
+  });
+
+  it("useUpdateMyNote invalidates apiKeys.notes(tenantId)", async () => {
+    const queryClient = makeQueryClient();
+    queryClient.setQueryData(apiKeys.notes(tenantId), []);
+
+    const { result } = renderHook(() => useUpdateMyNote(), {
+      wrapper: wrapperFor(queryClient),
+    });
+    await result.current.mutateAsync({ noteId: "resource-1", input: { title: "Updated" } });
+
+    expect(queryClient.getQueryState(apiKeys.notes(tenantId))?.isInvalidated).toBe(true);
   });
 
   it("useDeleteMyTask invalidates apiKeys.tasks(tenantId)", async () => {

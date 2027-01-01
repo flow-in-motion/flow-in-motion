@@ -49,6 +49,22 @@ describe("list request costs and scope", () => {
     expect(get.mock.calls[1][1].params.query.moduleId).toBe("paper-25");
   });
 
+  it.each([useTasks, useNotes])("sends includeShared and keeps placeholder rows within one flag value", async (useLinkedWork) => {
+    const { result, rerender } = renderHook(
+      ({ page, includeShared }) => useLinkedWork("tenant-a", undefined, page, true, { includeShared }),
+      { wrapper, initialProps: { page: 1, includeShared: true } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(get.mock.calls[0][1].params.query).toHaveProperty("includeShared", true);
+    get.mockImplementation(() => new Promise(() => {}));
+    rerender({ page: 2, includeShared: true });
+    expect(result.current.data).toBeDefined();
+    rerender({ page: 2, includeShared: false });
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    expect(get.mock.calls[2][1].params.query).not.toHaveProperty("includeShared");
+  });
+
   it.each([useMyProject, useMyModule])("reuses an exact-record lookup when its detail page opens", async (useRecord) => {
     get.mockResolvedValue({ data: { id: "record-24", title: "Older record" } });
     const first = renderHook(() => useRecord("record-24"), { wrapper });

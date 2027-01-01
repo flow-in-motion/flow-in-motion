@@ -14,6 +14,7 @@ import {
   listPageSize,
   paginationOffset,
 } from '../../../common/pagination';
+import type { ProjectListOptions } from '../dto/list-projects.dto';
 import type { ProjectArchiveMode } from '../dto/archive-project.dto';
 
 const ARCHIVE_RETENTION_DAYS = 14;
@@ -53,6 +54,35 @@ export class ProjectsService {
     return {
       generalProject: generalRow ? (shaped[0] ?? null) : null,
       data: generalRow ? shaped.slice(1) : shaped,
+      summary,
+      meta: buildPaginationMeta(requestedPage, limit, totalItems),
+    };
+  }
+
+  /** The Projects page: General sits with the other projects in one list. */
+  async listPage(
+    tenantId: string,
+    callerUserId: string,
+    page: number,
+    pageSize: number | 'all',
+    search: string | undefined,
+    options: ProjectListOptions,
+  ) {
+    const limit = listPageSize(pageSize);
+    const requestedPage = pageSize === 'all' ? 1 : page;
+    const { data, totalItems, summary } = await this.repository.findListPage(
+      tenantId,
+      callerUserId,
+      paginationOffset(requestedPage, limit),
+      limit,
+      search,
+      options,
+    );
+    assertAllFits(pageSize, totalItems);
+
+    return {
+      generalProject: null,
+      data: await this.withDisplayValues(data, callerUserId),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };

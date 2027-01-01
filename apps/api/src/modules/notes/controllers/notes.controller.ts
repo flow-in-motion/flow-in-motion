@@ -70,6 +70,7 @@ export class NotesController {
       query.projectOnly ?? false,
       query.moduleId,
       calendarRange(query),
+      query.includeShared,
     );
   }
 

@@ -13,6 +13,8 @@ import TasksPage from "@/pages/tasks";
 const hookMocks = vi.hoisted(() => ({
   useTasks: vi.fn(),
   updateTask: vi.fn(),
+  updateMyTask: vi.fn(),
+  includeShared: vi.fn(),
   search: vi.fn(),
   filters: vi.fn(),
   sortRequests: vi.fn(),
@@ -162,6 +164,7 @@ vi.mock("@/api/hooks", async () => {
         sortDirection?: SortDirection;
         due?: string;
         today?: string;
+        includeShared?: boolean;
       },
     ) => {
       void enabled;
@@ -170,6 +173,7 @@ vi.mock("@/api/hooks", async () => {
         options?.statuses?.length === 1 &&
         options.statuses[0] === "Complete";
 
+      hookMocks.includeShared({ completed: isCompletedQuery, includeShared: options?.includeShared });
       hookMocks.sortRequests({
         completed: isCompletedQuery, page, sortBy: options?.sortBy, sortDirection: options?.sortDirection,
       });
@@ -275,6 +279,9 @@ vi.mock("@/api/hooks", async () => {
     useUpdateTask: () => ({
       mutateAsync: hookMocks.updateTask,
     }),
+    useUpdateMyTask: () => ({
+      mutateAsync: hookMocks.updateMyTask,
+    }),
     useDeleteTask: () => ({
       mutateAsync: vi.fn(async (taskId: string) => {
         store.setTasks(store.getTasks().filter((item) => item.id !== taskId));
@@ -342,6 +349,8 @@ describe("TasksPage", () => {
     fixtures.modules = [];
     hookMocks.useTasks.mockClear();
     hookMocks.updateTask.mockReset();
+    hookMocks.updateMyTask.mockReset();
+    hookMocks.includeShared.mockClear();
     hookMocks.updateTask.mockImplementation(
       async ({
         taskId,
@@ -1186,6 +1195,54 @@ describe("TasksPage", () => {
         name: "Edit Submit interim safety report to IRB",
       }),
     ).toHaveAttribute("href", "/tasks/task-1?edit=true");
+  });
+
+  it("asks for tasks shared from other workspaces in both lists", () => {
+    renderTasks();
+
+    for (const completed of [false, true]) {
+      expect(hookMocks.includeShared).toHaveBeenCalledWith({ completed, includeShared: true });
+    }
+  });
+
+  it("limits a task from another workspace to what an invitee may do", async () => {
+    const shared = {
+      ...store.getTasks()[0],
+      tenantId: "workspace-2",
+      projectId: "their-project",
+      linkedToLabel: "Unknown project",
+      createdBy: "user-other",
+    };
+    store.setTasks([shared, { ...shared, id: "task-2", title: "Their finished task", status: "Complete" }]);
+    renderTasks();
+    const title = shared.title;
+
+    expect(screen.getByText("Shared with you")).toBeVisible();
+    expect(screen.queryByText("Unknown project")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: `Delete ${title}` })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `Edit ${title}` })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("combobox", { name: `Change priority for ${title}` }));
+    fireEvent.click(screen.getByRole("option", { name: "Low" }));
+    await waitFor(() =>
+      expect(hookMocks.updateMyTask).toHaveBeenLastCalledWith({
+        taskId: "task-1",
+        input: { priority: "Low" },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Completed tasks/ }));
+    const completed = within(screen.getByRole("region", { name: /^Completed tasks/ }));
+    expect(completed.getByText("Shared with you")).toBeVisible();
+    fireEvent.click(completed.getByRole("combobox", { name: "Change status for Their finished task" }));
+    fireEvent.click(screen.getByRole("option", { name: "To do" }));
+    await waitFor(() =>
+      expect(hookMocks.updateMyTask).toHaveBeenLastCalledWith({
+        taskId: "task-2",
+        input: { status: "To do" },
+      }),
+    );
+    expect(hookMocks.updateTask).not.toHaveBeenCalled();
   });
 
   it("deletes a task after confirmation", async () => {

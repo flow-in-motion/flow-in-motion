@@ -15,7 +15,6 @@ import ProjectsPage from "@/pages/projects";
 const fixtures = vi.hoisted(() => ({
   tenantId: "workspace-1",
   projects: [] as Record<string, unknown>[],
-  modules: [] as Record<string, unknown>[],
   project: {
     id: "PRJ-101",
     displayId: "PRJ-101",
@@ -34,20 +33,8 @@ const fixtures = vi.hoisted(() => ({
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     role: "Owner",
-  },
-  module: {
-    id: "module-1",
-    displayId: "MOD-1",
-    tenantId: "workspace-1",
-    projectId: "PRJ-101",
-    title: "Assay setup",
-    description: null,
-    tag: null,
-    status: "Active",
-    assignedToUserId: null,
-    archivedAt: null,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
+    paperCount: 43,
+    noteCount: 27,
   },
   task: {
     id: "task-1",
@@ -83,6 +70,7 @@ const fixtures = vi.hoisted(() => ({
 }));
 const hookMocks = vi.hoisted(() => ({
   useProjects: vi.fn(),
+  projectsOptions: vi.fn(),
   updateProject: vi.fn(),
   updateProjectRole: vi.fn(),
   pagination: {
@@ -124,23 +112,13 @@ vi.mock("@/api/hooks", () => ({
     data: { id: fixtures.tenantId },
     isPending: false,
   }),
-  useProjects: (tenantId: string, page = 1) => {
+  useProjects: (tenantId: string, page = 1, _enabled?: boolean, options?: Record<string, unknown>) => {
     hookMocks.useProjects(tenantId, page);
+    hookMocks.projectsOptions(options);
 
     return {
       data: {
-        generalProject: {
-          ...fixtures.project,
-          id: "PRJ-GENERAL",
-          displayId: "PRJ-0001",
-          title: "General",
-          description: null,
-          researchArea: null,
-          status: null,
-          importance: null,
-          scheduledFor: null,
-          dueDate: null,
-        },
+        generalProject: null,
         data: fixtures.projects,
         meta: {
           page,
@@ -169,7 +147,7 @@ vi.mock("@/api/hooks", () => ({
     isPending: false,
   }),
   useCreateProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateProject: () => ({
+  useUpdateMyProject: () => ({
     mutateAsync: hookMocks.updateProject,
     isPending: false,
   }),
@@ -185,11 +163,11 @@ vi.mock("@/api/hooks", () => ({
   useTrackEvent: () => vi.fn(),
   useModules: () => ({
     data: {
-      data: fixtures.modules,
+      data: [],
       meta: {
         page: 1,
         pageSize: 20,
-        totalItems: fixtures.modules.length,
+        totalItems: 0,
         totalPages: 1,
       },
     },
@@ -246,12 +224,13 @@ function renderPage() {
   );
 }
 
+const lastOptions = () => hookMocks.projectsOptions.mock.lastCall![0];
+
 describe("ProjectsPage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.localStorage?.clear();
     fixtures.projects = [fixtures.project];
-    fixtures.modules = [fixtures.module];
     hookMocks.useProjects.mockClear();
     hookMocks.updateProject.mockReset();
     hookMocks.updateProject.mockResolvedValue(fixtures.project);
@@ -280,6 +259,23 @@ describe("ProjectsPage", () => {
 
     expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
+  it("offers 20, 50, 100 and All, returns to page one and remembers the choice", () => {
+    const view = render(<MemoryRouter><ProjectsPage /></MemoryRouter>);
+    const selector = () => screen.getByRole("combobox", { name: "Items per page" });
+    expect([...selector().querySelectorAll("option")].map((option) => option.value)).toEqual(["20", "50", "100", "all"]);
+    expect(lastOptions().pageSize).toBe(20);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(selector(), { target: { value: "all" } });
+    expect(hookMocks.useProjects).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
+    expect(lastOptions().pageSize).toBe("all");
+
+    view.unmount();
+    render(<MemoryRouter><ProjectsPage /></MemoryRouter>);
+    expect(selector()).toHaveValue("all");
+    expect(lastOptions().pageSize).toBe("all");
+  });
+
   it("provides a direct edit action for each project row", () => {
     renderPage();
 
@@ -302,43 +298,52 @@ describe("ProjectsPage", () => {
     expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ kind: "set", value: [] });
   });
 
-  it("combines selected project options and clears both filters", () => {
-    fixtures.projects.push(
-      { ...fixtures.project, id: "completed", title: "Completed study", status: "Complete", role: "Collaborator" },
-      { ...fixtures.project, id: "parked", title: "Parked study", status: "Parked" },
-      { ...fixtures.project, id: "lead", title: "Lead study", role: "Lead" },
-    );
+  it("asks the server to filter every project and clears both filters", () => {
     renderPage();
 
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Filter by statuses" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Complete" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    expect(screen.getByRole("button", { name: /^Filter by statuses/ })).toHaveTextContent("Status: Active, Complete");
-    expect(screen.getByRole("link", { name: "Completed study" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Lead study" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
-
     fireEvent.keyDown(screen.getByRole("button", { name: "Filter by roles" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Owner" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Collaborator" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Completed study" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Lead study" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
+
+    expect(lastOptions()).toMatchObject({ statuses: ["Active", "Complete"], roles: ["Owner"] });
+    expect(hookMocks.useProjects).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByText("All statuses")).toBeInTheDocument();
     expect(screen.getByText("All roles")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Lead study" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Parked study" })).toBeInTheDocument();
+    expect(lastOptions()).toMatchObject({ statuses: [], roles: [] });
+  });
+
+  it("searches every project on the server from page one", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByPlaceholderText("Search projects…"), { target: { value: " telco " } });
+
+    await waitFor(() => expect(lastOptions().search).toBe("telco"));
+    expect(hookMocks.useProjects).toHaveBeenLastCalledWith(fixtures.tenantId, 1);
+  });
+
+  it("lists shared projects without the owner's controls", async () => {
+    fixtures.projects = [
+      { ...fixtures.project, id: "shared", tenantId: "workspace-2", title: "Shared study", role: "Collaborator" },
+    ];
+    renderPage();
+
+    expect(lastOptions().includeShared).toBe(true);
+    expect(screen.getByText("Shared with you")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shared study" })).toHaveAttribute("href", "/projects/shared");
+    expect(screen.queryByRole("button", { name: "Delete Shared study" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage collaborators for Shared study" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Change role for Shared study" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Change status for Shared study" })).toBeEnabled();
   });
 
   it("restores selected project statuses after remounting", () => {
-    fixtures.projects.push(
-      { ...fixtures.project, id: "parked", title: "Parked study", status: "Parked" },
-    );
     const view = renderPage();
     fireEvent.keyDown(screen.getByRole("button", { name: "Filter by statuses" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Active" }));
@@ -348,8 +353,7 @@ describe("ProjectsPage", () => {
 
     renderPage();
     expect(screen.getByRole("button", { name: /^Filter by statuses/ })).toHaveTextContent("Status: Active, Complete");
-    expect(screen.getByRole("link", { name: fixtures.project.title })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Parked study" })).not.toBeInTheDocument();
+    expect(lastOptions().statuses).toEqual(["Active", "Complete"]);
   });
 
   it("keeps My Role close to the project without dropping or reordering columns", () => {
@@ -411,6 +415,7 @@ describe("ProjectsPage", () => {
   });
 
   it("shows General together with the other projects", () => {
+    fixtures.projects.push({ ...fixtures.project, id: "PRJ-GENERAL", title: "General" });
     renderPage();
 
     expect(screen.queryByText("General workspace")).not.toBeInTheDocument();
@@ -495,34 +500,14 @@ describe("ProjectsPage", () => {
       ),
     ).toBeInTheDocument();
 
-    const columnValues = within(projectRow).getAllByText("1");
-    expect(columnValues.length).toBeGreaterThanOrEqual(2);
+    expect(within(projectRow).getByText("43")).toBeInTheDocument();
+    expect(within(projectRow).getByText("27")).toBeInTheDocument();
   });
 
-  it("shows a Papers column with the linked paper count, and no Progress column", () => {
-    fixtures.modules = [
-      fixtures.module,
-      {
-        ...fixtures.module,
-        id: "module-2",
-        displayId: "MOD-2",
-        title: "Second paper",
-      },
-    ];
+  it("shows a Papers column and no Progress column", () => {
     renderPage();
-
-    expect(
-      screen.getByRole("button", { name: "Sort by Papers" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Sort by Progress" }),
-    ).not.toBeInTheDocument();
-
-    const projectLink = screen.getByRole("link", {
-      name: "Enzyme Kinetics Inhibition Study Across Temperature Gradients",
-    });
-    const projectRow = projectLink.closest(".grid") as HTMLElement;
-    expect(within(projectRow).getByText("2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sort by Papers" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sort by Progress" })).not.toBeInTheDocument();
   });
 
   it("describes sorting the Papers column by count", () => {
@@ -536,62 +521,14 @@ describe("ProjectsPage", () => {
     expect(screen.queryByText("Fewest first")).not.toBeInTheDocument();
   });
 
-  it("sorts by column, toggling direction on repeated clicks", () => {
-    fixtures.projects = [
-      {
-        ...fixtures.project,
-        id: "PRJ-C",
-        displayId: "PRJ-C",
-        title: "Charlie project",
-        dueDate: "2026-08-03",
-      },
-      {
-        ...fixtures.project,
-        id: "PRJ-A",
-        displayId: "PRJ-A",
-        title: "Alpha project",
-        dueDate: "2026-08-01",
-      },
-      {
-        ...fixtures.project,
-        id: "PRJ-B",
-        displayId: "PRJ-B",
-        title: "Bravo project",
-        dueDate: "2026-08-02",
-      },
-    ];
+  it("sorts every project on the server, toggling direction on repeated clicks", () => {
     renderPage();
-
-    const titleOrder = () =>
-      screen
-        .getAllByRole("link")
-        .map((el) => el.textContent)
-        .filter((text): text is string =>
-          ["Alpha project", "Bravo project", "Charlie project"].includes(
-            text ?? "",
-          ),
-        );
-
-    // Default sort is by Due Date, ascending.
-    expect(titleOrder()).toEqual([
-      "Alpha project",
-      "Bravo project",
-      "Charlie project",
-    ]);
+    expect(lastOptions()).toMatchObject({ sortBy: "due", sortDirection: "asc" });
 
     fireEvent.click(screen.getByRole("button", { name: "Sort by Project" }));
-    expect(titleOrder()).toEqual([
-      "Alpha project",
-      "Bravo project",
-      "Charlie project",
-    ]);
-
+    expect(lastOptions()).toMatchObject({ sortBy: "project", sortDirection: "asc" });
     fireEvent.click(screen.getByRole("button", { name: "Sort by Project" }));
-    expect(titleOrder()).toEqual([
-      "Charlie project",
-      "Bravo project",
-      "Alpha project",
-    ]);
+    expect(lastOptions()).toMatchObject({ sortBy: "project", sortDirection: "desc" });
   });
 });
 

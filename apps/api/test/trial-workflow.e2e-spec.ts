@@ -12,6 +12,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import type { ExportCollections } from '../src/modules/data-export/data-export.types';
 import { registerNoteInvitationTests } from './note-invitation-access';
+import { registerSharedListTests } from './shared-lists';
 
 /**
  * Runs the complete API as the least-privileged runtime login on a freshly
@@ -693,6 +694,7 @@ describeWithPostgres('trial workflows on PostgreSQL', () => {
     expect(moved.moduleId).toBe(standalone);
   });
 
+  registerSharedListTests(() => ({ tenant, owner, data, register, call }));
   registerNoteInvitationTests(() => ({
     tenant,
     owner,

@@ -9,6 +9,10 @@ import { ProjectModulesRepository } from './project-modules.repository';
 function setup() {
   const queries: { sql: string; params: unknown[] }[] = [];
   const db = drizzle((sql, params) => {
+    // The caller's shared paper IDs are looked up before the list itself.
+    if (sql.startsWith('select "module_id" from "module_collaborators"')) {
+      return Promise.resolve({ rows: [['shared-1']] });
+    }
     queries.push({ sql, params });
     return Promise.resolve({ rows: [] });
   });
@@ -243,5 +247,120 @@ describe('Dashboard journal search and R&R totals', () => {
     expect(queries[1]!.sql).toContain(
       '"module_submissions"."tenant_id" = "modules"."tenant_id"',
     );
+  });
+});
+
+describe('ProjectModulesRepository shared papers', () => {
+  async function listQueries(includeShared: boolean) {
+    const { queries, repository } = setup();
+    await repository.findVisibleActiveByTenant(
+      'tenant-1',
+      'user-1',
+      0,
+      20,
+      undefined,
+      'aged care',
+      'project',
+      'asc',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [],
+      false,
+      includeShared,
+    );
+    return queries;
+  }
+  const explicitShare =
+    '("modules"."tenant_id" = $2 or ("modules"."id" in ($3) and "modules"."created_by" is distinct from $4))';
+
+  it('stays inside the workspace without the flag', async () => {
+    const [data, totals] = await listQueries(false);
+
+    for (const query of [data!, totals!]) {
+      expect(query.sql).toContain('"modules"."tenant_id" = $');
+      expect(query.sql).not.toContain('is distinct from');
+      expect(query.sql).not.toContain('"project_collaborators"');
+    }
+  });
+
+  it('adds only explicit collaborations, keeping access and archive checks', async () => {
+    const { queries, repository } = setup();
+    await repository.findVisibleActiveByTenant(
+      'tenant-1',
+      'user-1',
+      0,
+      20,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [],
+      false,
+      true,
+    );
+    const [data, totals] = queries;
+
+    for (const query of [data!, totals!]) {
+      expect(query.sql.replace(/\$\d+/g, '$')).toContain(
+        explicitShare.replace(/\$\d+/g, '$'),
+      );
+      expect(query.sql).toContain(
+        '"modules"."archived_at" is null and public.paper_parent_active("modules"."id")',
+      );
+      expect(query.sql).toContain('"modules"."project_id" is null');
+    }
+  });
+
+  it('rates each paper against the stages of its own workspace', async () => {
+    const { queries, repository } = setup();
+    await repository.findVisibleActiveByTenant(
+      'tenant-1',
+      'user-1',
+      0,
+      20,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ['Unassigned'],
+      undefined,
+      undefined,
+      undefined,
+      [],
+      false,
+      true,
+    );
+    for (const query of queries) {
+      expect(query.sql).toContain('stage.tenant_id = "modules"."tenant_id"');
+      expect(query.sql).toContain('), 0)::int = 0');
+    }
+  });
+
+  it('only sorts and searches by project titles the caller may see', async () => {
+    const [data, totals] = await listQueries(true);
+
+    // Sort and search in the data query, search in the totals query.
+    expect(data!.sql.split('from "project_collaborators"')).toHaveLength(3);
+    expect(totals!.sql.split('from "project_collaborators"')).toHaveLength(2);
+  });
+
+  it('only returns other-workspace titles for projects the caller can open', async () => {
+    const { queries, repository } = setup();
+
+    await repository.findActiveProjectTitles('tenant-1', ['p1'], 'user-1');
+
+    expect(queries[0]!.sql).toContain(
+      '("projects"."tenant_id" = $1 or "projects"."user_id" = $2 or exists (',
+    );
+    expect(queries[0]!.sql).toContain('"project_collaborators"."user_id" = $3');
   });
 });

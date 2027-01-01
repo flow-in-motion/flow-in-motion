@@ -20,6 +20,7 @@ import {
   inArray,
   isNull,
   lt,
+  ne,
   or,
   sql,
   type SQLWrapper,
@@ -41,7 +42,10 @@ const linkedToSortLabel = sql<string>`case
     else 'General'
   end`;
 
-function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
+function taskListOrder(
+  { sortBy, sortDirection, includeShared }: TaskListOrderOptions,
+  tenantId: string,
+) {
   const defaultOrder = [desc(tasks.createdAt), desc(tasks.id)];
   if (!sortBy) return defaultOrder;
 
@@ -55,7 +59,10 @@ function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
   const sortKeys = {
     task: title,
     description: sql`case when btrim(${tasks.description}) <> '' then lower(${tasks.description}) end`,
-    linkedTo: sql`lower(${linkedToSortLabel})`,
+    // Rows from another workspace never show their parent's name.
+    linkedTo: includeShared
+      ? sql`lower(case when ${tasks.tenantId} <> ${tenantId} then 'Shared with you' else ${linkedToSortLabel} end)`
+      : sql`lower(${linkedToSortLabel})`,
     status: statusRank,
     priority: priorityRank,
     due: tasks.dueDate,
@@ -165,6 +172,7 @@ export class TasksRepository {
     moduleId?: string,
     options: TaskListOrderOptions = {},
   ) {
+    const { includeShared } = options;
     const accessCondition = or(
       eq(tasks.createdBy, callerUserId),
       exists(
@@ -173,7 +181,9 @@ export class TasksRepository {
           .from(taskMembers)
           .where(
             and(
-              eq(taskMembers.tenantId, tenantId),
+              includeShared
+                ? eq(taskMembers.tenantId, tasks.tenantId)
+                : eq(taskMembers.tenantId, tenantId),
               eq(taskMembers.taskId, tasks.id),
               eq(taskMembers.userId, callerUserId),
             ),
@@ -181,8 +191,25 @@ export class TasksRepository {
       ),
     );
 
+    // Looked up first, so the list never scans other workspaces' tasks.
+    const sharedIds = includeShared
+      ? (
+          await this.drizzle.db
+            .select({ id: taskMembers.taskId })
+            .from(taskMembers)
+            .where(eq(taskMembers.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
     const conditions = [
-      eq(tasks.tenantId, tenantId),
+      sharedIds.length
+        ? or(
+            eq(tasks.tenantId, tenantId),
+            and(
+              inArray(tasks.id, sharedIds),
+              ne(tasks.createdBy, callerUserId),
+            ),
+          )
+        : eq(tasks.tenantId, tenantId),
       accessCondition,
       this.activeParentCondition(),
     ];
@@ -312,7 +339,7 @@ export class TasksRepository {
     const [data, countResult] = await Promise.all([
       orderedRows
         .where(whereCondition)
-        .orderBy(...taskListOrder(options))
+        .orderBy(...taskListOrder(options, tenantId))
         .limit(limit)
         .offset(offset),
 

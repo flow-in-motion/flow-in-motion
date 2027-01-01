@@ -206,16 +206,19 @@ export class ProjectModulesService {
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
     searchJournals = false,
+    includeShared = false,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
     const offset = paginationOffset(requestedPage, limit);
-    // Only the Unassigned filter needs the workspace's visible stage list.
-    const visibleStageValues = stages?.includes(UNASSIGNED_STAGE_FILTER)
-      ? (await this.enumRepository.findEffectiveModuleStages(tenantId))
-          .filter((stage) => !stage.hidden)
-          .map((stage) => stage.value)
-      : [];
+    // Only the Unassigned filter needs the workspace's visible stage list. With
+    // shared papers, each row is checked against its own workspace instead.
+    const visibleStageValues =
+      !includeShared && stages?.includes(UNASSIGNED_STAGE_FILTER)
+        ? (await this.enumRepository.findEffectiveModuleStages(tenantId))
+            .filter((stage) => !stage.hidden)
+            .map((stage) => stage.value)
+        : [];
 
     const { data, totalItems, summary } =
       await this.repository.findVisibleActiveByTenant(
@@ -234,6 +237,7 @@ export class ProjectModulesService {
         currentlyWithInvitationIds,
         visibleStageValues,
         searchJournals,
+        includeShared,
       );
 
     assertAllFits(pageSize, totalItems);
@@ -243,16 +247,26 @@ export class ProjectModulesService {
       this.repository.findActiveProjectTitles(
         tenantId,
         data.flatMap((paper) => (paper.projectId ? [paper.projectId] : [])),
+        includeShared ? callerUserId : undefined,
       ),
     ]);
 
     return {
-      data: modulesWithDisplayValues.map((paper) => ({
-        ...paper,
-        projectLabel: paper.projectId
-          ? (projectTitles.get(paper.projectId) ?? 'Unknown project')
-          : 'Independent paper',
-      })),
+      data: modulesWithDisplayValues.map((paper) => {
+        const title = paper.projectId
+          ? projectTitles.get(paper.projectId)
+          : undefined;
+        return {
+          ...paper,
+          // Null for a shared paper with no project title the caller may see.
+          projectLabel:
+            includeShared && paper.tenantId !== tenantId
+              ? (title ?? null)
+              : paper.projectId
+                ? (title ?? 'Unknown project')
+                : 'Independent paper',
+        };
+      }),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
