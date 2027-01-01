@@ -7,6 +7,7 @@ describe('ProjectsController', () => {
   let controller: ProjectsController;
   let projectsService: {
     listActive: jest.Mock;
+    listPage: jest.Mock;
     findOne: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
@@ -17,6 +18,7 @@ describe('ProjectsController', () => {
   beforeEach(() => {
     projectsService = {
       listActive: jest.fn(),
+      listPage: jest.fn(),
       findOne: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -77,6 +79,32 @@ describe('ProjectsController', () => {
         'telco',
       );
     });
+  });
+
+  it('sorts, filters and includes shared projects only when sortBy is sent', async () => {
+    const query = {
+      page: 2,
+      pageSize: 50,
+      search: ' telco ',
+      sortBy: 'papers' as const,
+      statuses: ['Active'],
+      includeShared: true,
+    };
+    await controller.list('tenant-1', req, query);
+
+    expect(projectsService.listPage).toHaveBeenCalledWith(
+      'tenant-1',
+      'user-1',
+      2,
+      50,
+      'telco',
+      expect.objectContaining({
+        sortBy: 'papers',
+        statuses: ['Active'],
+        includeShared: true,
+      }),
+    );
+    expect(projectsService.listActive).not.toHaveBeenCalled();
   });
 
   describe('findOne', () => {

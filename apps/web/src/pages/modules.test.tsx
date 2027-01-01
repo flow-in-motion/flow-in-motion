@@ -22,6 +22,7 @@ type ModuleFixture = {
   status: string | null;
   priority?: string | null;
   pipelineStage: string | null;
+  stageProgress?: number;
   dueDate: string | null;
   assignedToUserId: string | null;
   assignedToInvitationId?: string | null;
@@ -65,6 +66,7 @@ const hookMocks = vi.hoisted(() => ({
   useModules: vi.fn(),
   useModulesOptions: vi.fn(),
   updateModule: vi.fn(),
+  updateMyModule: vi.fn(),
   createPaperSubmission: vi.fn(),
   createdModuleInput: vi.fn(),
   createDraftInvitation: vi.fn(),
@@ -280,9 +282,12 @@ vi.mock("@/api/hooks", async () => {
         data: {
           data: moduleRows.map((module) => ({
             ...module,
-            projectLabel: module.projectId
-              ? (projectTitles.get(module.projectId) ?? "Unknown project")
-              : "Independent paper",
+            projectLabel:
+              module.tenantId !== fixtures.tenantId
+                ? (projectTitles.get(module.projectId ?? "") ?? null)
+                : module.projectId
+                  ? (projectTitles.get(module.projectId) ?? "Unknown project")
+                  : "Independent paper",
           })),
           meta: {
             page,
@@ -337,6 +342,10 @@ vi.mock("@/api/hooks", async () => {
     }),
     useUpdateModule: () => ({
       mutateAsync: hookMocks.updateModule,
+      isPending: false,
+    }),
+    useUpdateMyModule: () => ({
+      mutateAsync: hookMocks.updateMyModule,
       isPending: false,
     }),
     useCreatePaperSubmission: () => ({
@@ -444,6 +453,7 @@ describe("ModulesPage", () => {
     hookMocks.useModules.mockClear();
     hookMocks.useModulesOptions.mockClear();
     hookMocks.updateModule.mockReset();
+    hookMocks.updateMyModule.mockReset();
     hookMocks.createDraftInvitation.mockReset();
     hookMocks.createdModuleInput.mockReset();
     hookMocks.useModuleCollaborators.mockClear();
@@ -1930,5 +1940,85 @@ describe("ModulesPage", () => {
         }),
       ),
     );
+  });
+
+  it("asks the API for papers shared from other workspaces", () => {
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    expect(hookMocks.useModulesOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ includeShared: true }),
+    );
+  });
+
+  it("limits a shared paper to what a collaborator may do", async () => {
+    store.setModules([
+      {
+        ...store.getModules()[0],
+        tenantId: "workspace-2",
+        projectId: "project-private",
+        stageProgress: 31,
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Shared with you")).toBeInTheDocument();
+    // Measured against the owner's stages, not this workspace's.
+    expect(screen.getByText("31%")).toBeInTheDocument();
+    expect(screen.queryByText("Independent paper")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Unknown project" }),
+    ).not.toBeInTheDocument();
+    for (const name of [
+      "Delete Literature synthesis",
+      "Start timer for Literature synthesis",
+    ]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(
+      screen.queryByRole("combobox", {
+        name: "Change stage for Literature synthesis",
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Concept & Ideation")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("combobox", {
+        name: "Change status for Literature synthesis",
+      }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Parked" }));
+
+    await waitFor(() =>
+      expect(hookMocks.updateMyModule).toHaveBeenCalledWith({
+        moduleId: "module-1",
+        input: { status: "Parked" },
+      }),
+    );
+    expect(hookMocks.updateModule).not.toHaveBeenCalled();
+  });
+
+  it("keeps the timer on a shared paper that has no project", () => {
+    store.setModules([{ ...store.getModules()[0], tenantId: "workspace-2" }]);
+
+    render(
+      <MemoryRouter>
+        <ModulesPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Start timer for Literature synthesis",
+      }),
+    ).toBeInTheDocument();
   });
 });

@@ -149,11 +149,12 @@ describe("UserMenu", () => {
           }),
         ).toBeInTheDocument();
       });
-  it("keeps Usage, Export and Trash beside Settings in the profile menu", () => {
+  it("keeps Export and Trash beside Settings and hides Usage before trial approval", () => {
     render(<MemoryRouter><UserMenu /></MemoryRouter>);
-    for (const [name, href] of [["Settings", "/settings"], ["Usage", "/usage"], ["Export", "/export"], ["Trash", "/projects/archive"]]) {
+    for (const [name, href] of [["Settings", "/settings"], ["Export", "/export"], ["Trash", "/projects/archive"]]) {
       expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
     }
+    expect(screen.queryByRole("link", { name: "Usage" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
 

@@ -5,7 +5,7 @@ import {
 
 export default function PrivacyPage() {
   return (
-    <LegalPageLayout title="Privacy Policy" lastUpdated="19 October 2026">
+    <LegalPageLayout title="Privacy Policy" lastUpdated="1 January 2027">
       <LegalSection title="1. Overview">
         <p>
           This Privacy Policy explains what information Research in Motion
@@ -38,9 +38,15 @@ export default function PrivacyPage() {
           <li>
             <strong>Content you create.</strong> Projects, papers, tasks, notes,
             conference submissions, funding records, pipeline stages and any
-            descriptions or comments you add to them, along with a history of
-            changes to papers (for example, when a paper moves to a new stage
-            and who moved it).
+            descriptions or comments you add to them, time you log, calendar
+            events, higher degree research student records, reviews and
+            examinations, and service and ethics records.
+          </li>
+          <li>
+            <strong>Change history.</strong> We keep a history of changes to
+            papers, journal submissions, task statuses and funding statuses (for
+            example, when a paper moves to a new stage), including who made each
+            change and when. It is kept whether or not usage analytics is on.
           </li>
           <li>
             <strong>Workspace and collaboration information.</strong> Which
@@ -49,33 +55,37 @@ export default function PrivacyPage() {
             others add.
           </li>
           <li>
-            <strong>Usage information.</strong> While you are signed in, we
-            automatically record how you use the Service. This includes:
+            <strong>Usage analytics.</strong> Usage analytics is currently
+            switched off. The Service is not recording page visits, usage
+            sessions or browser error reports.
+          </li>
+          <li>
+            <strong>Earlier usage records.</strong> Before it was switched off,
+            the Service recorded the following in its own database while you
+            were signed in, and we still hold those records:
             <ul className="mt-2 list-[circle] space-y-1 pl-5">
               <li>
-                which sections of the platform you visit (for example "Papers" or
-                "Tasks"; we record the section, not the specific record you
-                opened);
+                which sections you visited (for example "Papers" or "Tasks");
               </li>
               <li>
                 key actions, such as creating a project, paper, task, note or
                 conference entry, or completing a task;
               </li>
+              <li>a random session identifier used to group visits;</li>
               <li>
-                a random session identifier, stored in your browser, so visits
-                can be grouped into sessions (a session ends after 30 minutes
-                of inactivity);
+                error reports: the error message, a technical stack trace and
+                the page you were on; and
               </li>
               <li>
-                the date and time of each event, and the account and workspace
-                it belongs to.
+                the date and time, the account and workspace, and daily usage
+                summaries.
               </li>
             </ul>
           </li>
           <li>
-            <strong>Error reports.</strong> If the platform runs into an unexpected
-            error while you are signed in, we record the error message, a
-            technical stack trace and the page you were on, so we can fix it.
+            <strong>Technical logs.</strong> Our servers and hosting providers
+            log requests and errors, such as the address requested, the time and
+            the result, to run and secure the Service.
           </li>
           <li>
             <strong>Feedback you send.</strong> If you use the feedback button,
@@ -85,8 +95,8 @@ export default function PrivacyPage() {
           </li>
         </ul>
         <p>
-          We do not use third-party analytics, advertising or tracking tools,
-          and we do not use advertising cookies.
+          These usage records were collected by the Service itself. We do not
+          send them to third-party analytics or advertising services.
         </p>
       </LegalSection>
 
@@ -99,12 +109,8 @@ export default function PrivacyPage() {
             to, and let you collaborate with others;
           </li>
           <li>
-            give workspace owners a usage summary of their workspace (see
-            section 4);
-          </li>
-          <li>
-            understand which features are used, so we can improve the Service
-            and decide what to build next;
+            understand, from earlier usage records, which features were used, so
+            we can improve the Service and decide what to build next;
           </li>
           <li>diagnose and fix errors, and respond to feedback; and</li>
           <li>comply with our legal obligations.</li>
@@ -122,16 +128,16 @@ export default function PrivacyPage() {
             with them and the names of people they collaborate with.
           </li>
           <li>
-            <strong>Workspace owners</strong> can see a Usage page for their
-            workspace. As well as overall totals, it lists each member by name
-            and email address, with their number of sessions and page visits,
-            how many projects, papers, tasks and notes they have added, and when
-            they were last active, for periods of up to 90 days.
+            <strong>Workspace owners</strong> cannot currently view usage
+            records: the workspace Usage page is switched off with usage
+            analytics. When it was available, it listed each member by name and
+            email address with their sessions, page visits, items added and last
+            active time.
           </li>
           <li>
             <strong>The team operating the Service</strong> can access stored
-            data, including usage events, error reports and feedback, where
-            needed to run, support and improve the Service.
+            data, including earlier usage records, technical logs and feedback,
+            where needed to run, support and improve the Service.
           </li>
           <li>
             <strong>Service providers</strong> who host the Service for us (see
@@ -152,6 +158,10 @@ export default function PrivacyPage() {
           feedback emails), logs and related services are hosted on Amazon Web
           Services in Sydney, Australia.
         </p>
+        <p>
+          Feedback, including any screenshot, is also emailed to our team's
+          mailbox. The mailbox provider may store it outside Australia.
+        </p>
       </LegalSection>
 
       <LegalSection title="6. How long we keep information">
@@ -166,8 +176,17 @@ export default function PrivacyPage() {
           </li>
           <li>
             When you delete your account, your account, profile and usage
-            information is deleted. When a workspace is deleted, its content
-            and usage information is deleted.
+            analytics records are deleted. Change history in other people's
+            workspaces is kept without naming you as the person who made the
+            change, though it may still contain your account identifier.
+          </li>
+          <li>
+            When a workspace is deleted, its content, change history and usage
+            records are deleted.
+          </li>
+          <li>
+            Server logs and feedback emails are removed on their own schedule,
+            not when you delete your account.
           </li>
           <li>
             Feedback is kept for as long as it is useful for improving the
@@ -189,9 +208,13 @@ export default function PrivacyPage() {
             table columns;
           </li>
           <li>
-            list searches and filters for your current browser session; and
+            list searches and filters for your current browser session;
           </li>
-          <li>the random usage session identifier described in section 2.</li>
+          <li>calendar filters, which are also saved to your account; and</li>
+          <li>
+            break and timer state, sound settings, and which notices and
+            reminders you have dismissed.
+          </li>
         </ul>
         <p>
           You can clear this information through your browser settings, but
@@ -215,17 +238,17 @@ export default function PrivacyPage() {
             Settings.
           </li>
           <li>
-            You can permanently delete your account and its data from Settings.
+            You can permanently delete your account from Settings (section 6
+            explains what is kept).
           </li>
           <li>
             You can ask for a copy of your personal information, or ask us to
             correct it, by contacting us (see section 12).
           </li>
           <li>
-            Usage information is needed to operate and improve the Service, so
-            it cannot currently be turned off for individual accounts. If you
-            do not want it collected, you can stop using the Service and delete
-            your account.
+            Usage analytics is switched off for everyone. We will update this
+            policy before turning it on again. Deleting your account also
+            deletes your earlier usage records.
           </li>
         </ul>
         <p>

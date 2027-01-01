@@ -50,3 +50,17 @@ resource "aws_lambda_function" "cleanup" {
     aws_iam_role_policy.cleanup_lambda,
   ]
 }
+
+# Scheduler invokes the unqualified function asynchronously. Preserve Lambda's
+# default retry limits and retain a record when execution fails or expires.
+resource "aws_lambda_function_event_invoke_config" "cleanup" {
+  function_name                = aws_lambda_function.cleanup.function_name
+  maximum_retry_attempts       = 2
+  maximum_event_age_in_seconds = 21600
+
+  destination_config {
+    on_failure {
+      destination = aws_sqs_queue.cleanup_failures.arn
+    }
+  }
+}

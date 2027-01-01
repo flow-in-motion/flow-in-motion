@@ -1,7 +1,8 @@
 // apps/api/src/modules/enum/repositories/enum.repository.ts
 import { Injectable } from '@nestjs/common';
 import { enumTable } from '@research-tracker/migrations';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 @Injectable()
@@ -159,14 +160,26 @@ export class EnumRepository {
     return row;
   }
 
-  /** Deletes this tenant's customization — reads fall back to the global catalog again. */
+  /** Restores the default order and visibility. Papers still point at these rows, so they stay. */
   async resetTenantModuleStages(tenantId: string) {
+    const defaults = alias(enumTable, 'defaults');
     await this.drizzle.db
-      .delete(enumTable)
+      .update(enumTable)
+      .set({
+        sortOrder: sql`${defaults.sortOrder}`,
+        hidden: sql`${defaults.hidden}`,
+        updatedAt: new Date(),
+      })
+      .from(defaults)
       .where(
         and(
           eq(enumTable.tenantId, tenantId),
           eq(enumTable.category, 'module_pipeline_stage'),
+          eq(defaults.category, enumTable.category),
+          eq(defaults.value, enumTable.value),
+          isNull(defaults.tenantId),
+          isNull(defaults.projectId),
+          isNull(defaults.moduleId),
         ),
       );
   }

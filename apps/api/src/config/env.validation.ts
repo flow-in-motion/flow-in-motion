@@ -25,6 +25,7 @@ export const envValidationSchema = Joi.object({
     then: Joi.required(),
     otherwise: Joi.optional(),
   }),
+  POSTGRES_VERIFY_SUPABASE_PROJECT: Joi.boolean().default(false),
   POSTGRES_CONNECT_TIMEOUT_MS: Joi.number()
     .integer()
     .min(100)
@@ -69,17 +70,40 @@ export const envValidationSchema = Joi.object({
   INVITATION_EMAIL_REGION: Joi.string().optional(),
   AWS_REGION: Joi.string().default('ap-southeast-2'),
   FEEDBACK_EMAIL_TO: Joi.string().email().allow('').optional(),
-}).custom((value: Record<string, unknown>, helpers) => {
-  if (
-    (value.NODE_ENV === 'production' || value.NODE_ENV === 'staging') &&
-    value.POSTGRES_SSL_MODE === 'disable'
-  ) {
-    return helpers.error('any.invalid');
-  }
+})
+  .custom((value: Record<string, unknown>, helpers) => {
+    if (
+      (value.NODE_ENV === 'production' || value.NODE_ENV === 'staging') &&
+      value.POSTGRES_SSL_MODE === 'disable'
+    ) {
+      return helpers.error('any.invalid');
+    }
 
-  if (value.NODE_ENV === 'production' && value.POSTGRES_PORT !== 6543) {
-    return helpers.error('any.invalid');
-  }
+    if (value.NODE_ENV === 'production' && value.POSTGRES_PORT !== 6543) {
+      return helpers.error('any.invalid');
+    }
 
-  return value;
-});
+    if (value.POSTGRES_VERIFY_SUPABASE_PROJECT) {
+      const project = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(
+        String(value.SUPABASE_URL),
+      )?.[1];
+      const standardPooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(
+        String(value.POSTGRES_HOST),
+      );
+      if (
+        !project ||
+        !standardPooler ||
+        value.POSTGRES_PORT !== 6543 ||
+        value.POSTGRES_SSL_MODE !== 'verify-full' ||
+        !String(value.POSTGRES_RUNTIME_USER).endsWith(`.${project}`)
+      ) {
+        return helpers.error('postgres.supabaseProject');
+      }
+    }
+
+    return value;
+  })
+  .messages({
+    'postgres.supabaseProject':
+      'The database must use the configured Supabase project’s transaction pooler with certificate verification',
+  });

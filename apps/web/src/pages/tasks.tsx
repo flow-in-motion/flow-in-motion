@@ -20,12 +20,14 @@ import {
   useMembers,
   useModules,
   useTasks,
+  useUpdateMyTask,
   useUpdateTask,
   useProjects,
   useTrackEvent,
   type ApiTask,
   type SortDirection,
   type TaskSortField,
+  type UpdateTaskInput,
 } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
 import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
@@ -79,7 +81,9 @@ const TASK_COLUMNS = [
   { id: "created", label: "Created", width: "150px", hintKind: "created" },
 ] as const;
 
-function linkTargetLabel(task: ApiTask) {
+function linkTargetLabel(task: ApiTask, tenantId: string) {
+  // The parent belongs to another workspace and was not shared.
+  if (task.tenantId !== tenantId) return "Shared with you";
   if (task.linkedToLabel != null) return task.linkedToLabel;
   if (task.moduleId) return "Unknown module";
   if (task.projectId) return "Unknown project";
@@ -157,6 +161,7 @@ const [selectedPriorities, setSelectedPriorities] =
   );
 
   const tasksQuery = useTasks(tenantId, undefined, page, true, {
+    includeShared: true,
     pageSize,
     search: requestSearch,
     statuses:
@@ -183,6 +188,7 @@ const [selectedPriorities, setSelectedPriorities] =
     isCompletedExpanded ? completedPage : 1,
     true,
     {
+      includeShared: true,
       // While collapsed, request one row to obtain the matching total.
       pageSize: isCompletedExpanded ? completedPageSize : 1,
       search: requestSearch,
@@ -213,6 +219,7 @@ const [selectedPriorities, setSelectedPriorities] =
 
   const createTask = useCreateTask(tenantId);
   const updateTask = useUpdateTask(tenantId);
+  const updateMyTask = useUpdateMyTask();
   const deleteTask = useDeleteTask(tenantId);
   const trackEvent = useTrackEvent(tenantId);
   useEffect(() => {
@@ -303,6 +310,12 @@ const [selectedPriorities, setSelectedPriorities] =
     trackEvent({ name: "task_created" });
   }
 
+  // Workspace routes refuse callers from outside the owning workspace.
+  function saveTask(task: ApiTask, input: UpdateTaskInput) {
+    const update = task.tenantId === tenantId ? updateTask : updateMyTask;
+    return update.mutateAsync({ taskId: task.id, input });
+  }
+
   async function handleDeleteTask(task: ApiTask) {
     if (
       !window.confirm(`Delete "${task.title}"? This action cannot be undone.`)
@@ -373,13 +386,12 @@ const [selectedPriorities, setSelectedPriorities] =
           <DialogHeader>
             <DialogTitle>Task collaborators</DialogTitle>
             <DialogDescription>
-              Invite collaborators to {sharingTask?.title ?? "this task"} by
-              email and manage pending access.
+              Manage direct access and invitations for {sharingTask?.title ?? "this task"}.
             </DialogDescription>
           </DialogHeader>
           {sharingTask ? (
             <TaskMembersManager
-              tenantId={tenantId}
+              tenantId={sharingTask.tenantId}
               taskId={sharingTask.id}
               taskTitle={sharingTask.title}
               ownerUserId={sharingTask.createdBy}
@@ -527,15 +539,18 @@ const [selectedPriorities, setSelectedPriorities] =
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Link>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteTask(task)}
-                          aria-label={`Delete ${task.title}`}
-                          title="Delete task"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {/* Only the creator can delete. */}
+                        {task.tenantId === tenantId ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteTask(task)}
+                            aria-label={`Delete ${task.title}`}
+                            title="Delete task"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}
@@ -547,7 +562,11 @@ const [selectedPriorities, setSelectedPriorities] =
                   ) : null}
 
                   {columns.isColumnVisible("project") ? (
-                    task.moduleId || task.projectId || generalProject ? (
+                    task.tenantId !== tenantId ? (
+                      <span className="text-sm text-muted-foreground">
+                        {linkTargetLabel(task, tenantId)}
+                      </span>
+                    ) : task.moduleId || task.projectId || generalProject ? (
                       <Link
                         to={
                           task.moduleId
@@ -556,7 +575,7 @@ const [selectedPriorities, setSelectedPriorities] =
                         }
                         className="text-sm font-medium text-primary hover:underline"
                       >
-                        {linkTargetLabel(task)}
+                        {linkTargetLabel(task, tenantId)}
                       </Link>
                     ) : (
                       <span className="text-sm text-muted-foreground">
@@ -574,10 +593,7 @@ const [selectedPriorities, setSelectedPriorities] =
                       valueClassName={statusPillClass}
                       onChange={async (nextStatus) => {
                         setActionError(null);
-                        await updateTask.mutateAsync({
-                          taskId: task.id,
-                          input: { status: nextStatus },
-                        });
+                        await saveTask(task, { status: nextStatus });
                       }}
                       onError={(message) =>
                         setActionError(
@@ -596,10 +612,7 @@ const [selectedPriorities, setSelectedPriorities] =
                       valueClassName={priorityPillClass}
                       onChange={async (nextPriority) => {
                         setActionError(null);
-                        await updateTask.mutateAsync({
-                          taskId: task.id,
-                          input: { priority: nextPriority },
-                        });
+                        await saveTask(task, { priority: nextPriority });
                       }}
                       onError={(message) =>
                         setActionError(
@@ -750,7 +763,7 @@ const [selectedPriorities, setSelectedPriorities] =
                             {task.displayId ? (
                               <span className="font-mono">{task.displayId}</span>
                             ) : null}
-                            <span>{linkTargetLabel(task)}</span>
+                            <span>{linkTargetLabel(task, tenantId)}</span>
                             {task.priority ? <span>{task.priority}</span> : null}
                           </div>
                         </div>
@@ -761,13 +774,10 @@ const [selectedPriorities, setSelectedPriorities] =
                           fieldLabel="status"
                           itemLabel={task.title}
                           valueClassName={statusPillClass}
-                          disabled={updateTask.isPending}
+                          disabled={updateTask.isPending || updateMyTask.isPending}
                           onChange={async (nextStatus) => {
                             setActionError(null);
-                            await updateTask.mutateAsync({
-                              taskId: task.id,
-                              input: { status: nextStatus },
-                            });
+                            await saveTask(task, { status: nextStatus });
                           }}
                           onError={(message) =>
                             setActionError(

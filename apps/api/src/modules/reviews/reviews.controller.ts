@@ -29,6 +29,7 @@ import {
   UpdateJournalReviewDto,
 } from './dto/review.dto';
 import { ReviewsService } from './reviews.service';
+import { calendarRange } from '../../common/dto/calendar-range-query.dto';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -52,7 +53,12 @@ export class ReviewsController {
     @Req() req: AuthenticatedRequest,
     @Query() query: ReviewDeadlinesDto = {},
   ) {
-    return this.service.deadlines(tenant, await this.caller(req), query.scope);
+    return this.service.deadlines(
+      tenant,
+      await this.caller(req),
+      query.scope,
+      calendarRange(query),
+    );
   }
 
   @Get(':kind')

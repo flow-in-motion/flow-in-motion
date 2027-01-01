@@ -21,6 +21,7 @@ vi.mock("@/api/client", async () => {
   };
 });
 
+import { authenticatedJson } from "@/api/client";
 import { apiKeys, useUpdateWorkspacePreferences, type WorkspacePreferences } from "@/api/hooks";
 
 describe("useUpdateWorkspacePreferences", () => {
@@ -49,5 +50,32 @@ describe("useUpdateWorkspacePreferences", () => {
 
     const cached = queryClient.getQueryData<WorkspacePreferences>(queryKey);
     expect(cached?.dashboardLayout?.order).toEqual(["a", "b", "c"]);
+  });
+
+  it("sends quick successive saves one at a time, in order", async () => {
+    const send = vi.mocked(authenticatedJson);
+    let release = () => {};
+    send.mockClear();
+    send.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ preferences: {} });
+    }));
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useUpdateWorkspacePreferences("tenant-1"), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+
+    result.current.mutate({ calendarFilters: { calendar: ["task"] } });
+    result.current.mutate({ calendarFilters: { calendar: ["task", "note"] } });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    release();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]?.[1]).toMatchObject({
+      body: JSON.stringify({ calendarFilters: { calendar: ["task", "note"] } }),
+    });
   });
 });

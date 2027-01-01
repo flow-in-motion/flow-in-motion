@@ -53,13 +53,16 @@ describe("ConfirmSignUpPage", () => {
     );
   });
 
-  it("does nothing when there is no token_hash to verify", () => {
-    renderPage("/auth/confirm");
+  it("sends a link with nothing to verify to sign-in instead of waiting forever", () => {
+    renderPage("/auth/confirm?code=opened-in-another-browser");
 
     expect(confirmEmail).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("heading", { name: "Confirming your email…" }),
+      screen.getByRole("heading", { name: "Sign in to continue" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Return to sign in" }),
+    ).toHaveAttribute("href", "/sign-in");
   });
 
   it("only attempts verification once even if the page re-renders", async () => {

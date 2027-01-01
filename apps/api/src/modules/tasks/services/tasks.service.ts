@@ -128,14 +128,28 @@ export class TasksService {
     const shaped = await this.withLoggedTime(displayRows, callerUserId);
 
     return {
-      data: shaped.map((task) => ({
-        ...task,
-        linkedToLabel: task.moduleId
-          ? (labels.papers.get(task.moduleId) ?? 'Unknown module')
-          : task.projectId
-            ? (labels.projects.get(task.projectId) ?? 'Unknown project')
-            : 'General',
-      })),
+      data: shaped.map((task) => {
+        const paper = task.moduleId
+          ? labels.papers.get(task.moduleId)
+          : undefined;
+        const projectTitle = task.projectId
+          ? labels.projects.get(task.projectId)
+          : undefined;
+        return {
+          ...task,
+          linkedToLabel: task.moduleId
+            ? (paper?.label ?? 'Unknown module')
+            : task.projectId
+              ? (projectTitle ?? 'Unknown project')
+              : 'General',
+          ...(paper?.title && paper.title !== paper.label
+            ? { linkedPaperTitle: paper.title }
+            : {}),
+          ...(task.moduleId && projectTitle
+            ? { linkedProjectTitle: projectTitle }
+            : {}),
+        };
+      }),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
@@ -298,6 +312,17 @@ export class TasksService {
       throw new NotFoundException('Task not found');
     }
 
+    const isCreator = existing.createdBy === callerUserId;
+    if (
+      !isCreator &&
+      input.visibility !== undefined &&
+      input.visibility !== existing.visibility
+    ) {
+      throw new ForbiddenException(
+        'Only the task creator can change visibility',
+      );
+    }
+
     if (
       input.description !== undefined &&
       input.description !== existing.description
@@ -313,15 +338,28 @@ export class TasksService {
       );
     }
 
-    const changesLinkage =
+    const hasLinkageInput =
       input.projectId !== undefined || input.moduleId !== undefined;
+    // Older editors send the current linkage alongside ordinary edits. Keep
+    // accepting those payloads without resolving or writing the parent link.
+    const keepsLinkage = input.moduleId
+      ? input.moduleId === existing.moduleId
+      : !existing.moduleId &&
+        (input.projectId ?? null) === (existing.projectId ?? null);
+    if (hasLinkageInput && !keepsLinkage && !isCreator) {
+      throw new ForbiddenException(
+        'Only the task creator can change linked work',
+      );
+    }
     const [linkage, statusId, priorityId, visibilityId] = await Promise.all([
-      changesLinkage ? this.resolveLinkage(tenantId, input) : undefined,
+      hasLinkageInput && isCreator
+        ? this.resolveLinkage(tenantId, input)
+        : undefined,
       input.status ? this.resolveEnum('task_status', input.status) : undefined,
       input.priority
         ? this.resolveEnum('importance', input.priority)
         : undefined,
-      input.visibility
+      isCreator && input.visibility
         ? this.resolveEnum('visibility', input.visibility)
         : undefined,
     ]);
@@ -341,7 +379,7 @@ export class TasksService {
     if (!task) {
       throw new NotFoundException('Task not found');
     }
-    if (input.visibility === 'Private') {
+    if (isCreator && input.visibility === 'Private') {
       await this.taskMembers.deleteAllForTask(tenantId, taskId);
     }
 

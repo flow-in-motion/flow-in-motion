@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { CalendarRangeQueryDto } from '../../../common/dto/calendar-range-query.dto';
 import { Transform } from 'class-transformer';
 import {
   IsDateString,
@@ -22,7 +23,7 @@ export const REVIEW_STATUSES = [
   'Waiting',
   'Complete',
 ] as const;
-export class ReviewDeadlinesDto {
+export class ReviewDeadlinesDto extends CalendarRangeQueryDto {
   @ApiPropertyOptional({ enum: ['active', 'all'] })
   @IsOptional()
   @IsIn(['active', 'all'])

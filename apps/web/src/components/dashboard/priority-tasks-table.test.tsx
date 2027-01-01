@@ -13,6 +13,9 @@ interface FixtureTask {
   estimatedHours: string | null;
   projectId: string;
   moduleId: string | null;
+  linkedToLabel: string;
+  linkedPaperTitle?: string;
+  linkedProjectTitle?: string;
 }
 
 const fixtures = vi.hoisted(() => ({
@@ -25,13 +28,6 @@ const fixtures = vi.hoisted(() => ({
     studentName?: string;
     journalName?: string;
   }[],
-  modules: [] as { id: string; shortTitle: string | null; title: string | null }[],
-  projects: [
-    { id: "project-zeta", title: "Zeta Project" },
-    { id: "project-alpha", title: "Alpha Project" },
-    { id: "project-beta", title: "Beta Project" },
-    { id: "project-omega", title: "Omega Project" },
-  ],
   tasks: [
     {
       id: "task-critical",
@@ -42,6 +38,7 @@ const fixtures = vi.hoisted(() => ({
       dueDate: "2026-10-10",
       projectId: "project-zeta",
       moduleId: null,
+      linkedToLabel: "Zeta Project",
     },
     {
       id: "task-high",
@@ -52,6 +49,7 @@ const fixtures = vi.hoisted(() => ({
       dueDate: "2026-10-02",
       projectId: "project-alpha",
       moduleId: null,
+      linkedToLabel: "Alpha Project",
     },
     {
       id: "task-medium",
@@ -62,6 +60,7 @@ const fixtures = vi.hoisted(() => ({
       dueDate: null,
       projectId: "project-beta",
       moduleId: null,
+      linkedToLabel: "Beta Project",
     },
     {
       id: "task-low",
@@ -72,6 +71,7 @@ const fixtures = vi.hoisted(() => ({
       dueDate: "2026-10-05",
       projectId: "project-omega",
       moduleId: null,
+      linkedToLabel: "Omega Project",
     },
   ] as FixtureTask[],
 }));
@@ -93,8 +93,7 @@ vi.mock("@/api/hooks", () => ({
         : fixtures.tasks.slice(0, options?.pageSize ?? 20),
     },
   }),
-  useProjects: () => ({ data: { data: fixtures.projects } }),
-  useModules: () => ({ data: { data: fixtures.modules } }),
+  useProjects: () => ({ data: undefined }),
 }));
 
 describe("PriorityTasksTable", () => {
@@ -223,9 +222,8 @@ describe("PriorityTasksTable", () => {
     ).not.toBeInTheDocument();
   });
   it("marks linked paper/project names without changing the entry type or destinations", () => {
-    fixtures.modules = [{ id: "paper-icon", shortTitle: "Linked paper", title: "Full title" }];
     const original = [...fixtures.tasks];
-    fixtures.tasks = [{ ...original[0], id: "linked-task", title: "Task for paper", moduleId: "paper-icon" }, original[1]];
+    fixtures.tasks = [{ ...original[0], id: "linked-task", title: "Task for paper", moduleId: "paper-icon", linkedToLabel: "Linked paper" }, original[1]];
     try {
       render(<MemoryRouter><PriorityTasksTable /></MemoryRouter>);
       const task = screen.getByRole("link", { name: "Task for paper" });
@@ -239,22 +237,19 @@ describe("PriorityTasksTable", () => {
       expect(within(project).getByRole("img", { name: "Project" })).toHaveAttribute("title", "Project");
     } finally {
       fixtures.tasks = original;
-      fixtures.modules = [];
     }
   });
 
   it("searches a paper's working title, formal title, and project", () => {
     const originalTasks = fixtures.tasks;
-    fixtures.modules = [{
-      id: "paper-1",
-      shortTitle: "Working paper name",
-      title: "Formal publication title",
-    }];
     fixtures.tasks = [{
       ...originalTasks[0],
       id: "paper-task",
       title: "Revise introduction",
       moduleId: "paper-1",
+      linkedToLabel: "Working paper name",
+      linkedPaperTitle: "Formal publication title",
+      linkedProjectTitle: "Zeta Project",
     }, originalTasks[1]];
 
     try {
@@ -279,7 +274,6 @@ describe("PriorityTasksTable", () => {
       }
     } finally {
       fixtures.tasks = originalTasks;
-      fixtures.modules = [];
     }
   });
 
@@ -412,6 +406,7 @@ describe("PriorityTasksTable", () => {
         estimatedHours: null,
         projectId: "project-zeta",
         moduleId: null,
+        linkedToLabel: "Zeta Project",
       })),
       ...originalTasks.filter(
         (task) => task.priority === "Critical" || task.priority === "High",

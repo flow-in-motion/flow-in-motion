@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useState } from "react";
 import { FeedbackDialog } from "@/components/feedback/feedback-dialog";
+import { trialAnalyticsEnabled } from "@/lib/usage-analytics";
 
 interface UserMenuProps {
   /** Icon-only trigger for narrow rails (the compact sidebar) instead of the full name/workspace row. */
@@ -160,7 +161,7 @@ export function UserMenu({ compact = false }: UserMenuProps) {
           </DropdownMenuItem>
 
           {[
-            { label: "Usage", to: "/usage", icon: BarChart3 },
+            ...(trialAnalyticsEnabled ? [{ label: "Usage", to: "/usage", icon: BarChart3 }] : []),
             { label: "Export", to: "/export", icon: Download },
             { label: "Trash", to: "/projects/archive", icon: Trash2 },
           ].map(({ label, to, icon: Icon }) => (

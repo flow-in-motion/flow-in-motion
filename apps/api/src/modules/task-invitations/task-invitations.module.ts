@@ -1,5 +1,6 @@
 // apps/api/src/modules/task-invitations/task-invitations.module.ts
 import { Module, forwardRef } from '@nestjs/common';
+import { EnumModule } from '../enum/enum.module';
 import { MembershipsModule } from '../memberships/memberships.module';
 import { TaskMembersModule } from '../task-members/task-members.module';
 import { TasksModule } from '../tasks/tasks.module';
@@ -10,6 +11,7 @@ import { TaskInvitationsService } from './services/task-invitations.service';
 
 @Module({
   imports: [
+    EnumModule,
     MembershipsModule,
     UsersModule,
     forwardRef(() => TasksModule),

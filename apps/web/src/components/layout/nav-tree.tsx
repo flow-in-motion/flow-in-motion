@@ -84,7 +84,7 @@ export function NavTree({ onNavigate }: NavTreeProps) {
   }
 
   return (
-    <nav className="flex flex-col gap-6 lg:gap-3">
+    <nav aria-label="Main navigation" className="flex flex-col gap-6 lg:gap-3">
       {navGroups.map((group) => (
         <div key={group.label} className="flex flex-col gap-1">
           {group.label ? (

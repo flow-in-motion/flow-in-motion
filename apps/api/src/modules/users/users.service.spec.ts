@@ -1,6 +1,11 @@
 import { UsersService } from './users.service';
 import { DrizzleService } from '../../db/drizzle.service';
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  requestContextStorage,
+  type RequestContext,
+} from '../../db/request-context';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
 
 describe('UsersService', () => {
@@ -37,13 +42,30 @@ describe('UsersService', () => {
       } as unknown as SupabaseAdminService;
       const service = new UsersService(drizzle, supabaseAdmin);
 
+      const execute = jest.fn((query: Parameters<PgDialect['sqlToQuery']>[0]) =>
+        Promise.resolve(new PgDialect().sqlToQuery(query)),
+      );
+      const context = {
+        tenantId: null,
+        userId: null,
+        tx: { execute },
+      } as unknown as RequestContext;
+
       await expect(
-        service.findOrProvisionFromPrincipal({
-          sub: 'supabase-user-1',
-          email: ' Person@Example.com ',
-          displayName: ' Person Example ',
-        }),
+        requestContextStorage.run(context, () =>
+          service.findOrProvisionFromPrincipal({
+            sub: 'supabase-user-1',
+            email: ' Person@Example.com ',
+            displayName: ' Person Example ',
+          }),
+        ),
       ).resolves.toEqual(created);
+
+      await expect(execute.mock.results[0]?.value).resolves.toMatchObject({
+        sql: "select set_config('app.current_user_id', $1, true)",
+        params: [created.id],
+      });
+      expect(context.userId).toBe(created.id);
 
       expect(values).toHaveBeenCalledWith({
         externalAuthId: 'supabase-user-1',
@@ -109,6 +131,55 @@ describe('UsersService', () => {
       await expect(
         service.findOrProvisionFromPrincipal({ sub: 'supabase-user-1' }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it.each(['suspended', 'deletion_pending'])(
+      'rejects provisioning against a linked account with status %s',
+      async (status) => {
+        const where = jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'user-1', email: 'person@example.com', status },
+          ]);
+        const update = jest.fn();
+        const assertUserExists = jest.fn();
+        const service = new UsersService(
+          {
+            db: { select: () => ({ from: () => ({ where }) }), update },
+          } as unknown as DrizzleService,
+          { assertUserExists } as unknown as SupabaseAdminService,
+        );
+
+        await expect(
+          service.findOrProvisionFromPrincipal({ sub: 'supabase-user-1' }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+
+        expect(assertUserExists).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not reactivate a suspended, unlinked account by matching its email', async () => {
+      const where = jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'user-1', status: 'suspended' }]);
+      const update = jest.fn();
+      const service = new UsersService(
+        {
+          db: { select: () => ({ from: () => ({ where }) }), update },
+        } as unknown as DrizzleService,
+        { assertUserExists: jest.fn() } as unknown as SupabaseAdminService,
+      );
+
+      await expect(
+        service.findOrProvisionFromPrincipal({
+          sub: 'supabase-user-1',
+          email: 'person@example.com',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(update).not.toHaveBeenCalled();
     });
   });
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-const PAGE_LABELS = {
+export const PAGE_LABELS = {
   dashboard: "Dashboard",
   projects: "Projects",
   project_archive: "Project archive",
@@ -58,7 +58,7 @@ function number(value) {
   return Number(value ?? 0);
 }
 
-function table(headers, rows) {
+export function table(headers, rows) {
   const head = headers
     .map((header) => `<th>${escapeHtml(header.label)}</th>`)
     .join("");
@@ -73,6 +73,16 @@ function table(headers, rows) {
         .join("")
     : `<tr><td colspan="${headers.length}">No data for this period.</td></tr>`;
   return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+export function renderUsageReportPage(title, content) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;color:#172033;background:#f5f7fa;margin:0;padding:32px}main{max-width:1400px;margin:auto}h1{margin:0 0 4px;font-size:28px}h2{margin:32px 0 10px;font-size:20px}.muted{color:#667085}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:24px 0}.card{background:#fff;border:1px solid #e4e7ec;border-radius:10px;padding:16px}.card strong{display:block;font-size:28px}.table-wrap{overflow:auto;background:#fff;border:1px solid #e4e7ec;border-radius:10px}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #eaecf0}th{background:#f9fafb;position:sticky;top:0}section.note{background:#fff8e7;border:1px solid #f2d58a;border-radius:10px;padding:14px;margin-top:24px}code{font-size:12px}</style></head>
+<body><main><h1>${escapeHtml(title)}</h1>${content}
+</main></body></html>`;
 }
 
 export function buildUsageReport({
@@ -210,12 +220,9 @@ export function buildUsageReport({
     ].includes(header.key),
   );
 
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flow usage research report</title>
-<style>
-body{font:14px/1.45 system-ui,sans-serif;color:#172033;background:#f5f7fa;margin:0;padding:32px}main{max-width:1400px;margin:auto}h1{margin:0 0 4px;font-size:28px}h2{margin:32px 0 10px;font-size:20px}.muted{color:#667085}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:24px 0}.card{background:#fff;border:1px solid #e4e7ec;border-radius:10px;padding:16px}.card strong{display:block;font-size:28px}.table-wrap{overflow:auto;background:#fff;border:1px solid #e4e7ec;border-radius:10px}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #eaecf0}th{background:#f9fafb;position:sticky;top:0}section.note{background:#fff8e7;border:1px solid #f2d58a;border-radius:10px;padding:14px;margin-top:24px}code{font-size:12px}</style></head>
-<body><main><h1>Flow usage research report</h1><p class="muted">Generated ${escapeHtml(generatedAt)} · Last ${escapeHtml(days)} days · Times grouped in Australia/Sydney</p>
+  const html = renderUsageReportPage(
+    "Flow usage research report",
+    `<p class="muted">Generated ${escapeHtml(generatedAt)} · Last ${escapeHtml(days)} days · Times grouped in Australia/Sydney</p>
 <div class="cards"><div class="card"><strong>${number(totals.registered_users)}</strong>Registered users</div><div class="card"><strong>${number(totals.ever_active_users)}</strong>Users who have used Flow</div><div class="card"><strong>${activeToday}</strong>Active users today</div><div class="card"><strong>${currentDaySessions}</strong>Uses today</div></div>
 <section class="note"><strong>How to read this report.</strong> A “use” is one session; a new session begins after 30 minutes without activity. Each route visit is counted as a page visit, including returning to Projects, Papers, Tasks or Notes. Page visits never include record IDs or search text. Item totals are private daily snapshots taken by the existing 2:00am Australia/Sydney cleanup run and are not displayed inside Flow.</section>
 <h2>Platform activity by day</h2>${table(platformDayHeaders, platformDayRows)}
@@ -224,7 +231,8 @@ body{font:14px/1.45 system-ui,sans-serif;color:#172033;background:#f5f7fa;margin
 <h2>Page visits by user</h2>${table(pageHeaders, pageRows)}
 <h2>Daily item counts</h2>${table(inventoryHeaders, snapshotRows)}
 <section class="note"><strong>Data note.</strong> ${unattributedTotal} paper(s) created before creator tracking have no reliable individual owner and are excluded from individual paper counts. Session totals begin when this research tracking version is released; older events without page categories appear as “Older activity (unclassified)”. Blank daily counts mean the 2:00am snapshot had not yet been captured.</section>
-</main></body></html>`;
+`,
+  );
 
   return {
     html,

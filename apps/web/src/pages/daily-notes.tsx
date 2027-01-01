@@ -105,6 +105,7 @@ export default function DailyNotesPage() {
   );
 
   const notesQuery = useNotes(tenantId, undefined, page, true, {
+    includeShared: true,
     pageSize,
     search: requestSearch,
   });
@@ -221,7 +222,13 @@ export default function DailyNotesPage() {
     return map;
   }, [modules]);
 
+  // Someone else's pin does not reorder this person's list.
+  const isPinned = (note: ApiNote) =>
+    Boolean(note.pinned) && note.tenantId === tenantId;
+
   function linkTargetLabel(note: ApiNote) {
+    // The parent belongs to another workspace and was not shared.
+    if (note.tenantId !== tenantId) return "Shared with you";
     if (note.moduleId) return moduleById.get(note.moduleId) ?? "Unknown paper";
     if (note.projectId)
       return projectById.get(note.projectId) ?? "Unknown project";
@@ -267,7 +274,7 @@ export default function DailyNotesPage() {
     // Pinned notes always stay at the top, whatever the sort column.
     return [...filtered].sort(
       (a, b) =>
-        Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+        Number(isPinned(b)) - Number(isPinned(a)) ||
         compareNotes(a, b, effectiveSortColumn) *
           (effectiveSortDirection === "asc" ? 1 : -1),
     );
@@ -493,7 +500,7 @@ export default function DailyNotesPage() {
                   key={note.id}
                   className={cn(
                     "grid items-center gap-4 rounded-md border border-transparent bg-card px-4 py-3.5 transition-colors hover:bg-muted/45",
-                    note.pinned && "border-primary/20 bg-primary/5",
+                    isPinned(note) && "border-primary/20 bg-primary/5",
                   )}
                   style={{ gridTemplateColumns: gridTemplate }}
                 >
@@ -511,7 +518,12 @@ export default function DailyNotesPage() {
                         >
                           {noteTitle(note)}
                         </Link>
-                        <WorkTimerControls kind="note" targetId={note.id} title={noteTitle(note)} />
+                        {/* The timer API needs the linked work, which another
+                            workspace's invitee usually cannot read. */}
+                        {note.tenantId === tenantId ||
+                        !(note.projectId || note.moduleId) ? (
+                          <WorkTimerControls kind="note" targetId={note.id} title={noteTitle(note)} />
+                        ) : null}
                         {note.visibility === "Shared" &&
                         note.createdBy === me.data?.id ? (
                           <button
@@ -524,26 +536,29 @@ export default function DailyNotesPage() {
                             <UserPlus className="h-3.5 w-3.5" />
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePin(note)}
-                          disabled={pinningNoteId !== null}
-                          aria-label={`${note.pinned ? "Unpin" : "Pin"} ${noteTitle(note)}`}
-                          aria-pressed={Boolean(note.pinned)}
-                          title={note.pinned ? "Unpin from top" : "Pin to top"}
-                          className={cn(
-                            "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                            note.pinned
-                              ? "text-primary"
-                              : "text-muted-foreground hover:text-primary",
-                          )}
-                        >
-                          <Pin
-                            className="h-3.5 w-3.5"
-                            fill={note.pinned ? "currentColor" : "none"}
-                            aria-hidden="true"
-                          />
-                        </button>
+                        {/* A pin is shared by everyone, so it stays with the owning workspace. */}
+                        {note.tenantId === tenantId ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePin(note)}
+                            disabled={pinningNoteId !== null}
+                            aria-label={`${note.pinned ? "Unpin" : "Pin"} ${noteTitle(note)}`}
+                            aria-pressed={Boolean(note.pinned)}
+                            title={note.pinned ? "Unpin from top" : "Pin to top"}
+                            className={cn(
+                              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                              note.pinned
+                                ? "text-primary"
+                                : "text-muted-foreground hover:text-primary",
+                            )}
+                          >
+                            <Pin
+                              className="h-3.5 w-3.5"
+                              fill={note.pinned ? "currentColor" : "none"}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        ) : null}
                         <Link
                           to={`/daily-notes/${note.id}?edit=true`}
                           aria-label={`Edit ${noteTitle(note)}`}
@@ -552,20 +567,27 @@ export default function DailyNotesPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Link>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteNote(note)}
-                          aria-label={`Delete ${noteTitle(note)}`}
-                          title="Delete note"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {/* Only the creator can delete. */}
+                        {note.tenantId === tenantId ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteNote(note)}
+                            aria-label={`Delete ${noteTitle(note)}`}
+                            title="Delete note"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}
                   {columns.isColumnVisible("linkedTo") ? (
-                    note.moduleId || note.projectId || generalProject ? (
+                    note.tenantId !== tenantId ? (
+                      <span className="text-sm text-muted-foreground">
+                        {linkTargetLabel(note)}
+                      </span>
+                    ) : note.moduleId || note.projectId || generalProject ? (
                       <Link
                         to={
                           note.moduleId

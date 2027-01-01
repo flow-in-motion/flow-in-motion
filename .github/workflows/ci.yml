@@ -6,12 +6,34 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  infrastructure:
+    uses: ./.github/workflows/validate-infrastructure.yml
+
   ci:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: flow-db-ci-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Read Node version
         run: echo "NODE_VERSION=$(cat .nvmrc)" >> $GITHUB_ENV
@@ -42,16 +64,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build database schema package
-        run: pnpm --filter @research-tracker/migrations build
+      - name: Verify migrations on disposable PostgreSQL
+        timeout-minutes: 10
+        env:
+          FLOW_DB_CI_ADMIN_URL: postgresql://postgres:flow-db-ci-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: pnpm --filter @research-tracker/migrations db:ci
+
+      - name: Type-check and build the API's database schema dependency
+        run: pnpm type-check
+
+      - name: Verify trial workflows through the API
+        timeout-minutes: 10
+        env:
+          FLOW_E2E_ADMIN_URL: postgresql://postgres:flow-db-ci-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: pnpm --filter @research-tracker/api test:e2e
 
       - name: Lint
         run: pnpm lint
 
-      - name: Type-check
-        run: pnpm type-check
-
-      - name: Backend tests
+      - name: Unit tests and local staging QA contracts
         run: pnpm test
       
       - name: Frontend production build

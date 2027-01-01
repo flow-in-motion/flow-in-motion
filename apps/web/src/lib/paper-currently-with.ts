@@ -29,8 +29,13 @@ export function paperCurrentlyWithLabel(
   if (paper.currentlyWithType === "friendly_reviewer") {
     return "Friendly reviewer";
   }
+  // "me" is whoever holds the paper, not always the person looking at it.
+  const isWithSomeoneElse =
+    paper.assignedToUserId &&
+    currentUserId &&
+    paper.assignedToUserId !== currentUserId;
   if (
-    paper.currentlyWithType === "me" ||
+    (paper.currentlyWithType === "me" && !isWithSomeoneElse) ||
     (paper.assignedToUserId && paper.assignedToUserId === currentUserId)
   ) {
     return "Me";

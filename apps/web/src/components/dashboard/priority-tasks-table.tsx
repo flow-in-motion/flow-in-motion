@@ -16,13 +16,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import {
-  useCurrentWorkspace,
-  useMe,
-  useModules,
-  useProjects,
-  useTasks,
-} from "@/api/hooks";
+import { useCurrentWorkspace, useMe, useProjects, useTasks, type ApiTask } from "@/api/hooks";
 import { ColumnVisibilityMenu } from "@/components/dashboard/column-visibility-menu";
 import { MultiSelectFilter } from "@/components/dashboard/multi-select-filter";
 import { priorityBadgeClass } from "@/components/dashboard/priority-badge-styles";
@@ -47,13 +41,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { paperDisplayTitle } from "@/lib/paper-title";
 import { cn } from "@/lib/utils";
 import { getSortHint } from "@/lib/sort-hints";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { TaskDueFilter } from "@/components/tasks/task-due-filter";
-import { localDateKey, type DueHorizon } from "@/lib/task-due-filter";
+import { dueHorizonEnd, localDateKey, type DueHorizon } from "@/lib/task-due-filter";
 
 const ENTRY_TYPES = {
   task: { label: "Task", icon: ListTodo },
@@ -79,6 +72,7 @@ function EntryTypeIcon({ kind }: { kind: keyof typeof ENTRY_TYPES }) {
 
 /** Several can be ticked at once; none ticked shows every priority. */
 const EMPTY_REVIEW_DEADLINES: ReviewDeadline[] = [];
+const EMPTY_TASKS: ApiTask[] = [];
 const PRIORITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const;
 const TASK_COLUMNS = [
   { id: "task", label: "Item", hintKind: "text" },
@@ -114,14 +108,16 @@ export function PriorityTasksTable() {
   const tasksQuery = useTasks(tenantId, undefined, 1, true, {
     pageSize: "all",
   });
-  const tasks = tasksQuery.data?.data ?? [];
+  const tasks = tasksQuery.data?.data ?? EMPTY_TASKS;
   const reviewsQuery = useReviewDeadlines(tenantId);
   const reviewDeadlines = reviewsQuery.data?.data ?? EMPTY_REVIEW_DEADLINES;
-  const projectsQuery = useProjects(tenantId);
-  const projects = projectsQuery.data?.data ?? [];
+  const projectsQuery = useProjects(tenantId, 1, tasks.some((task) => !task.projectId && !task.moduleId), { pageSize: 1 });
   const generalProject = projectsQuery.data?.generalProject ?? null;
-  const modulesQuery = useModules(tenantId);
-  const modules = modulesQuery.data?.data ?? [];
+  const isPending = tasksQuery.isPending || reviewsQuery.isPending;
+  const failedLists = [
+    { query: tasksQuery, title: "Tasks" },
+    { query: reviewsQuery, title: "Review deadlines" },
+  ].filter(({ query }) => query.isError);
 
   const [search, setSearch] = useSessionListState<string>(
     me.data?.id,
@@ -162,65 +158,31 @@ export function PriorityTasksTable() {
     "dashboard-priority-tasks",
   );
 
-  const projectById = useMemo(() => {
-    const map = new Map<string, string>();
-
-    for (const project of projects) {
-      map.set(project.id, project.title);
-    }
-
-    if (generalProject) {
-      map.set(generalProject.id, generalProject.title);
-    }
-
-    return map;
-  }, [projects, generalProject]);
-
-  const paperById = useMemo(() => {
-    const map = new Map<string, { displayTitle: string; title: string | null }>();
-    for (const module of modules) {
-      map.set(module.id, {
-        displayTitle: paperDisplayTitle(module),
-        title: module.title,
-      });
-    }
-    return map;
-  }, [modules]);
-
   const now = new Date();
   const today = localDateKey(now);
   const horizonEnd =
     dueHorizon === "7" || dueHorizon === "14" || dueHorizon === "30"
-      ? localDateKey(
-          new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate() + Number(dueHorizon) - 1,
-          ),
-        )
+      ? dueHorizonEnd(now, Number(dueHorizon))
       : null;
 
   const rows = useMemo(() => {
     const taskRows = tasks
       .filter((task) => task.status !== "Complete")
       .map((task) => {
-        const paper = task.moduleId ? paperById.get(task.moduleId) : null;
+        const label = task.linkedToLabel ??
+          (task.moduleId ? "Unknown module" : task.projectId ? "Unknown project" : "General");
         return {
           id: task.id,
           reviewKind: undefined as ReviewKind | undefined,
           projectId: task.projectId ?? generalProject?.id ?? null,
           moduleId: task.moduleId,
-          project: task.moduleId
-            ? (paper?.displayTitle ?? "Unknown module")
-            : task.projectId
-              ? (projectById.get(task.projectId) ?? "Unknown project")
-              : "General",
+          project: label,
           task: task.title,
           searchText: [
             task.title,
-            task.projectId ? projectById.get(task.projectId) : null,
-            paper?.displayTitle,
-            paper?.title,
+            label,
+            task.linkedProjectTitle,
+            task.linkedPaperTitle,
           ]
             .filter(Boolean)
             .join(" ")
@@ -264,7 +226,7 @@ export function PriorityTasksTable() {
         };
       });
     return [...taskRows, ...reviewRows];
-  }, [tasks, reviewDeadlines, projectById, paperById, generalProject, today]);
+  }, [tasks, reviewDeadlines, generalProject, today]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -438,16 +400,21 @@ function clearFilters() {
         </div>
       </CardHeader>
       <CardContent className="pt-[var(--card-padding)]">
-        {reviewsQuery.isError ? (
-          <p role="alert" className="mb-3 text-sm text-destructive">
-            Review deadlines could not be loaded.{" "}
+        {failedLists.map(({ query, title }) => (
+          <p key={title} role="alert" className="mb-3 text-sm text-destructive">
+            {title} could not be loaded.{" "}
             <button
               type="button"
               className="underline"
-              onClick={() => void reviewsQuery.refetch()}
+              onClick={() => void query.refetch()}
             >
               Retry
             </button>
+          </p>
+        ))}
+        {isPending ? (
+          <p role="status" className="mb-3 text-sm text-muted-foreground">
+            Loading tasks and deadlines
           </p>
         ) : null}
         <Table>
@@ -470,7 +437,7 @@ function clearFilters() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 ? (
+            {filtered.length === 0 && !isPending && failedLists.length === 0 ? (
               <TableRow>
                 <TableCell
                   colSpan={columns.visibleColumns.size}

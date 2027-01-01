@@ -1,4 +1,5 @@
 import {
+  hashKey,
   keepPreviousData,
   useMutation,
   useQuery,
@@ -15,6 +16,7 @@ import {
 } from "@/api/client";
 import {
   currentUsageSessionId,
+  trialAnalyticsEnabled,
   withUsageContext,
 } from "@/lib/usage-analytics";
 import type { ConferenceEventType } from "@/lib/conference-event-types";
@@ -36,7 +38,18 @@ export interface PaginationMeta {
 export interface PaginatedResponse<T> {
   data: T[];
   meta: PaginationMeta;
-  summary?: { active?: number; review?: number; rr?: number; open?: number };
+  summary?: {
+    active?: number;
+    review?: number;
+    rr?: number;
+    open?: number;
+    overdue?: number;
+    dueSoon?: number;
+    critical?: number;
+    high?: number;
+    medium?: number;
+    low?: number;
+  };
 }
 
 export interface Me {
@@ -90,12 +103,16 @@ export interface DashboardLayoutPreference {
   /** Widget widths as percentages, from 25 to 100. */
   widths?: Record<string, number>;
 }
+export type CalendarFilterView = "calendar" | "agenda";
 export interface WorkspacePreferences {
+  /** Categories ticked in each view. An empty list shows everything. */
+  calendarFilters?: Partial<Record<CalendarFilterView, string[]>>;
   dashboardLayout?: DashboardLayoutPreference;
   tableColumns?: Record<string, string[]>;
   pipelineHiddenStages?: Record<string, string[]>;
 }
 export interface WorkspacePreferencesPatch {
+  calendarFilters?: Partial<Record<CalendarFilterView, string[]>>;
   dashboardLayout?: DashboardLayoutPreference;
   tableColumns?: Record<string, string[]>;
   pipelineHiddenStages?: Record<string, string[]>;
@@ -145,6 +162,9 @@ export interface ApiProject {
   updatedAt: string;
   /** The calling user's collaborator role on this project, if any. */
   role: string | null;
+  /** Papers and notes the caller can open. Sorted lists only. */
+  paperCount?: number;
+  noteCount?: number;
 }
 
 export type ProjectArchiveMode = "archive_contents" | "move_contents";
@@ -189,6 +209,8 @@ export interface ApiModule {
   submittedToJournal?: string | null;
   pipelineStage: string | null;
   pipelineStageChangedAt: string | null;
+  /** Percentage by the paper's own workspace's stages; sent with shared lists. */
+  stageProgress?: number;
   dueDate: string | null;
   workingDate?: string | null;
   plannedHours?: string | null;
@@ -203,8 +225,11 @@ export interface ApiModule {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  /** Project name supplied by the workspace papers list. */
-  projectLabel?: string;
+  /**
+   * Project name supplied by the workspace papers list. Null on a paper from
+   * another workspace when the caller has no parent project title to see.
+   */
+  projectLabel?: string | null;
   /** Saved time logged directly on this paper, excluding linked tasks. */
   loggedSeconds?: number;
   myLoggedSeconds?: number;
@@ -238,6 +263,8 @@ export interface ApiTask {
   myLoggedSeconds?: number;
   /** Display label supplied by the workspace task list. */
   linkedToLabel?: string;
+  linkedPaperTitle?: string;
+  linkedProjectTitle?: string;
 }
 
 export interface ApiTaskDescriptionEntry {
@@ -850,6 +877,10 @@ export function useUpdateWorkspacePreferences(tenantId: string) {
     ...(patch.dashboardLayout
       ? { dashboardLayout: patch.dashboardLayout }
       : {}),
+    calendarFilters: {
+      ...(current?.calendarFilters ?? {}),
+      ...(patch.calendarFilters ?? {}),
+    },
     tableColumns: {
       ...(current?.tableColumns ?? {}),
       ...(patch.tableColumns ?? {}),
@@ -861,6 +892,8 @@ export function useUpdateWorkspacePreferences(tenantId: string) {
   });
 
   return useMutation({
+    // Saves run one at a time, so an older one cannot land after a newer one.
+    scope: { id: `workspace-preferences:${tenantId}` },
     mutationFn: async (patch: WorkspacePreferencesPatch) =>
       (
         await authenticatedJson<{ preferences: WorkspacePreferences }>(
@@ -1055,17 +1088,59 @@ export type UpdateProjectInput = Omit<
 export interface ProjectsPageResponse extends PaginatedResponse<ApiProject> {
   generalProject: ApiProject | null;
 }
+export type ProjectSortField =
+  | "project"
+  | "role"
+  | "status"
+  | "papers"
+  | "notes"
+  | "scheduled"
+  | "due";
+
+/** With sortBy, General is listed with the rest and rows include counts. */
+interface ProjectSortOptions {
+  sortBy: ProjectSortField;
+  sortDirection?: SortDirection;
+  statuses?: readonly string[];
+  roles?: readonly string[];
+  includeShared?: boolean;
+}
+
 export function useProjects(
   tenantId: string,
   page = 1,
   enabled = true,
-  options?: { pageSize?: number | "all"; search?: string },
+  options?: { pageSize?: number | "all"; search?: string } & (
+    | ProjectSortOptions
+    | { sortBy?: undefined }
+  ),
 ) {
   const pageSize = options?.pageSize ?? 20;
   const search = options?.search?.trim() ?? "";
+  const sorted = options?.sortBy
+    ? {
+        sortBy: options.sortBy,
+        sortDirection: options.sortDirection ?? "asc",
+        statuses: [...(options.statuses ?? [])].sort(),
+        roles: [...(options.roles ?? [])].sort(),
+        ...(options.includeShared ? { includeShared: true } : {}),
+      }
+    : undefined;
   return useQuery({
-    queryKey: apiKeys.projectsPage(tenantId, page, pageSize, search),
+    queryKey: [
+      ...apiKeys.projectsPage(tenantId, page, pageSize, search),
+      ...(sorted ? [sorted] : []),
+    ],
     enabled: Boolean(tenantId) && enabled,
+    ...(sorted && {
+      // Keep the search field mounted while the next result loads.
+      placeholderData: (
+        previous: ProjectsPageResponse | undefined,
+        query?: { queryKey: readonly unknown[] },
+      ) => (query?.queryKey[2] === tenantId ? previous : undefined),
+      // Counts change when papers and notes do, which other pages edit.
+      refetchOnMount: "always" as const,
+    }),
     queryFn: async () =>
       responseData<ProjectsPageResponse>(
         await apiClient.GET("/api/v1/tenant/{tenantId}/projects", {
@@ -1075,6 +1150,7 @@ export function useProjects(
               page,
               pageSize,
               ...(search ? { search } : {}),
+              ...sorted,
             } as never,
           },
         }),
@@ -1641,6 +1717,8 @@ export function useModules(
     currentlyWithTypes?: readonly PaperCurrentlyWithType[];
     currentlyWithUserIds?: readonly string[];
     currentlyWithInvitationIds?: readonly string[];
+    /** Also list papers shared with the caller from other workspaces. */
+    includeShared?: boolean;
   },
 ) {
   const pageSize = options?.pageSize ?? 20;
@@ -1673,6 +1751,7 @@ export function useModules(
         currentlyWithInvitationIds,
       ),
       ...(options?.searchJournals ? ["searchJournals"] : []),
+      ...(options?.includeShared ? ["includeShared"] : []),
     ],
     enabled: Boolean(tenantId) && enabled,
     // Keep the search field mounted while a new result page is loading.
@@ -1696,6 +1775,7 @@ export function useModules(
               pageSize,
               ...(search ? { search } : {}),
               ...(options?.searchJournals ? { searchJournals: true } : {}),
+              ...(options?.includeShared ? { includeShared: true } : {}),
               sortBy,
               sortDirection,
               ...(statuses.length ? { statuses } : {}),
@@ -1711,6 +1791,7 @@ export function useModules(
               pageSize: number | "all";
               search?: string;
               searchJournals?: boolean;
+              includeShared?: boolean;
               sortBy: ModuleSortField;
               sortDirection: SortDirection;
               statuses?: string[];
@@ -2557,12 +2638,15 @@ export function useTasks(
     moduleId?: string;
     statuses?: readonly string[];
     priorities?: readonly string[];
+    /** Also list tasks shared with the caller from other workspaces. */
+    includeShared?: boolean;
   },
 ) {
   const pageSize = options?.pageSize ?? 20;
   const search = options?.search?.trim() ?? "";
   const projectOnly = options?.projectOnly ?? false;
   const moduleId = options?.moduleId;
+  const includeShared = options?.includeShared ?? false;
   const { sortBy, sortDirection, due, today } = options ?? {};
   const sortAndDue = {
     ...(sortBy ? { sortBy } : {}),
@@ -2597,7 +2681,8 @@ export function useTasks(
       statuses,
       priorities,
       moduleId ?? null,
-      ...(sortAndDueKey === undefined ? [] : [sortAndDueKey]),
+      ...(sortAndDueKey === undefined && !includeShared ? [] : [sortAndDueKey]),
+      ...(includeShared ? [true] : []),
     ],
     enabled: Boolean(tenantId) && enabled,
     // Keep previous results during page/search changes, but never
@@ -2612,7 +2697,8 @@ export function useTasks(
         previousKey?.[9] !== statuses ||
         previousKey?.[10] !== priorities ||
         previousKey?.[11] !== (moduleId ?? null) ||
-        previousKey?.[12] !== sortAndDueKey
+        previousKey?.[12] !== sortAndDueKey ||
+        (previousKey?.[13] ?? false) !== includeShared
       ) {
         return undefined;
       }
@@ -2635,6 +2721,7 @@ export function useTasks(
               ...(statuses ? { statuses } : {}),
               ...(priorities ? { priorities } : {}),
               ...sortAndDue,
+              ...(includeShared ? { includeShared: true } : {}),
             } as {
               projectId: string;
               moduleId?: string;
@@ -2988,16 +3075,20 @@ export function useNotes(
     search?: string;
     projectOnly?: boolean;
     moduleId?: string;
+    /** Also list notes shared with the caller from other workspaces. */
+    includeShared?: boolean;
   },
 ) {
   const pageSize = options?.pageSize ?? 20;
   const search = options?.search?.trim() ?? "";
   const moduleId = options?.moduleId;
+  const includeShared = options?.includeShared ?? false;
   return useQuery({
     queryKey: [
       ...apiKeys.notes(tenantId, projectId, page, pageSize, search),
       options?.projectOnly ?? false,
       moduleId ?? null,
+      ...(includeShared ? [true] : []),
     ],
     enabled: Boolean(tenantId) && enabled,
     // Keep the search field mounted while a new result page is loading.
@@ -3006,7 +3097,8 @@ export function useNotes(
       query?.queryKey[2] === tenantId &&
       query.queryKey[4] === (projectId ?? "all") &&
       query.queryKey[8] === (options?.projectOnly ?? false) &&
-      query.queryKey[9] === (moduleId ?? null)
+      query.queryKey[9] === (moduleId ?? null) &&
+      (query.queryKey[10] ?? false) === includeShared
         ? keepPreviousData(previous)
         : undefined,
     retry: false,
@@ -3024,6 +3116,7 @@ export function useNotes(
               pageSize,
               ...(search ? { search } : {}),
               ...(options?.projectOnly ? { projectOnly: true } : {}),
+              ...(includeShared ? { includeShared: true } : {}),
             } as {
               projectId: string;
               moduleId?: string;
@@ -3236,7 +3329,7 @@ export function useUpdateMyNote() {
         apiKeys.note(note.tenantId,note.id),
         note,
       );
-      await queryClient.invalidateQueries({ queryKey: myNotesKey });
+      await invalidateResourceEverywhere(queryClient, "notes");
     },
   });
 }
@@ -3431,13 +3524,24 @@ export type ApiConferenceCalendarItem = Pick<ApiConference,
   "id" | "name" | "location" | "submissionDue" | "preparationDate" | "startDate" | "endDate"
 >;
 
-export function useConferenceCalendar(tenantId: string) {
+export interface CalendarRange {
+  from: string;
+  through: string;
+}
+
+function calendarRangeSearch(range?: CalendarRange) {
+  if (!range) return "";
+  return `?${new URLSearchParams({ calendarFrom: range.from, calendarThrough: range.through })}`;
+}
+
+export function useConferenceCalendar(tenantId: string, enabled = true, range?: CalendarRange) {
   return useQuery({
-    queryKey: ["api", "tenant", tenantId, "conferences", "calendar"],
-    enabled: Boolean(tenantId),
+    queryKey: ["api", "tenant", tenantId, "conferences", "calendar", ...(range ? [range.from, range.through] : [])],
+    enabled: Boolean(tenantId) && enabled,
     staleTime: 30_000,
-    queryFn: () => authenticatedJson<{ data: ApiConferenceCalendarItem[] }>(
-      `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences/calendar`,
+    queryFn: ({ signal }) => authenticatedJson<{ data: ApiConferenceCalendarItem[] }>(
+      `/api/v1/tenant/${encodeURIComponent(tenantId)}/conferences/calendar${calendarRangeSearch(range)}`,
+      { signal },
     ),
   });
 }
@@ -3828,15 +3932,76 @@ export function useDetachFundingTask(tenantId: string, fundingId: string) {
 // Calendar events
 // ---------------------------------------------------------------------------
 
-export function useCalendarEvents(tenantId: string, page = 1, enabled = true) {
+export function useCalendarEvents(
+  tenantId: string,
+  page = 1,
+  enabled = true,
+  pageSize?: number | "all",
+) {
   return useQuery({
-    queryKey: apiKeys.calendarEvents(tenantId, page),
+    queryKey: [...apiKeys.calendarEvents(tenantId, page), pageSize],
     enabled: Boolean(tenantId) && enabled,
-    queryFn: async () =>
-      responseData<PaginatedResponse<ApiCalendarEvent>>(
+    queryFn: async () => {
+      const query = { page, pageSize };
+      return responseData<PaginatedResponse<ApiCalendarEvent>>(
         await apiClient.GET("/api/v1/tenant/{tenantId}/calendar-events", {
-          params: { path: { tenantId }, query: { page } },
+          params: { path: { tenantId }, query },
         }),
+      );
+    },
+  });
+}
+
+export interface CalendarMilestones {
+  supervision: {
+    id: string;
+    name: string;
+    startDate: string | null;
+    submissionDueDate: string | null;
+  }[];
+  registers: {
+    id: string;
+    name: string;
+    kind: "ethics" | "service";
+    applicationDate: string | null;
+    expiryDate: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    amendments: { name: string; date: string }[];
+  }[];
+  requests: {
+    id: string;
+    title: string;
+    kind: "journal" | "examination";
+    requestedOn: string;
+  }[];
+  journals: {
+    id: string;
+    moduleId: string;
+    journal: string;
+    submittedDate: string;
+    decisionDate: string | null;
+  }[];
+  submissions: {
+    id: string;
+    conference: string;
+    conferenceId: string;
+    title: string;
+    submissionDue: string | null;
+    presentedDate: string | null;
+  }[];
+}
+
+export function useCalendarMilestones(tenantId: string, userId?: string, enabled = true, range?: CalendarRange) {
+  return useQuery({
+    queryKey: ["api", "tenant", tenantId, "calendar-milestones", userId, ...(range ? [range.from, range.through] : [])],
+    enabled: Boolean(tenantId && userId) && enabled,
+    // Refresh after visiting other registers. Filter changes can reuse the snapshot.
+    refetchOnMount: "always",
+    queryFn: ({ signal }) =>
+      authenticatedJson<CalendarMilestones>(
+        `/api/v1/tenant/${encodeURIComponent(tenantId)}/calendar-events/milestones${calendarRangeSearch(range)}`,
+        { signal },
       ),
   });
 }
@@ -4185,7 +4350,12 @@ export function useAcceptInvitation(token: string) {
         { method: "POST" },
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries();
+      // A used link reports itself as unavailable. Keep its loaded details so
+      // the page can confirm the acceptance.
+      const accepted = hashKey(apiKeys.invitation(token));
+      await queryClient.invalidateQueries({
+        predicate: ({ queryHash }) => queryHash !== accepted,
+      });
     },
   });
 }
@@ -4369,7 +4539,7 @@ export function useTrackEvent(tenantId: string) {
   });
 
   return (input: ApiAnalyticsEventInput) => {
-    if (!tenantId) return;
+    if (!trialAnalyticsEnabled || !tenantId) return;
     mutation.mutate(input, { onError: () => undefined });
   };
 }
@@ -4388,7 +4558,7 @@ export function useAnalyticsSummary(
       "summary",
       days ?? 30,
     ] as const,
-    enabled: Boolean(tenantId) && enabled,
+    enabled: trialAnalyticsEnabled && Boolean(tenantId) && enabled,
     queryFn: async () =>
       responseData<ApiAnalyticsSummary>(
         await apiClient.GET("/api/v1/tenant/{tenantId}/analytics/summary", {

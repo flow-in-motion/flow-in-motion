@@ -1,3 +1,6 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
+import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { ConfigService } from '@nestjs/config';
 import { CalendarEventsController } from './calendar-events.controller';
 import { CalendarEventsService } from '../services/calendar-events.service';
@@ -8,6 +11,7 @@ describe('CalendarEventsController', () => {
 
   let calendarEventsService: {
     list: jest.Mock;
+    milestones: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
@@ -24,6 +28,7 @@ describe('CalendarEventsController', () => {
   beforeEach(() => {
     calendarEventsService = {
       list: jest.fn(),
+      milestones: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),
@@ -51,7 +56,37 @@ describe('CalendarEventsController', () => {
     },
   } as any;
 
+  it('scopes milestones to the tenant and authenticated user', async () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      CalendarEventsController.prototype,
+      'milestones',
+    )!.value as object;
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      JwtAuthGuard,
+      TenantMemberGuard,
+    ]);
+    await controller.milestones('tenant-1', req);
+    expect(usersService.findByExternalAuthId).toHaveBeenCalledWith(
+      'supabase-user-1',
+    );
+    expect(calendarEventsService.milestones).toHaveBeenCalledWith(
+      'tenant-1',
+      'user-1',
+      undefined,
+    );
+  });
+
   describe('list', () => {
+    it('forwards an explicit all-events request', async () => {
+      await controller.list('tenant-1', { pageSize: 'all' });
+      expect(calendarEventsService.list).toHaveBeenCalledWith(
+        'tenant-1',
+        1,
+        'all',
+        undefined,
+      );
+    });
+
     it('delegates with the tenant and pagination parameters', async () => {
       const response = {
         data: [{ id: 'event-1' }],
@@ -60,13 +95,18 @@ describe('CalendarEventsController', () => {
 
       calendarEventsService.list.mockResolvedValue(response);
 
-      const result = await controller.list('tenant-1', { page: 2 });
+      const result = await controller.list('tenant-1', {
+        page: 2,
+        calendarFrom: '2027-01-01',
+        calendarThrough: '2027-01-31',
+      });
 
       expect(configService.get).toHaveBeenCalledWith('PAGE_SIZE', 20);
       expect(calendarEventsService.list).toHaveBeenCalledWith(
         'tenant-1',
         2,
         20,
+        { from: '2027-01-01', through: '2027-01-31' },
       );
       expect(result).toBe(response);
     });

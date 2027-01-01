@@ -1,5 +1,5 @@
 import { searchPattern } from '../../../common/pagination';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   conferences,
   enumTable,
@@ -7,13 +7,16 @@ import {
   moduleInvitations,
   moduleSubmissions,
   modules,
+  projectCollaborators,
   projects,
+  tasks,
   users,
   taskTimeEntries,
 } from '@research-tracker/migrations';
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -40,6 +43,35 @@ import {
   ACTIVE_SUBMISSION_STAGES,
   ACTIVE_SUBMISSION_STATUSES,
 } from '../active-paper-submission';
+
+/**
+ * A paper's position among the stages its own workspace shows, as a
+ * percentage. 0 means no stage, or one that workspace hides. Matches
+ * buildPaperProgressByStage in the web app. Resolved by value, because a paper
+ * can still point at a global stage after its workspace customises the order.
+ */
+const stageProgress = sql<number>`coalesce((
+  select round(100.0 * shown.position / shown.total)
+  from (
+    select stage.value,
+      row_number() over (order by stage.sort_order) as position,
+      count(*) over () as total
+    from "enum" stage
+    where stage.category = 'module_pipeline_stage'
+      and not stage.hidden
+      and (stage.tenant_id = "modules"."tenant_id" or (
+        stage.tenant_id is null and not exists (
+          select 1 from "enum" own
+          where own.tenant_id = "modules"."tenant_id"
+            and own.category = 'module_pipeline_stage'
+        )
+      ))
+  ) shown
+  where shown.value = (
+    select assigned.value from "enum" assigned
+    where assigned.id = "modules"."pipeline_stage_id"
+  )
+), 0)::int`;
 
 @Injectable()
 export class ProjectModulesRepository {
@@ -218,20 +250,7 @@ export class ProjectModulesRepository {
     const activePaperCondition = and(
       eq(modules.tenantId, tenantId),
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       visibilityCondition,
     );
 
@@ -306,20 +325,7 @@ export class ProjectModulesRepository {
           eq(modules.tenantId, tenantId),
           eq(modules.id, moduleId),
           isNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
     return module;
@@ -333,23 +339,17 @@ export class ProjectModulesRepository {
         and(
           eq(modules.id, moduleId),
           isNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
     return module;
+  }
+
+  async parentActive(moduleId: string) {
+    const result = await this.drizzle.db.execute(
+      sql`SELECT public.paper_parent_active(${moduleId}::uuid) AS active`,
+    );
+    return result.rows[0]?.active === true;
   }
 
   async findArchivedById(tenantId: string, moduleId: string) {
@@ -374,20 +374,7 @@ export class ProjectModulesRepository {
         and(
           eq(modules.tenantId, tenantId),
           isNotNull(modules.archivedAt),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
           exists(
             this.drizzle.db
               .select({ id: moduleCollaborators.id })
@@ -411,7 +398,31 @@ export class ProjectModulesRepository {
       .orderBy(desc(modules.archivedAt), desc(modules.id));
   }
 
-  private paperSortExpression(sortBy: ModuleSortField) {
+  /** A parent title from this workspace, or from a project the caller can open. */
+  private projectTitleAccess(tenantId: string, callerUserId: string) {
+    return or(
+      eq(projects.tenantId, tenantId),
+      eq(projects.userId, callerUserId),
+      exists(
+        this.drizzle.db
+          .select({ id: projectCollaborators.id })
+          .from(projectCollaborators)
+          .where(
+            and(
+              eq(projectCollaborators.tenantId, projects.tenantId),
+              eq(projectCollaborators.projectId, projects.id),
+              eq(projectCollaborators.userId, callerUserId),
+            ),
+          ),
+      ),
+    );
+  }
+
+  private paperSortExpression(
+    sortBy: ModuleSortField,
+    projectAccess?: ReturnType<typeof or>,
+    sharedCallerUserId?: string,
+  ) {
     switch (sortBy) {
       case 'project':
         return sql`(
@@ -419,7 +430,7 @@ export class ProjectModulesRepository {
           from ${projects}
           where ${projects.id} = ${modules.projectId}
             and ${projects.tenantId} = ${modules.tenantId}
-            and ${projects.archivedAt} is null
+            and ${projects.archivedAt} is null${projectAccess ? sql` and ${projectAccess}` : sql``}
         )`;
       case 'status':
         return sql`case (select ${enumTable.value} from ${enumTable}
@@ -460,7 +471,7 @@ export class ProjectModulesRepository {
         return sql`lower(nullif(btrim(case
           when ${modules.currentlyWithType} = 'journal' then 'Journal'
           when ${modules.currentlyWithType} = 'friendly_reviewer' then 'Friendly reviewer'
-          when ${modules.currentlyWithType} = 'me' then 'Me'
+          when ${modules.currentlyWithType} = 'me'${sharedCallerUserId ? sql` and coalesce(${modules.assignedToUserId}, ${sharedCallerUserId}) = ${sharedCallerUserId}` : sql``} then 'Me'
           when ${modules.assignedToUserId} is not null or ${modules.assignedToInvitationId} is not null
             then coalesce(${users.displayName}, ${moduleInvitations.name}, 'Collaborator/Coauthor')
           when ${modules.currentlyWithType} = 'collaborator' then 'Collaborator/Author'
@@ -471,7 +482,12 @@ export class ProjectModulesRepository {
     }
   }
 
-  async findActiveProjectTitles(tenantId: string, projectIds: string[]) {
+  /** Pass the caller when the rows can come from other workspaces. */
+  async findActiveProjectTitles(
+    tenantId: string,
+    projectIds: string[],
+    sharedCallerUserId?: string,
+  ) {
     const ids = [...new Set(projectIds)];
     if (!ids.length) return new Map<string, string>();
     const rows = await this.drizzle.db
@@ -479,7 +495,9 @@ export class ProjectModulesRepository {
       .from(projects)
       .where(
         and(
-          eq(projects.tenantId, tenantId),
+          sharedCallerUserId
+            ? this.projectTitleAccess(tenantId, sharedCallerUserId)
+            : eq(projects.tenantId, tenantId),
           isNull(projects.archivedAt),
           inArray(projects.id, ids),
         ),
@@ -503,7 +521,32 @@ export class ProjectModulesRepository {
     currentlyWithInvitationIds?: string[],
     visibleStageValues: string[] = [],
     searchJournals = false,
+    includeShared = false,
   ) {
+    const inWorkspace = eq(modules.tenantId, tenantId);
+    // Other workspaces contribute only papers the caller was explicitly added
+    // to. Looked up first, so the list never scans those workspaces.
+    const sharedIds = includeShared
+      ? (
+          await this.drizzle.db
+            .select({ id: moduleCollaborators.moduleId })
+            .from(moduleCollaborators)
+            .where(eq(moduleCollaborators.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
+    const sharedWithCaller = and(
+      inArray(modules.id, sharedIds),
+      sql`${modules.createdBy} is distinct from ${callerUserId}`,
+    );
+    // In a shared paper, "me" can be someone else.
+    const heldByCaller = or(
+      ne(modules.currentlyWithType, 'me'),
+      isNull(modules.assignedToUserId),
+      eq(modules.assignedToUserId, callerUserId),
+    );
+    const projectAccess = includeShared
+      ? this.projectTitleAccess(tenantId, callerUserId)
+      : undefined;
     const latestSubmissionStatus = this.drizzle.db
       .select({ status: moduleSubmissions.status })
       .from(moduleSubmissions)
@@ -520,22 +563,9 @@ export class ProjectModulesRepository {
       )
       .limit(1);
     const conditions = [
-      eq(modules.tenantId, tenantId),
+      sharedIds.length ? or(inWorkspace, sharedWithCaller) : inWorkspace,
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       paperListAccess(this.drizzle.db, callerUserId),
     ];
 
@@ -576,6 +606,7 @@ export class ProjectModulesRepository {
                 and(
                   eq(projects.id, modules.projectId),
                   ilike(projects.title, pattern),
+                  projectAccess,
                 ),
               ),
           ),
@@ -618,9 +649,14 @@ export class ProjectModulesRepository {
       // Like the dashboard pipeline: no stage, or a stage the workspace no
       // longer shows (hidden or not in its stage list), counts as Unassigned.
       // With every stage hidden, every paper is Unassigned.
-      const unassigned = visibleStageValues.length
-        ? or(isNull(modules.pipelineStageId), not(stageIs(visibleStageValues)))
-        : sql`true`;
+      const unassigned = includeShared
+        ? sql`${stageProgress} = 0`
+        : visibleStageValues.length
+          ? or(
+              isNull(modules.pipelineStageId),
+              not(stageIs(visibleStageValues)),
+            )
+          : sql`true`;
       const stageConditions = [
         ...(namedStages.length ? [stageIs(namedStages)] : []),
         ...(stages.includes(UNASSIGNED_STAGE_FILTER) ? [unassigned] : []),
@@ -642,15 +678,16 @@ export class ProjectModulesRepository {
         )
       : undefined;
 
-    if (currentlyWithTypes?.length && selectedCollaborators) {
-      conditions.push(
-        or(
+    const selectedTypes = currentlyWithTypes?.length
+      ? and(
           inArray(modules.currentlyWithType, currentlyWithTypes),
-          selectedCollaborators,
-        ),
-      );
-    } else if (currentlyWithTypes?.length) {
-      conditions.push(inArray(modules.currentlyWithType, currentlyWithTypes));
+          includeShared ? heldByCaller : undefined,
+        )
+      : undefined;
+    if (selectedTypes && selectedCollaborators) {
+      conditions.push(or(selectedTypes, selectedCollaborators));
+    } else if (selectedTypes) {
+      conditions.push(selectedTypes);
     } else if (selectedCollaborators) {
       conditions.push(selectedCollaborators);
     }
@@ -658,21 +695,6 @@ export class ProjectModulesRepository {
     const whereCondition = and(...conditions);
     const direction = sortDirection === 'asc' ? asc : desc;
     const paperTitle = sql<string>`lower(coalesce(nullif(btrim(${modules.shortTitle}), ''), nullif(btrim(${modules.title}), ''), 'Untitled paper'))`;
-    // A paper can still reference a global stage after the workspace customises
-    // its stage order. Resolve by stage value and prefer the tenant's effective
-    // row so this order matches the progress percentage shown in the UI.
-    const progressOrder = sql<number>`coalesce((
-      select case when effective.hidden then -1 else effective.sort_order end
-      from "enum" effective
-      where effective.category = 'module_pipeline_stage'
-        and effective.value = (
-          select assigned.value from "enum" assigned
-          where assigned.id = ${modules.pipelineStageId}
-        )
-        and (effective.tenant_id = ${tenantId} or effective.tenant_id is null)
-      order by (effective.tenant_id = ${tenantId}) desc
-      limit 1
-    ), -1)`;
     const orderBy =
       sortBy === 'alphabetical'
         ? [
@@ -682,12 +704,16 @@ export class ProjectModulesRepository {
           ]
         : sortBy === 'progress'
           ? [
-              direction(progressOrder),
+              direction(stageProgress),
               direction(modules.createdAt),
               direction(modules.id),
             ]
           : [direction(modules.createdAt), direction(modules.id)];
-    const sortExpression = this.paperSortExpression(sortBy);
+    const sortExpression = this.paperSortExpression(
+      sortBy,
+      projectAccess,
+      includeShared ? callerUserId : undefined,
+    );
     const order = sortExpression
       ? [
           sql`${sortExpression} ${sortDirection === 'asc' ? sql`asc` : sql`desc`} nulls last`,
@@ -703,6 +729,7 @@ export class ProjectModulesRepository {
           assignedToDisplayName: sql<
             string | null
           >`coalesce(${users.displayName}, ${moduleInvitations.name})`,
+          ...(includeShared ? { stageProgress } : {}),
         })
         .from(modules)
         .leftJoin(users, eq(users.id, modules.assignedToUserId))
@@ -719,7 +746,7 @@ export class ProjectModulesRepository {
         .select({
           count: sql<number>`count(*)::int`,
           active: sql<number>`count(*) filter (where ${modules.statusId} in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'project_status' and ${enumTable.value} = 'Active'))::int`,
-          review: sql<number>`count(*) filter (where ${modules.pipelineStageId} in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'module_pipeline_stage' and ${enumTable.value} = 'Submitted, Under Review' and (${enumTable.tenantId} is null or ${enumTable.tenantId} = ${tenantId})))::int`,
+          review: sql<number>`count(*) filter (where ${modules.pipelineStageId} in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'module_pipeline_stage' and ${enumTable.value} = 'Submitted, Under Review'${includeShared ? sql`` : sql` and (${enumTable.tenantId} is null or ${enumTable.tenantId} = ${tenantId})`}))::int`,
           rr: sql<number>`count(*) filter (where (${latestSubmissionStatus}) = 'Revision requested')::int`,
         })
         .from(modules)
@@ -771,20 +798,7 @@ export class ProjectModulesRepository {
 
     const whereCondition = and(
       isNull(modules.archivedAt),
-      or(
-        isNull(modules.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, modules.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
+      sql<boolean>`public.paper_parent_active(${modules.id})`,
       visibilityCondition,
     );
 
@@ -921,21 +935,7 @@ export class ProjectModulesRepository {
           eq(moduleCollaborators.userId, callerUserId),
           eq(enumTable.category, 'project_role'),
           eq(enumTable.value, 'Owner'),
-          or(
-            isNull(modules.projectId),
-            exists(
-              this.drizzle.db
-                .select({ id: projects.id })
-                .from(projects)
-                .where(
-                  and(
-                    eq(projects.id, modules.projectId),
-                    eq(projects.tenantId, tenantId),
-                    isNull(projects.archivedAt),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       )
       .orderBy(asc(modules.shortTitle), asc(modules.title), asc(modules.id));
@@ -964,16 +964,47 @@ export class ProjectModulesRepository {
   async archive(
     tenantId: string,
     moduleId: string,
-    destinationModuleId?: string,
+    move?: { destinationModuleId: string; callerUserId: string },
   ) {
-    const mode = destinationModuleId ? 'move_contents' : 'archive_contents';
+    if (move) {
+      // The archive function can move tasks the caller cannot see. Lock the
+      // papers in its order before comparing the total with the caller's tasks.
+      await this.drizzle.db
+        .select({ id: modules.id })
+        .from(modules)
+        .where(
+          and(
+            eq(modules.tenantId, tenantId),
+            inArray(modules.id, [moduleId, move.destinationModuleId]),
+          ),
+        )
+        .orderBy(modules.id)
+        .for('update');
+      const { tasks: total } = await this.archiveImpact(tenantId, moduleId);
+      const [owned] = await this.drizzle.db
+        .select({ tasks: count() })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.tenantId, tenantId),
+            eq(tasks.moduleId, moduleId),
+            eq(tasks.createdBy, move.callerUserId),
+          ),
+        );
+      if (!owned || total !== owned.tasks) {
+        throw new ConflictException(
+          'Only task creators can move their tasks. Choose Archive contents or ask the creators to move their tasks first.',
+        );
+      }
+    }
+    const mode = move ? 'move_contents' : 'archive_contents';
 
     await this.drizzle.db.execute(sql`
       SELECT internal.paper_archive_operation(
         ${tenantId}::uuid,
         ${moduleId}::uuid,
         ${mode}::text,
-        ${destinationModuleId ?? null}::uuid
+        ${move?.destinationModuleId ?? null}::uuid
       )
     `);
 

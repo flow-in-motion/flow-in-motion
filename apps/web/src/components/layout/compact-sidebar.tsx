@@ -32,7 +32,7 @@ export function CompactSidebar() {
       </div>
       <DueRemindersBell />
 
-      <nav className="flex flex-1 flex-col items-center gap-1">
+      <nav aria-label="Main navigation" className="flex flex-1 flex-col items-center gap-1">
         {primaryGroup.items.map((item) => (
           <NavLink
             key={item.to}

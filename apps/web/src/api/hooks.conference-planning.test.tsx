@@ -38,11 +38,25 @@ describe("Conference planning queries", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.json).toHaveBeenCalledWith(
       "/api/v1/tenant/w/conferences/calendar",
+      { signal: expect.any(AbortSignal) },
     );
     expect(result.current.data?.data[0]?.id).toBe("event-24");
     expect(client.getQueryData(ordinary)).toEqual({
       data: [{ id: "page-one-only" }],
     });
+  });
+  it("requests the visible calendar window when supplied", async () => {
+    const { wrapper } = setup();
+    mocks.json.mockResolvedValue({ data: [] });
+    const { result } = renderHook(
+      () => useConferenceCalendar("w", true, { from: "2026-01-26", through: "2026-03-08" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mocks.json).toHaveBeenCalledWith(
+      "/api/v1/tenant/w/conferences/calendar?calendarFrom=2026-01-26&calendarThrough=2026-03-08",
+      { signal: expect.any(AbortSignal) },
+    );
   });
   it("sends the user's local date only for the dashboard query", async () => {
     const { wrapper } = setup();

@@ -29,7 +29,8 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @ApiOperation({
-    summary: 'Search registered users and contacts from previous invitations',
+    summary:
+      'Search known collaborators and contacts from previous invitations',
   })
   @ApiQuery({ name: 'q', required: true, type: String })
   @UseGuards(JwtAuthGuard)

@@ -3,7 +3,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"No tests yet\" && exit 0"
+    "test": "node --test hosted-target.test.mjs",
+    "test:hosted": "node --test --test-concurrency=1 hosted-app.test.mjs hosted-data.test.mjs",
+    "test:hosted:data": "node --test --test-concurrency=1 hosted-data.test.mjs"
   },
   "keywords": [],
   "author": "",

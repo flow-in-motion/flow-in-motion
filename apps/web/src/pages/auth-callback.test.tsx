@@ -36,7 +36,7 @@ function renderPage(path: string) {
 }
 
 describe("AuthCallbackPage", () => {
-  it("rejects a seven-character password before calling auth", () => {
+  it("rejects a seven-character password before calling auth", async () => {
     mockUseAuth.mockReturnValue({
       error: null,
       isLoading: false,
@@ -47,7 +47,7 @@ describe("AuthCallbackPage", () => {
 
     renderPage("/auth/callback?token_hash=def456&type=recovery");
 
-    fireEvent.change(screen.getByLabelText("New password"), {
+    fireEvent.change(await screen.findByLabelText("New password"), {
       target: { value: "Ab3!xyZ" },
     });
     fireEvent.change(screen.getByLabelText("Confirm password"), {
@@ -90,6 +90,111 @@ describe("AuthCallbackPage", () => {
     expect(confirmEmail).not.toHaveBeenCalled();
   });
 
+  it("waits for the link before offering a password change to whoever is signed in", async () => {
+    let verified!: () => void;
+    confirmEmail.mockReturnValue(
+      new Promise<void>((resolve) => (verified = resolve)),
+    );
+    mockUseAuth.mockReturnValue({
+      error: null,
+      isLoading: false,
+      isAuthenticated: true,
+      user: { email: "owner@example.com" },
+      confirmEmail,
+      updatePassword,
+    });
+    renderPage("/auth/callback?token_hash=slow&type=recovery");
+
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+    verified();
+    expect(await screen.findByLabelText("New password")).toBeInTheDocument();
+    expect(screen.getByText(/owner@example\.com/)).toBeInTheDocument();
+  });
+
+  it("does not offer a password change when the link's code was never accepted", () => {
+    window.history.replaceState(null, "", "/auth/callback?code=someone-elses");
+    mockUseAuth.mockReturnValue({
+      error: null,
+      isLoading: false,
+      isAuthenticated: true,
+      confirmEmail,
+      updatePassword,
+    });
+    renderPage("/auth/callback?code=someone-elses");
+    window.history.replaceState(null, "", "/");
+
+    expect(screen.getByText("Sign-in failed")).toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a password change on an expired link to whoever is signed in", () => {
+    mockUseAuth.mockReturnValue({
+      error: null,
+      isLoading: false,
+      isAuthenticated: true,
+      confirmEmail,
+      updatePassword,
+    });
+    renderPage("/auth/callback#error=access_denied&error_code=otp_expired");
+
+    expect(screen.getByText("Sign-in failed")).toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    "/auth/callback#error=access_denied&error_code=otp_expired",
+    "/auth/callback?code=opened-in-another-browser",
+  ])("reports a dead link instead of waiting forever: %s", (path) => {
+    renderPage(path);
+
+    expect(
+      screen.getByText("This link has expired or was already used."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Return to sign in" }),
+    ).toHaveAttribute("href", "/sign-in");
+  });
+
+  it("keeps the form open when the new password is rejected", async () => {
+    updatePassword.mockRejectedValue(new Error("Choose a different password."));
+    mockUseAuth.mockReturnValue({
+      error: new Error("Choose a different password."),
+      isLoading: false,
+      isAuthenticated: true,
+      confirmEmail,
+      updatePassword,
+    });
+    renderPage("/auth/callback?token_hash=def456&type=recovery");
+
+    await screen.findByLabelText("New password");
+    for (const label of ["New password", "Confirm password"]) {
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: "a-strong-password" },
+      });
+    }
+    fireEvent.submit(screen.getByLabelText("New password").closest("form")!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Choose a different password.",
+    );
+    expect(screen.getByLabelText("New password")).toBeInTheDocument();
+  });
+
+  it("shows a failed link even when another session is signed in", async () => {
+    confirmEmail.mockRejectedValue(new Error("Link expired."));
+    mockUseAuth.mockReturnValue({
+      error: new Error("Link expired."),
+      isLoading: false,
+      isAuthenticated: true,
+      confirmEmail,
+      updatePassword,
+    });
+    renderPage("/auth/callback?token_hash=def456&type=recovery");
+
+    expect(await screen.findByText("Sign-in failed")).toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+
   it("shows the sign-in-failed state when verification errors", () => {
     mockUseAuth.mockReturnValue({
       error: new Error("This link has already been used."),
@@ -120,7 +225,7 @@ describe("AuthCallbackPage", () => {
 
       renderPage("/auth/callback?token_hash=def456&type=recovery");
 
-      expect(screen.getByLabelText("New password")).toHaveAttribute(
+      expect(await screen.findByLabelText("New password")).toHaveAttribute(
         "minlength",
         "8",
       );

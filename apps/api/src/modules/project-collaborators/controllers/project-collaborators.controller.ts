@@ -58,8 +58,10 @@ export class ProjectCollaboratorsController {
     @Param('tenantId') tenantId: string,
     @Param('projectId') projectId: string,
     @Body() dto: AddCollaboratorDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.add(tenantId, projectId, dto.userId, dto.role);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.add(tenantId, projectId, dto.userId, dto.role, user.id);
   }
 
   @ApiOperation({ summary: "Update a collaborator's role" })
@@ -70,8 +72,16 @@ export class ProjectCollaboratorsController {
     @Param('projectId') projectId: string,
     @Param('userId') userId: string,
     @Body() dto: UpdateRoleDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.updateRole(tenantId, projectId, userId, dto.role);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.updateRole(
+      tenantId,
+      projectId,
+      userId,
+      dto.role,
+      user.id,
+    );
   }
 
   @ApiOperation({ summary: 'Remove a collaborator from a project' })
@@ -81,7 +91,9 @@ export class ProjectCollaboratorsController {
     @Param('tenantId') tenantId: string,
     @Param('projectId') projectId: string,
     @Param('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.remove(tenantId, projectId, userId);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.remove(tenantId, projectId, userId, user.id);
   }
 }

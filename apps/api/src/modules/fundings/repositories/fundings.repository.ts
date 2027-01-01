@@ -6,7 +6,6 @@ import {
   fundingProjects,
   fundingTasks,
   fundings,
-  moduleCollaborators,
   modules,
   projectCollaborators,
   projects,
@@ -18,6 +17,7 @@ import {
 import {
   asc,
   and,
+  between,
   desc,
   eq,
   exists,
@@ -28,7 +28,9 @@ import {
   sql,
 } from 'drizzle-orm';
 import { searchPattern } from '../../../common/pagination';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { DrizzleService } from '../../../db/drizzle.service';
+import { paperListAccess } from '../../project-modules/repositories/paper-list-access';
 import type {
   FundingSortDirection,
   FundingSortField,
@@ -158,6 +160,7 @@ export class FundingsRepository {
     search?: string,
     sortBy?: FundingSortField,
     sortDirection: FundingSortDirection = 'asc',
+    range?: CalendarRange,
   ) {
     const visibility = or(
       eq(fundings.ownerUserId, userId),
@@ -204,6 +207,11 @@ export class FundingsRepository {
       eq(fundings.tenantId, tenantId),
       visibility,
       searchFilter,
+      range &&
+        or(
+          between(fundings.applicationDeadline, range.from, range.through),
+          between(fundings.followUpDate, range.from, range.through),
+        ),
     );
     const direction = sortDirection === 'asc' ? asc : desc;
     const linksCount = sql<number>`(
@@ -216,10 +224,9 @@ export class FundingsRepository {
       (select count(*)
        from ${fundingModules}
        inner join ${modules} on ${modules.id} = ${fundingModules.moduleId}
-       left join ${projects} linked_project on linked_project.id = ${modules.projectId}
        where ${fundingModules.fundingId} = ${fundings.id}
          and ${modules.archivedAt} is null
-         and (linked_project.id is null or linked_project.archived_at is null))
+         and public.paper_parent_active(${modules.id}))
     )`;
     const sortExpression = sortBy
       ? {
@@ -331,32 +338,8 @@ export class FundingsRepository {
           eq(modules.tenantId, tenantId),
           inArray(modules.id, moduleIds),
           isNull(modules.archivedAt),
-          or(isNull(projects.id), isNull(projects.archivedAt)),
-          or(
-            exists(
-              this.drizzle.db
-                .select({ id: moduleCollaborators.id })
-                .from(moduleCollaborators)
-                .where(
-                  and(
-                    eq(moduleCollaborators.moduleId, modules.id),
-                    eq(moduleCollaborators.userId, userId),
-                  ),
-                ),
-            ),
-            eq(projects.userId, userId),
-            exists(
-              this.drizzle.db
-                .select({ id: projectCollaborators.id })
-                .from(projectCollaborators)
-                .where(
-                  and(
-                    eq(projectCollaborators.projectId, projects.id),
-                    eq(projectCollaborators.userId, userId),
-                  ),
-                ),
-            ),
-          ),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
+          paperListAccess(this.drizzle.db, userId),
         ),
       );
   }
@@ -396,7 +379,7 @@ export class FundingsRepository {
           eq(fundingModules.tenantId, tenantId),
           eq(fundingModules.fundingId, fundingId),
           isNull(modules.archivedAt),
-          or(isNull(projects.id), isNull(projects.archivedAt)),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
         ),
       );
   }
@@ -666,7 +649,7 @@ export class FundingsRepository {
             eq(fundingModules.tenantId, tenantId),
             inArray(fundingModules.fundingId, fundingIds),
             isNull(modules.archivedAt),
-            or(isNull(projects.id), isNull(projects.archivedAt)),
+            sql<boolean>`public.paper_parent_active(${modules.id})`,
           ),
         ),
     ]);

@@ -26,6 +26,7 @@ interface CalendarEventDialogProps {
   /** Present when editing an existing event; omitted when creating a new one. */
   event?: ApiCalendarEvent | null;
   onSave: (input: CalendarEventFormInput) => Promise<void> | void;
+  onCloseAutoFocus?: (event: Event) => void;
   /** Only offered when editing, and only when the caller may delete this event. */
   onDelete?: () => Promise<void> | void;
 }
@@ -48,6 +49,7 @@ export function CalendarEventDialog({
   event,
   onSave,
   onDelete,
+  onCloseAutoFocus,
 }: CalendarEventDialogProps) {
   const [form, setForm] = useState<CalendarEventFormInput>(INITIAL_FORM);
   const initialForm = useRef(INITIAL_FORM);
@@ -115,7 +117,7 @@ export function CalendarEventDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-sm" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "Add a calendar event"}</DialogTitle>
           <DialogDescription>

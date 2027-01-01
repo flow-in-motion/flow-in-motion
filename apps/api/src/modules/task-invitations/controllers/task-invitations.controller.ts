@@ -1,6 +1,7 @@
 // apps/api/src/modules/task-invitations/controllers/task-invitations.controller.ts
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   ForbiddenException,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
+import { EnumRepository } from '../../enum/repositories/enum.repository';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { UsersService } from '../../users/users.service';
@@ -38,6 +40,7 @@ export class TaskInvitationsController {
     private readonly service: TaskInvitationsService,
     private readonly usersService: UsersService,
     private readonly tasksRepository: TasksRepository,
+    private readonly enumRepository: EnumRepository,
   ) {}
 
   private async assertOwner(
@@ -55,7 +58,7 @@ export class TaskInvitationsController {
         'Only the task creator can manage invitations',
       );
     }
-    return user;
+    return { user, task };
   }
 
   @ApiOperation({
@@ -85,7 +88,7 @@ export class TaskInvitationsController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: InviteCollaboratorDto,
   ) {
-    const user = await this.assertOwner(tenantId, taskId, req);
+    const { user } = await this.assertOwner(tenantId, taskId, req);
     return this.service.createDraft(taskId, user.id, dto);
   }
 
@@ -103,11 +106,22 @@ export class TaskInvitationsController {
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    await this.assertOwner(tenantId, taskId, req);
+    const { task } = await this.assertOwner(tenantId, taskId, req);
+    const shared = await this.enumRepository.findByCategoryAndValue(
+      'visibility',
+      'Shared',
+    );
+    if (!shared || task.visibilityId !== shared.id) {
+      throw new ConflictException(
+        'Switch this task to Shared before sending invitations',
+      );
+    }
     return this.service.send(taskId, id);
   }
 
-  @ApiOperation({ summary: 'Revoke a pending invitation (creator only)' })
+  @ApiOperation({
+    summary: 'Revoke a draft or pending invitation (creator only)',
+  })
   @UseGuards(JwtAuthGuard, TenantMemberGuard)
   @Delete(':id')
   async revoke(

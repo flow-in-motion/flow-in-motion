@@ -20,6 +20,7 @@ import {
   inArray,
   isNull,
   lt,
+  ne,
   or,
   sql,
   type SQLWrapper,
@@ -41,7 +42,10 @@ const linkedToSortLabel = sql<string>`case
     else 'General'
   end`;
 
-function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
+function taskListOrder(
+  { sortBy, sortDirection, includeShared }: TaskListOrderOptions,
+  tenantId: string,
+) {
   const defaultOrder = [desc(tasks.createdAt), desc(tasks.id)];
   if (!sortBy) return defaultOrder;
 
@@ -55,7 +59,10 @@ function taskListOrder({ sortBy, sortDirection }: TaskListOrderOptions) {
   const sortKeys = {
     task: title,
     description: sql`case when btrim(${tasks.description}) <> '' then lower(${tasks.description}) end`,
-    linkedTo: sql`lower(${linkedToSortLabel})`,
+    // Rows from another workspace never show their parent's name.
+    linkedTo: includeShared
+      ? sql`lower(case when ${tasks.tenantId} <> ${tenantId} then 'Shared with you' else ${linkedToSortLabel} end)`
+      : sql`lower(${linkedToSortLabel})`,
     status: statusRank,
     priority: priorityRank,
     due: tasks.dueDate,
@@ -99,54 +106,16 @@ export class TasksRepository {
     return this.drizzle.db.transaction((tx) => operation(tx));
   }
 
-  private activePaperParent() {
-    return or(
-      isNull(modules.projectId),
-      exists(
-        this.drizzle.db
-          .select({ id: projects.id })
-          .from(projects)
-          .where(
-            and(
-              eq(projects.id, modules.projectId),
-              isNull(projects.archivedAt),
-            ),
-          ),
-      ),
-    );
-  }
-
+  /**
+   * A task is hidden while its project or paper is archived. That must not
+   * depend on the caller being able to read the parent: an invitee can hold one
+   * task inside a project that is otherwise closed to them. The database
+   * function reveals nothing but that, and only for the caller's own tasks.
+   */
   private activeParentCondition() {
-    return and(
-      or(
-        isNull(tasks.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, tasks.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
-      or(
-        isNull(tasks.moduleId),
-        exists(
-          this.drizzle.db
-            .select({ id: modules.id })
-            .from(modules)
-            .where(
-              and(
-                eq(modules.id, tasks.moduleId),
-                isNull(modules.archivedAt),
-                this.activePaperParent(),
-              ),
-            ),
-        ),
-      ),
+    return or(
+      and(isNull(tasks.projectId), isNull(tasks.moduleId)),
+      sql`public.task_parents_active(${tasks.id})`,
     );
   }
 
@@ -203,6 +172,7 @@ export class TasksRepository {
     moduleId?: string,
     options: TaskListOrderOptions = {},
   ) {
+    const { includeShared } = options;
     const accessCondition = or(
       eq(tasks.createdBy, callerUserId),
       exists(
@@ -211,7 +181,9 @@ export class TasksRepository {
           .from(taskMembers)
           .where(
             and(
-              eq(taskMembers.tenantId, tenantId),
+              includeShared
+                ? eq(taskMembers.tenantId, tasks.tenantId)
+                : eq(taskMembers.tenantId, tenantId),
               eq(taskMembers.taskId, tasks.id),
               eq(taskMembers.userId, callerUserId),
             ),
@@ -219,8 +191,25 @@ export class TasksRepository {
       ),
     );
 
+    // Looked up first, so the list never scans other workspaces' tasks.
+    const sharedIds = includeShared
+      ? (
+          await this.drizzle.db
+            .select({ id: taskMembers.taskId })
+            .from(taskMembers)
+            .where(eq(taskMembers.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
     const conditions = [
-      eq(tasks.tenantId, tenantId),
+      sharedIds.length
+        ? or(
+            eq(tasks.tenantId, tenantId),
+            and(
+              inArray(tasks.id, sharedIds),
+              ne(tasks.createdBy, callerUserId),
+            ),
+          )
+        : eq(tasks.tenantId, tenantId),
       accessCondition,
       this.activeParentCondition(),
     ];
@@ -300,22 +289,29 @@ export class TasksRepository {
       );
     }
 
-    const { due, today } = options;
+    const { due, today, calendar } = options;
+    if (calendar) {
+      conditions.push(between(tasks.dueDate, calendar.from, calendar.through));
+    }
+    const localDate = sql`${today}::date`;
+    const during = (days: number) =>
+      between(
+        tasks.dueDate,
+        localDate,
+        sql`${localDate} + ${days - 1}::integer`,
+      );
     if (due === 'none') {
       conditions.push(isNull(tasks.dueDate));
     } else if (due && today) {
-      const localDate = sql`${today}::date`;
       conditions.push(
-        due === 'overdue'
-          ? lt(tasks.dueDate, localDate)
-          : between(
-              tasks.dueDate,
-              localDate,
-              sql`${localDate} + ${Number(due) - 1}::integer`,
-            ),
+        due === 'overdue' ? lt(tasks.dueDate, localDate) : during(Number(due)),
       );
     }
     const whereCondition = and(...conditions);
+    const isOpen = sql`${tasks.statusId} is null or ${tasks.statusId} not in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'task_status' and ${enumTable.value} = 'Complete')`;
+    const priority = sql`(select ${enumTable.value} from ${enumTable} where ${enumTable.id} = ${tasks.priorityId} and ${enumTable.category} = 'importance')`;
+    const countOpen = (condition: SQLWrapper) =>
+      sql<number>`count(*) filter (where (${isOpen}) and ${condition})::int`;
 
     const taskRows = this.drizzle.db.select(getTableColumns(tasks)).from(tasks);
     const orderedRows =
@@ -343,23 +339,44 @@ export class TasksRepository {
     const [data, countResult] = await Promise.all([
       orderedRows
         .where(whereCondition)
-        .orderBy(...taskListOrder(options))
+        .orderBy(...taskListOrder(options, tenantId))
         .limit(limit)
         .offset(offset),
 
       this.drizzle.db
         .select({
           count: sql<number>`count(*)::int`,
-          open: sql<number>`count(*) filter (where ${tasks.statusId} is null or ${tasks.statusId} not in (select ${enumTable.id} from ${enumTable} where ${enumTable.category} = 'task_status' and ${enumTable.value} = 'Complete'))::int`,
+          open: sql<number>`count(*) filter (where ${isOpen})::int`,
+          ...(today && !due
+            ? {
+                overdue: countOpen(sql`${tasks.dueDate} < ${localDate}`),
+                dueSoon: countOpen(during(7)),
+                critical: countOpen(sql`${priority} = 'Critical'`),
+                high: countOpen(sql`${priority} = 'High'`),
+                medium: countOpen(sql`${priority} = 'Medium'`),
+                low: countOpen(sql`${priority} = 'Low'`),
+              }
+            : {}),
         })
         .from(tasks)
         .where(whereCondition),
     ]);
 
+    const totals = countResult[0];
     return {
       data,
-      totalItems: countResult[0]?.count ?? 0,
-      summary: { open: countResult[0]?.open ?? 0 },
+      totalItems: totals?.count ?? 0,
+      summary: {
+        open: totals?.open ?? 0,
+        ...(totals?.overdue !== undefined && {
+          overdue: totals.overdue,
+          dueSoon: totals.dueSoon,
+          critical: totals.critical,
+          high: totals.high,
+          medium: totals.medium,
+          low: totals.low,
+        }),
+      },
     };
   }
 
@@ -372,11 +389,11 @@ export class TasksRepository {
     const projectIds = new Set<string>();
     for (const { moduleId, projectId } of links) {
       if (moduleId) moduleIds.add(moduleId);
-      else if (projectId) projectIds.add(projectId);
+      if (projectId) projectIds.add(projectId);
     }
 
     const labels = {
-      papers: new Map<string, string>(),
+      papers: new Map<string, { label: string; title: string | null }>(),
       projects: new Map<string, string>(),
     };
     if (!moduleIds.size && !projectIds.size) return labels;
@@ -394,7 +411,7 @@ export class TasksRepository {
           inArray(modules.id, [...moduleIds]),
           eq(modules.tenantId, tenantId),
           isNull(modules.archivedAt),
-          this.activePaperParent(),
+          sql<boolean>`public.paper_parent_active(${modules.id})`,
           paperListAccess(this.drizzle.db, callerUserId),
         ),
       );
@@ -422,7 +439,10 @@ export class TasksRepository {
         : projectNames);
     for (const { id, kind, title, shortTitle } of names) {
       if (kind === 'paper') {
-        labels.papers.set(id, shortTitle || title || 'Untitled paper');
+        labels.papers.set(id, {
+          label: shortTitle || title || 'Untitled paper',
+          title,
+        });
       } else if (title !== null) {
         labels.projects.set(id, title);
       }

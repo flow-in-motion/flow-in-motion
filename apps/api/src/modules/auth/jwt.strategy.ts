@@ -1,8 +1,16 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
+import { users } from '@research-tracker/migrations';
+import { eq } from 'drizzle-orm';
 import * as jwksRsa from 'jwks-rsa';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { DrizzleService } from '../../db/drizzle.service';
+import { SupabaseAdminService } from './supabase-admin.service';
 import {
   prefetchSupabaseSigningKeys,
   supabaseJwksUri,
@@ -19,13 +27,19 @@ interface SupabaseAccessTokenPayload {
 
 export interface AuthenticatedPrincipal {
   sub: string;
+  applicationUserId?: string;
+  amr?: unknown;
   email?: string;
   displayName?: string;
 }
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    private readonly drizzle: DrizzleService,
+    private readonly supabaseAdmin: SupabaseAdminService,
+  ) {
     const supabaseUrl = configService
       .getOrThrow<string>('SUPABASE_URL')
       .replace(/\/$/, '');
@@ -54,11 +68,30 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: SupabaseAccessTokenPayload): AuthenticatedPrincipal {
+  async validate(
+    payload: SupabaseAccessTokenPayload,
+  ): Promise<AuthenticatedPrincipal> {
     if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
       throw new UnauthorizedException(
         'Supabase access token does not contain a subject claim',
       );
+    }
+
+    const sub = payload.sub.trim();
+    // Account state can change while a JWT and the user lookup cache are valid.
+    const [account] = await this.drizzle.db
+      .select({ id: users.id, status: users.status })
+      .from(users)
+      .where(eq(users.externalAuthId, sub))
+      .limit(1);
+
+    if (account && account.status !== 'active') {
+      throw new ForbiddenException('Your account is not active');
+    }
+    if (!account) {
+      // New identities can still onboard. A deleted Auth identity with a
+      // previously issued token must not be treated as a first-time user.
+      await this.supabaseAdmin.assertUserExists(sub);
     }
 
     const metadata = payload.user_metadata ?? {};
@@ -73,7 +106,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     );
 
     return {
-      sub: payload.sub.trim(),
+      sub,
+      applicationUserId: account?.id,
+      amr: payload.amr,
       email: payload.email,
       displayName: displayName?.trim(),
     };

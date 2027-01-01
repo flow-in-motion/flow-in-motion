@@ -75,9 +75,7 @@ export class PaperTimeEntriesRepository {
         and(
           eq(modules.id, paperTimeEntries.paperId),
           isNull(modules.archivedAt),
-          sql`(${modules.projectId} IS NULL OR EXISTS (
-          SELECT 1 FROM projects WHERE projects.id = ${modules.projectId} AND projects.archived_at IS NULL
-        ))`,
+          sql`public.paper_parent_active(${modules.id})`,
         ),
       )
       .where(

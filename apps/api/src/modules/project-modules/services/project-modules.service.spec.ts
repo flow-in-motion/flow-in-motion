@@ -21,6 +21,7 @@ describe('ProjectModulesService', () => {
   let repository: {
     findById: jest.Mock;
     findByIdGlobal: jest.Mock;
+    parentActive: jest.Mock;
     findVisibleActiveByTenant: jest.Mock;
     findActiveProjectTitles: jest.Mock;
     create: jest.Mock;
@@ -53,6 +54,7 @@ describe('ProjectModulesService', () => {
     repository = {
       findById: jest.fn(),
       findByIdGlobal: jest.fn(),
+      parentActive: jest.fn().mockResolvedValue(true),
       findVisibleActiveByTenant: jest.fn(),
       findActiveProjectTitles: jest.fn().mockResolvedValue(new Map()),
       create: jest.fn(),
@@ -557,9 +559,63 @@ describe('ProjectModulesService', () => {
       expect(repository.findActiveProjectTitles).toHaveBeenCalledWith(
         'tenant-1',
         ['project-34'],
+        undefined,
       );
       expect(result.data.map((paper) => paper.projectLabel)).toEqual([
         'Project outside the first list page',
+        'Independent paper',
+      ]);
+    });
+
+    it('leaves the label empty for shared papers without a visible project title', async () => {
+      repository.findVisibleActiveByTenant.mockResolvedValue({
+        data: [
+          { id: 'shared-titled', tenantId: 'tenant-2', projectId: 'open' },
+          { id: 'shared-private', tenantId: 'tenant-2', projectId: 'private' },
+          { id: 'shared-independent', tenantId: 'tenant-2', projectId: null },
+          { id: 'own', tenantId: 'tenant-1', projectId: null },
+        ].map((paper) => ({
+          ...paper,
+          statusId: null,
+          priorityId: null,
+          pipelineStageId: null,
+        })),
+        totalItems: 4,
+      });
+      repository.findActiveProjectTitles.mockResolvedValue(
+        new Map([['open', 'Open project']]),
+      );
+
+      const result = await service.listActive(
+        'tenant-1',
+        'user-1',
+        1,
+        20,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        true,
+      );
+
+      const calls = repository.findVisibleActiveByTenant.mock
+        .calls as unknown[][];
+      expect(calls[0]?.at(-1)).toBe(true);
+      expect(repository.findActiveProjectTitles).toHaveBeenCalledWith(
+        'tenant-1',
+        ['open', 'private'],
+        'user-1',
+      );
+      expect(result.data.map((paper) => paper.projectLabel)).toEqual([
+        'Open project',
+        null,
+        null,
         'Independent paper',
       ]);
     });
@@ -637,6 +693,7 @@ describe('ProjectModulesService', () => {
         undefined,
         [],
         false,
+        false,
       );
 
       expect(result.data.map((module) => module.id)).toEqual([
@@ -690,6 +747,7 @@ describe('ProjectModulesService', () => {
         undefined,
         [],
         false,
+        false,
       );
     });
 
@@ -718,7 +776,7 @@ describe('ProjectModulesService', () => {
       );
       const calls = repository.findVisibleActiveByTenant.mock
         .calls as unknown[][];
-      expect(calls[0]?.slice(-2)).toEqual([[], true]);
+      expect(calls[0]?.slice(-3)).toEqual([[], true, false]);
       expect(result.summary).toEqual(summary);
     });
 
@@ -751,7 +809,7 @@ describe('ProjectModulesService', () => {
       );
       const [call] = repository.findVisibleActiveByTenant.mock
         .calls as unknown[][];
-      expect(call?.at(-2)).toEqual(['Drafting']);
+      expect(call?.at(-3)).toEqual(['Drafting']);
     });
   });
 
@@ -1786,6 +1844,35 @@ describe('ProjectModulesService', () => {
       );
     });
 
+    it('stops an ordinary collaborator from moving a paper into their own project', async () => {
+      repository.findById.mockResolvedValue({
+        id: 'module-1',
+        projectId: 'project-1',
+        createdBy: 'user-2',
+        statusId: null,
+      });
+      projectsRepository.findById.mockImplementation(
+        (_tenantId: string, id: string) =>
+          Promise.resolve({
+            id,
+            userId: id === 'project-1' ? 'user-2' : 'user-1',
+          }),
+      );
+      collaboratorsRepository.findByModuleAndUser.mockResolvedValue({
+        roleId: 'role-editor',
+      });
+      enumRepository.findByCategoryAndValue.mockResolvedValue({
+        id: 'role-owner',
+      });
+
+      await expect(
+        service.update('tenant-1', 'module-1', 'user-1', {
+          projectId: 'project-2',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
     it('links an independent module to a project', async () => {
       repository.findById.mockResolvedValue({
         id: 'module-1',
@@ -1793,7 +1880,10 @@ describe('ProjectModulesService', () => {
         statusId: null,
       });
       collaboratorsRepository.findByModuleAndUser.mockResolvedValue({
-        roleId: 'role-1',
+        roleId: 'role-owner',
+      });
+      enumRepository.findByCategoryAndValue.mockResolvedValue({
+        id: 'role-owner',
       });
       repository.update.mockResolvedValue({
         id: 'module-1',
@@ -2048,11 +2138,10 @@ describe('ProjectModulesService', () => {
       });
 
       expect(repository.archive).toHaveBeenCalledTimes(1);
-      expect(repository.archive).toHaveBeenCalledWith(
-        'tenant-1',
-        'module-1',
-        'module-2',
-      );
+      expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'module-1', {
+        destinationModuleId: 'module-2',
+        callerUserId: 'user-1',
+      });
     });
 
     it('rejects archiving by a non-owner', async () => {
@@ -2137,7 +2226,7 @@ describe('ProjectModulesService', () => {
         projectId: 'archived-project',
         archivedAt: null,
       });
-      projectsRepository.findById.mockResolvedValue(undefined);
+      repository.parentActive.mockResolvedValue(false);
 
       await expect(
         service.archive('tenant-1', 'module-1', 'user-1', {
@@ -2156,11 +2245,10 @@ describe('ProjectModulesService', () => {
       });
 
       expect(repository.findByIdGlobal).toHaveBeenCalledWith('module-1');
-      expect(repository.archive).toHaveBeenCalledWith(
-        'tenant-1',
-        'module-1',
-        'module-2',
-      );
+      expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'module-1', {
+        destinationModuleId: 'module-2',
+        callerUserId: 'user-1',
+      });
     });
 
     it('resolves the real tenant for caller-scoped impact', async () => {

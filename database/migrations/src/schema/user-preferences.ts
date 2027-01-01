@@ -48,6 +48,7 @@ export interface DashboardLayoutPreference {
 }
 
 export interface WorkspacePreferenceValues {
+  calendarFilters?: Record<string, string[]>;
   dashboardLayout?: DashboardLayoutPreference;
   tableColumns?: Record<string, string[]>;
 }

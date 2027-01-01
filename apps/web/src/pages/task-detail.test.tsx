@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TaskDetailPage from "@/pages/task-detail";
+import { ApiError } from "@/api/client";
 import type { ApiTaskDescriptionEntry } from "@/api/hooks";
 
 const fixtures = vi.hoisted(() => ({
@@ -18,6 +19,8 @@ const fixtures = vi.hoisted(() => ({
   projectLookups: vi.fn(),
   paperLookups: vi.fn(),
   linkedPaperError: false,
+  linkedProjectFailure: null as Error | null,
+  callerId: "user-owner",
 
   updateTask: vi.fn(),
   trackEvent: vi.fn(),
@@ -25,6 +28,11 @@ const fixtures = vi.hoisted(() => ({
   updateDescriptionEntry: vi.fn(),
   deleteDescriptionEntry: vi.fn(),
   deleteTask: vi.fn(),
+  taskMembers: [] as { id: string; userId: string; displayName: string; email: string }[],
+  taskMembersQuery: vi.fn(),
+  removeTaskMember: vi.fn(),
+  revokeInvitation: vi.fn(),
+  invitations: [] as { id: string; status: string; email: string; name: string | null; affiliation: string | null; expiresAt: string | null }[],
   sharingEnabled: false,
   task: {
     id: "task-1",
@@ -94,7 +102,8 @@ vi.mock("@/api/hooks", () => ({
       data: projectId === "project-outside-page"
         ? { title: "Older project" }
         : projectId === "project-1" ? { title: "Genome Sequencing Study" } : undefined,
-      isError: false,
+      isError: Boolean(fixtures.linkedProjectFailure),
+      error: fixtures.linkedProjectFailure,
     };
   },
   useMyModule: (moduleId: string) => {
@@ -114,15 +123,18 @@ vi.mock("@/api/hooks", () => ({
     data: { data: fixtures.members, meta: { page: 1, pageSize: 20, totalItems: fixtures.members.length, totalPages: 1 } },
     isPending: false,
   }),
-  useTaskMembers: () => ({ data: [], isPending: false }),
+  useTaskMembers: (...args: unknown[]) => {
+    fixtures.taskMembersQuery(...args);
+    return { data: fixtures.taskMembers, isPending: false };
+  },
   useAddTaskMember: () => ({ mutate: vi.fn() }),
-  useRemoveTaskMember: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoveTaskMember: () => ({ mutate: fixtures.removeTaskMember, isPending: false }),
   useUserSearch: () => ({ data: [], isPending: false }),
-  useMe: () => ({ data: { id: "user-owner" }, isPending: false }),
-  useCollaboratorInvitations: () => ({ data: [], isPending: false, isError: false }),
+  useMe: () => ({ data: { id: fixtures.callerId }, isPending: false }),
+  useCollaboratorInvitations: () => ({ data: fixtures.invitations, isPending: false, isError: false }),
   useCreateDraftInvitation: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false }),
   useSendInvitation: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false }),
-  useRevokeCollaboratorInvitation: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useRevokeCollaboratorInvitation: () => ({ mutate: fixtures.revokeInvitation, isPending: false, isError: false }),
   useUpdateMyTaskDescriptionEntry: () => ({
     mutateAsync: fixtures.updateDescriptionEntry,
     isPending: false,
@@ -153,6 +165,13 @@ describe("TaskDetailPage", () => {
     fixtures.projectLookups.mockClear();
     fixtures.paperLookups.mockClear();
     fixtures.linkedPaperError = false;
+    fixtures.linkedProjectFailure = null;
+    fixtures.callerId = "user-owner";
+    fixtures.taskMembers = [];
+    fixtures.taskMembersQuery.mockClear();
+    fixtures.removeTaskMember.mockClear();
+    fixtures.revokeInvitation.mockClear();
+    fixtures.invitations = [];
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -303,6 +322,53 @@ describe("TaskDetailPage", () => {
     renderTask();
     expect(screen.getByRole("link", { name: "Paper Unknown paper" })).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  });
+
+  it.each(["project", "paper"]) ("lets the creator revoke direct access on a linked %s task", (parent) => {
+    fixtures.task.visibility = "Shared";
+    fixtures.task.tenantId = "workspace-other";
+    if (parent === "project") fixtures.task.projectId = "project-1";
+    else fixtures.task.moduleId = "module-1";
+    fixtures.taskMembers = [{ id: "member-1", userId: "invited-user", displayName: "Invited Person", email: "invited@example.com" }];
+    renderTask();
+    expect(fixtures.taskMembersQuery).toHaveBeenCalledWith("workspace-other", "task-1");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Invited Person" }));
+    expect(fixtures.removeTaskMember).toHaveBeenCalledWith("invited-user");
+    expect(screen.getByText(/Direct task access is managed separately/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add collaborator" })).not.toBeInTheDocument();
+  });
+
+  it("hides link and visibility controls from a noncreator with parent access", () => {
+    fixtures.task.projectId = "project-1";
+    fixtures.task.visibility = "Shared";
+    fixtures.sharingEnabled = true;
+    fixtures.callerId = "someone-invited";
+    renderTask();
+    expect(screen.getByText("Genome Sequencing Study")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unlink" })).not.toBeInTheDocument();
+    expect(fixtures.taskMembersQuery).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Task" }));
+    expect(screen.queryByText("Link to")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Visibility")).not.toBeInTheDocument();
+  });
+
+  it("allows the creator to revoke a pending invitation while invitation creation is disabled", () => {
+    fixtures.task.visibility = "Shared";
+    fixtures.invitations = [{ id: "invite-1", status: "pending", email: "invitee@example.com", name: null, affiliation: null, expiresAt: null }];
+    renderTask();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke invitation for invitee@example.com" }));
+    expect(fixtures.revokeInvitation).toHaveBeenCalledWith("invite-1");
+  });
+
+  it("offers no link controls to an invitee without access to the linked work", () => {
+    fixtures.task.projectId = "project-closed";
+    fixtures.linkedProjectFailure = new ApiError(404, "Project not found");
+    fixtures.callerId = "someone-invited";
+    renderTask();
+    expect(screen.getByText("This task belongs to work that has not been shared with you.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unlink" })).not.toBeInTheDocument();
   });
 
   it("accepts a typed due date from the task header", async () => {
@@ -563,11 +629,13 @@ describe("TaskDetailPage", () => {
     const timezoneMock = vi
       .spyOn(Intl, "DateTimeFormat")
       .mockImplementation(
-        (locales, options) =>
-          new originalFormatter(locales, {
+        // Called with `new`, so this cannot be an arrow function.
+        function (locales, options) {
+          return new originalFormatter(locales, {
             ...options,
             timeZone: "Australia/Sydney",
-          }),
+          });
+        },
       );
 
     try {
@@ -771,7 +839,7 @@ describe("TaskDetailPage", () => {
     expect(text).toHaveClass("whitespace-pre-wrap");
   });
 
-  it("hides sharing controls while preserving existing task visibility on save", async () => {
+  it("hides invitation creation while preserving existing task visibility on save", async () => {
     fixtures.task.visibility = "Shared";
 
     render(
@@ -783,9 +851,8 @@ describe("TaskDetailPage", () => {
     );
 
     expect(screen.queryByText("Visibility")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Task collaborators" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Task collaborators" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add collaborator" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Task" }));
     expect(screen.queryByLabelText("Visibility")).not.toBeInTheDocument();

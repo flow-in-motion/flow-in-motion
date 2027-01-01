@@ -8,6 +8,7 @@ import {
   useUpdateAccountPreferences,
   useUpdateWorkspacePreferences,
   useWorkspacePreferences,
+  type CalendarFilterView,
   type DashboardLayoutPreference,
 } from "@/api/hooks";
 import {
@@ -116,6 +117,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [tenantId, updateWorkspacePreferences],
   );
 
+  const updateCalendarFilter = useCallback(
+    (view: CalendarFilterView, kinds: string[]) => {
+      if (tenantId) updateWorkspacePreferences({ calendarFilters: { [view]: kinds } });
+    },
+    [tenantId, updateWorkspacePreferences],
+  );
+
   const contextValue = useMemo<PreferencesContextValue>(
     () => ({
       workspaceId: tenantId,
@@ -127,12 +135,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updateDashboardLayout,
       updateTableColumns,
       updatePipelineHiddenStages,
+      updateCalendarFilter,
     }),
     [
       preferencesQuery.data,
       preferencesQuery.isError,
       preferencesQuery.isSuccess,
       tenantId,
+      updateCalendarFilter,
       updateDashboardLayout,
       updatePipelineHiddenStages,
       updateTableColumns,

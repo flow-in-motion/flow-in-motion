@@ -680,6 +680,76 @@
       "when": 1796875652753,
       "tag": "0112_ethics_application_data_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796947200000,
+      "tag": "0113_restrict_runtime_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1798464439445,
+      "tag": "0114_scope_roster_invitation_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798464439446,
+      "tag": "0115_align_funding_paper_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798464439447,
+      "tag": "0116_account_deletion_invitation_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798464439448,
+      "tag": "0117_bind_invitation_target_to_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798468039448,
+      "tag": "0118_guard_paper_authority_and_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1798567286833,
+      "tag": "0119_task_parent_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798568849814,
+      "tag": "0120_note_parent_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1798568849815,
+      "tag": "0121_paper_parent_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1798830000000,
+      "tag": "0122_shared_paper_stages",
+      "breakpoints": true
     }
   ]
 }

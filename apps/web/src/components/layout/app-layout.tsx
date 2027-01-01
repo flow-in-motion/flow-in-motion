@@ -37,13 +37,14 @@ export function AppLayout() {
   if (layout === "topnav") {
     return (
       <div className="app-canvas flex min-h-screen flex-col">
+        <SkipToContent />
         <TopNav />
         <div className="sticky top-[4.5rem] z-30">
           <RunningTimerBar className="static" />
           <WorkRunningTimers />
         </div>
         <BreakReminder />
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
           <div key={location.pathname} className="route-stage w-full min-w-0">
             <AppErrorBoundary label="This page">
               <Outlet />
@@ -57,6 +58,7 @@ export function AppLayout() {
 
   return (
     <div className="app-canvas flex min-h-screen">
+      <SkipToContent />
       <CollapsibleSidebar compact={layout === "sidebar-compact"} />
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <SiteHeader />
@@ -65,7 +67,7 @@ export function AppLayout() {
           <WorkRunningTimers />
         </div>
         <BreakReminder />
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
           <div key={location.pathname} className="route-stage w-full min-w-0">
             <AppErrorBoundary label="This page">
               <Outlet />
@@ -75,5 +77,16 @@ export function AppLayout() {
       </div>
       <FeedbackLauncher tenantId={workspace.data?.id ?? ""} />
     </div>
+  );
+}
+
+function SkipToContent() {
+  return (
+    <a
+      href="#main-content"
+      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-lg focus:outline focus:outline-2 focus:outline-ring"
+    >
+      Skip to main content
+    </a>
   );
 }

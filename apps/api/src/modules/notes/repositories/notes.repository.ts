@@ -1,4 +1,5 @@
 import { searchPattern } from '../../../common/pagination';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { Injectable } from '@nestjs/common';
 import {
   modules,
@@ -9,16 +10,19 @@ import {
 } from '@research-tracker/migrations';
 import {
   and,
+  between,
   desc,
   eq,
   exists,
   ilike,
   inArray,
   isNull,
+  ne,
   or,
   sql,
 } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
+import { noteVisibleTo } from './shared-note';
 import { getRequestContext } from '../../../db/request-context';
 type NotesWriteDatabase = Pick<
   DrizzleService['db'],
@@ -40,55 +44,17 @@ export class NotesRepository {
     return this.drizzle.db.transaction((tx) => operation(tx));
   }
 
+  // A note invitation grants no parent access. Check archival independently
+  // of the project and paper rows visible to this caller.
   private activeParentCondition() {
-    return and(
-      or(
-        isNull(notes.projectId),
-        exists(
-          this.drizzle.db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(
-              and(
-                eq(projects.id, notes.projectId),
-                isNull(projects.archivedAt),
-              ),
-            ),
-        ),
-      ),
-      or(
-        isNull(notes.moduleId),
-        exists(
-          this.drizzle.db
-            .select({ id: modules.id })
-            .from(modules)
-            .where(
-              and(
-                eq(modules.id, notes.moduleId),
-                isNull(modules.archivedAt),
-                or(
-                  isNull(modules.projectId),
-                  exists(
-                    this.drizzle.db
-                      .select({ id: projects.id })
-                      .from(projects)
-                      .where(
-                        and(
-                          eq(projects.id, modules.projectId),
-                          isNull(projects.archivedAt),
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-            ),
-        ),
-      ),
+    return or(
+      and(isNull(notes.projectId), isNull(notes.moduleId)),
+      sql`public.note_parents_active(${notes.id})`,
     );
   }
 
-  async findById(tenantId: string, noteId: string) {
-    const [note] = await this.drizzle.db
+  async findById(tenantId: string, noteId: string, lockForSharing = false) {
+    const query = this.drizzle.db
       .select()
       .from(notes)
       .where(
@@ -98,6 +64,7 @@ export class NotesRepository {
           this.activeParentCondition(),
         ),
       );
+    const [note] = await (lockForSharing ? query.for('share') : query);
     return note;
   }
 
@@ -111,20 +78,15 @@ export class NotesRepository {
     return note;
   }
 
-  /** All notes the given user created, across every tenant. */
-  async findByCreator(userId: string) {
-    return this.drizzle.db
-      .select()
-      .from(notes)
-      .where(and(eq(notes.createdBy, userId), this.activeParentCondition()));
+  private visibleTo(userId: string) {
+    return noteVisibleTo(this.drizzle.db, userId);
   }
 
-  async findByIds(ids: string[]) {
-    if (ids.length === 0) return [];
+  async findVisibleByCaller(userId: string) {
     return this.drizzle.db
       .select()
       .from(notes)
-      .where(and(inArray(notes.id, ids), this.activeParentCondition()));
+      .where(and(this.visibleTo(userId), this.activeParentCondition()));
   }
 
   async findVisibleByTenant(
@@ -136,26 +98,29 @@ export class NotesRepository {
     search?: string,
     projectOnly = false,
     moduleId?: string,
+    calendar?: CalendarRange,
+    includeShared = false,
   ) {
-    const visibilityCondition = or(
-      eq(notes.createdBy, callerUserId),
-      exists(
-        this.drizzle.db
-          .select({ id: noteMembers.id })
-          .from(noteMembers)
-          .where(
-            and(
-              eq(noteMembers.tenantId, tenantId),
-              eq(noteMembers.noteId, notes.id),
-              eq(noteMembers.userId, callerUserId),
-            ),
-          ),
-      ),
-    );
-
+    // Looked up first, so the list never scans other workspaces' notes.
+    const sharedIds = includeShared
+      ? (
+          await this.drizzle.db
+            .select({ id: noteMembers.noteId })
+            .from(noteMembers)
+            .where(eq(noteMembers.userId, callerUserId))
+        ).map((row) => row.id)
+      : [];
     const conditions = [
-      eq(notes.tenantId, tenantId),
-      visibilityCondition,
+      sharedIds.length
+        ? or(
+            eq(notes.tenantId, tenantId),
+            and(
+              inArray(notes.id, sharedIds),
+              ne(notes.createdBy, callerUserId),
+            ),
+          )
+        : eq(notes.tenantId, tenantId),
+      this.visibleTo(callerUserId),
       this.activeParentCondition(),
     ];
 
@@ -164,6 +129,11 @@ export class NotesRepository {
     }
     if (moduleId) conditions.push(eq(notes.moduleId, moduleId));
     if (projectOnly) conditions.push(isNull(notes.moduleId));
+    if (calendar) {
+      conditions.push(
+        between(notes.followUpDate, calendar.from, calendar.through),
+      );
+    }
     if (search) {
       const pattern = searchPattern(search);
       conditions.push(
@@ -206,8 +176,15 @@ export class NotesRepository {
         .select()
         .from(notes)
         .where(whereCondition)
-        // Notes pinned on the Notes page come first, across every page.
-        .orderBy(desc(notes.pinned), desc(notes.updatedAt), desc(notes.id))
+        // Notes pinned on the Notes page come first, across every page. Someone
+        // else's pin does not reorder this workspace's list.
+        .orderBy(
+          includeShared
+            ? desc(and(eq(notes.pinned, true), eq(notes.tenantId, tenantId))!)
+            : desc(notes.pinned),
+          desc(notes.updatedAt),
+          desc(notes.id),
+        )
         .limit(limit)
         .offset(offset),
 

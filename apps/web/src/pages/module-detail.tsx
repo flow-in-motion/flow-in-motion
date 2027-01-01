@@ -614,6 +614,15 @@ export default function ModuleDetailPage() {
     module?.tenantId ?? tenantId,
     Boolean(module),
   );
+  // Keep the paper's own stage listed when its workspace hides it, or when a
+  // recipient cannot load that workspace's stages. Otherwise it shows blank.
+  const visibleStages = (stagesQuery.data ?? [])
+    .filter((stage) => !stage.hidden)
+    .map((stage) => stage.value);
+  const stageOptions =
+    module?.pipelineStage && !visibleStages.includes(module.pipelineStage)
+      ? [module.pipelineStage, ...visibleStages]
+      : visibleStages;
   const submissionsQuery = useModuleSubmissions(
     tenantId,
     module?.id ?? "",
@@ -1275,9 +1284,7 @@ async function saveHeaderField(input: HeaderUpdateInput) {
               value={
                 <InlineFieldSelect
                   value={module.pipelineStage}
-                  options={(stagesQuery.data ?? [])
-                    .filter((stage) => !stage.hidden)
-                    .map((stage) => stage.value)}
+                  options={stageOptions}
                   fieldLabel="pipeline stage"
                   itemLabel={paperDisplayTitle(module)}
                   triggerClassName="h-auto w-auto gap-1 rounded-sm border-0 bg-transparent p-0 shadow-none hover:bg-transparent"
@@ -1746,13 +1753,11 @@ async function saveHeaderField(input: HeaderUpdateInput) {
                           <SelectValue placeholder="Select a stage" />
                         </SelectTrigger>
                         <SelectContent>
-                          {(stagesQuery.data ?? [])
-                            .filter((stage) => !stage.hidden)
-                            .map((stage: { id: string; value: string }) => (
-                              <SelectItem key={stage.id} value={stage.value}>
-                                {stage.value}
-                              </SelectItem>
-                            ))}
+                          {stageOptions.map((stage) => (
+                            <SelectItem key={stage} value={stage}>
+                              {stage}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </FormField>

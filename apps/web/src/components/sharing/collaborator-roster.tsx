@@ -41,6 +41,8 @@ interface CollaboratorRosterProps {
   onRemoveCollaborator: (userId: string) => void;
   isRemoving?: boolean;
   canManage: boolean;
+  /** Whether new collaborators can be added. Existing access can still be removed. */
+  canAdd?: boolean;
   /**
    * Load and list added (draft/pending) collaborators even when the roster is
    * read-only. Defaults to `canManage`. The API only lets the owner list them.
@@ -124,6 +126,7 @@ export function CollaboratorRoster({
   isRemoving = false,
   embedded = false,
   canManage,
+  canAdd = true,
   showInvitations = canManage,
   noCollaboratorsMessage = "No additional collaborators yet.",
   canRemoveSelf = true,
@@ -257,6 +260,7 @@ export function CollaboratorRoster({
   });
 
   const hasNothingToShow =
+    !(showInvitations && (invitationsQuery.isError || invitationsQuery.isPending)) &&
     !showOwnerRow &&
     collaborators.length === 0 &&
     drafts.length === 0 &&
@@ -397,6 +401,11 @@ export function CollaboratorRoster({
         />
       ) : null}
       <div className="flex flex-col gap-2">
+        {showInvitations && invitationsQuery.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load invitations. Please try again.
+          </p>
+        ) : null}
         {showOwnerRow ? (
           <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
             {formatContactLine(owner!)}
@@ -524,7 +533,7 @@ export function CollaboratorRoster({
         ) : null}
       </div>
 
-      {canManage ? (
+      {canManage && canAdd ? (
         <AddForm
           onSubmit={embedded ? undefined : (event) => void handleAddDraft(event)}
           onKeyDown={embedded ? (event) => {
@@ -645,12 +654,12 @@ export function CollaboratorRoster({
               {sendInvitation.error.message}
             </p>
           ) : null}
-          {revokeInvitation.isError ? (
-            <p className="text-xs text-destructive">
-              {revokeInvitation.error.message}
-            </p>
-          ) : null}
         </AddForm>
+      ) : null}
+      {revokeInvitation.isError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {revokeInvitation.error.message}
+        </p>
       ) : null}
     </div>
   );

@@ -8,6 +8,10 @@ const defaultOrder = '"tasks"."created_at" desc, "tasks"."id" desc';
 function captureQueries(result: unknown[][] = []) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const db = drizzle((query, params) => {
+    // The caller's shared task IDs are looked up before the list itself.
+    if (query.startsWith('select "task_id" from')) {
+      return Promise.resolve({ rows: [['shared-1']] });
+    }
     queries.push({ sql: query, params });
     return Promise.resolve({ rows: result });
   });
@@ -47,7 +51,7 @@ function taskWhere(query: string) {
 }
 
 describe('TasksRepository list ordering and due filters', () => {
-  it('uses the same row and count SQL and parameters as main 15534c4 without sortBy', async () => {
+  it('keeps the default order and unfiltered totals without sortBy', async () => {
     const { queries } = await listTasks();
     expect(queries).toMatchInlineSnapshot(`
      [
@@ -60,7 +64,7 @@ describe('TasksRepository list ordering and due filters', () => {
            20,
            20,
          ],
-         "sql": "select "id", "display_id", "tenant_id", "project_id", "module_id", "created_by", "title", "description", "status_id", "priority_id", "visibility_id", "working_with", "estimated_hours", "due_date", "created_at", "updated_at" from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "tasks"."project_id" and "projects"."archived_at" is null))) and ("tasks"."module_id" is null or exists (select "id" from "modules" where ("modules"."id" = "tasks"."module_id" and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null)))))))) order by "tasks"."created_at" desc, "tasks"."id" desc limit $5 offset $6",
+         "sql": "select "id", "display_id", "tenant_id", "project_id", "module_id", "created_by", "title", "description", "status_id", "priority_id", "visibility_id", "working_with", "estimated_hours", "due_date", "created_at", "updated_at" from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id"))) order by "tasks"."created_at" desc, "tasks"."id" desc limit $5 offset $6",
        },
        {
          "params": [
@@ -69,7 +73,7 @@ describe('TasksRepository list ordering and due filters', () => {
            "tenant-1",
            "user-1",
          ],
-         "sql": "select count(*)::int, count(*) filter (where "status_id" is null or "status_id" not in (select "id" from "enum" where "category" = 'task_status' and "value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "tasks"."project_id" and "projects"."archived_at" is null))) and ("tasks"."module_id" is null or exists (select "id" from "modules" where ("modules"."id" = "tasks"."module_id" and "modules"."archived_at" is null and ("modules"."project_id" is null or exists (select "id" from "projects" where ("projects"."id" = "modules"."project_id" and "projects"."archived_at" is null))))))))",
+         "sql": "select count(*)::int, count(*) filter (where "tasks"."status_id" is null or "tasks"."status_id" not in (select "enum"."id" from "enum" where "enum"."category" = 'task_status' and "enum"."value" = 'Complete'))::int from "tasks" where ("tasks"."tenant_id" = $1 and ("tasks"."created_by" = $2 or exists (select "id" from "task_members" where ("task_members"."tenant_id" = $3 and "task_members"."task_id" = "tasks"."id" and "task_members"."user_id" = $4))) and (("tasks"."project_id" is null and "tasks"."module_id" is null) or public.task_parents_active("tasks"."id")))",
        },
      ]
     `);
@@ -147,7 +151,9 @@ describe('TasksRepository list ordering and due filters', () => {
       '"projects"."id" = "modules"."project_id" and "projects"."user_id" =',
     );
     expect(paperJoin).not.toContain('check_module_access');
-    expect(paperJoin).not.toContain('"modules"."created_by"');
+    expect(paperJoin).toContain('"modules"."created_by"');
+    expect(paperJoin).toContain('"modules"."project_id" is null');
+    expect(paperJoin).not.toContain('project_collaborators');
   });
 
   it.each([
@@ -182,6 +188,52 @@ describe('TasksRepository list ordering and due filters', () => {
   );
 });
 
+describe('TasksRepository shared rows from other workspaces', () => {
+  const filter = (query: string) =>
+    query.match(/ where (.+?)(?= order by |$)/)![1]!.replace(/\$\d+/g, '$n');
+
+  it('leaves the SQL unchanged without the flag', async () => {
+    expect((await listTasks({ includeShared: false })).queries).toEqual(
+      (await listTasks()).queries,
+    );
+  });
+
+  it('adds only explicit memberships elsewhere, to rows and totals', async () => {
+    const own = await listTasks();
+    const shared = await listTasks({ includeShared: true });
+    for (const key of ['rows', 'totals'] as const) {
+      expect(filter(shared[key].sql)).toBe(
+        filter(own[key].sql)
+          .replace(
+            '"tasks"."tenant_id" = $n and',
+            '("tasks"."tenant_id" = $n or ("tasks"."id" in ($n) and "tasks"."created_by" <> $n)) and',
+          )
+          .replace(
+            '"task_members"."tenant_id" = $n',
+            '"task_members"."tenant_id" = "tasks"."tenant_id"',
+          ),
+      );
+      expect(shared[key].params.slice(0, 5)).toEqual([
+        'tenant-1',
+        'shared-1',
+        'user-1',
+        'user-1',
+        'user-1',
+      ]);
+    }
+  });
+
+  it('sorts rows from other workspaces by the shared label', async () => {
+    const { rows } = await listTasks({
+      includeShared: true,
+      sortBy: 'linkedTo',
+    });
+    expect(rows.sql).toMatch(
+      /order by lower\(case when "tasks"\."tenant_id" <> \$\d+ then 'Shared with you' else case /,
+    );
+  });
+});
+
 describe('TasksRepository linked labels after paging', () => {
   it('batches distinct paper and project IDs with the same access rules as the lists', async () => {
     const { repository, queries } = captureQueries([
@@ -206,10 +258,13 @@ describe('TasksRepository linked labels after paging', () => {
       'tenant-1',
       'member-1',
       'member-1',
+      'member-1',
+      'paper-parent',
       'general-project',
       'tenant-1',
     ]);
     expect(paperQuery).toContain('"modules"."archived_at" is null');
+    expect(paperQuery).toContain('public.paper_parent_active("modules"."id")');
     expect(paperQuery).toContain(
       '"module_collaborators"."module_id" = "modules"."id"',
     );
@@ -218,11 +273,14 @@ describe('TasksRepository linked labels after paging', () => {
     );
     // The stub returns a General row the database row rules allow a non-owner to see.
     expect(projectQuery).toContain(
-      'where ("projects"."id" in ($6) and "projects"."tenant_id" = $7 and "projects"."archived_at" is null)',
+      'where ("projects"."id" in ($7, $8) and "projects"."tenant_id" = $9 and "projects"."archived_at" is null)',
     );
     expect(projectQuery).not.toContain('user_id');
-    expect(labels.papers.get('paper-1')).toBe('Short title');
-    expect(labels.papers.get('paper-2')).toBe('Untitled paper');
+    expect(labels.papers.get('paper-1')).toEqual({
+      label: 'Short title',
+      title: 'Long title',
+    });
+    expect(labels.papers.get('paper-2')?.label).toBe('Untitled paper');
     expect(labels.projects.get('general-project')).toBe('General');
   });
 

@@ -10,12 +10,10 @@ import {
   useCurrentWorkspace,
   useMe,
   useMembers,
-  useModules,
   useProjects,
-  useNotes,
   useCreateProject,
+  useUpdateMyProject,
   useUpdateProjectCollaboratorRole,
-  useUpdateProject,
   useTrackEvent,
   type ApiProject,
 } from "@/api/hooks";
@@ -44,6 +42,7 @@ import {
 import { formatListDate, isOverdue } from "@/lib/list-format";
 import { cn } from "@/lib/utils";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
+import { useListSearch } from "@/hooks/use-list-search";
 import { PaginationControls } from "@/components/shared/pagination-controls";
 import { useSessionListState } from "@/hooks/use-session-list-state";
 import { rolePillClass, statusPillClass } from "@/lib/tones";
@@ -72,25 +71,26 @@ const PROJECT_COLUMNS = [
 type SortColumn = (typeof PROJECT_COLUMNS)[number]["id"];
 type SortDirection = "asc" | "desc";
 
-const PROJECT_STATUS_ORDER: Record<string, number> = Object.fromEntries(
-  PAPER_STATUSES.map((status, index) => [status, index]),
-);
 export default function ProjectsPage() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const [page, setPage] = useState(1);
-
-  const projectsQuery = useProjects(tenantId, page);
-  const generalProject = projectsQuery.data?.generalProject ?? null;
-  const paginationMeta = projectsQuery.data?.meta;
-  const modulesQuery = useModules(tenantId);
-  const modules = modulesQuery.data?.data ?? [];
-  const notesQuery = useNotes(tenantId);
-  const notes = notesQuery.data?.data ?? [];
   const me = useMe();
+  const { search, setSearch, clearSearch, requestSearch, page, setPage } =
+    useListSearch({
+      userId: me.data?.id,
+      workspaceId: tenantId,
+      preferenceKey: "projects",
+    });
+  const [pageSize, setPageSize] = useSessionListState<number | "all">(
+    me.data?.id,
+    tenantId,
+    "projects:page-size",
+    20,
+  );
 
   const createProject = useCreateProject(tenantId);
-  const updateProject = useUpdateProject(tenantId);
+  // Works for the workspace's own projects and for shared ones.
+  const updateProject = useUpdateMyProject();
   const updateProjectRole = useUpdateProjectCollaboratorRole(tenantId);
   const archiveProject = useArchiveProject(tenantId);
   const trackEvent = useTrackEvent(tenantId);
@@ -108,12 +108,6 @@ export default function ProjectsPage() {
   );
   const membersQuery = useMembers(tenantId, 1, sharingProject !== null);
   const members = membersQuery.data?.data ?? [];
-  const [search, setSearch] = useSessionListState<string>(
-    me.data?.id,
-    tenantId,
-    "projects:search",
-    "",
-  );
   const [storedStatuses, setStatuses] = useSessionListState<Set<string>>(
     me.data?.id,
     tenantId,
@@ -152,7 +146,19 @@ export default function ProjectsPage() {
   );
   useEffect(() => {
     setPage(1);
-  }, [me.data?.id, tenantId, search, statuses, roles, sortColumn, sortDirection]);
+  }, [setPage, pageSize, statuses, roles, sortColumn, sortDirection]);
+
+  const projectsQuery = useProjects(tenantId, page, true, {
+    pageSize,
+    search: requestSearch,
+    sortBy: sortColumn,
+    sortDirection,
+    statuses: [...statuses],
+    roles: [...roles],
+    includeShared: true,
+  });
+  const visibleProjects = projectsQuery.data?.data ?? [];
+  const paginationMeta = projectsQuery.data?.meta;
   const columns = useColumnVisibility(
     PROJECT_COLUMNS.map((column) => column.id),
     "projects",
@@ -163,24 +169,6 @@ export default function ProjectsPage() {
     .map((column) => column.width)
     .join(" ");
 
-  const noteCountByProject = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const note of notes) {
-      if (!note.projectId) continue;
-      counts.set(note.projectId, (counts.get(note.projectId) ?? 0) + 1);
-    }
-    return counts;
-  }, [notes]);
-
-  const moduleCountByProject = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const module of modules) {
-      if (!module.projectId) continue;
-      counts.set(module.projectId, (counts.get(module.projectId) ?? 0) + 1);
-    }
-    return counts;
-  }, [modules]);
-
   function handleSort(column: SortColumn) {
     if (column === sortColumn) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -190,74 +178,16 @@ export default function ProjectsPage() {
     }
   }
 
-  function compareProjects(a: ApiProject, b: ApiProject, column: SortColumn) {
-    switch (column) {
-      case "project":
-        return a.title.localeCompare(b.title);
-      case "role":
-        return (a.role ?? "").localeCompare(b.role ?? "");
-      case "status":
-        return (
-          (PROJECT_STATUS_ORDER[a.status ?? ""] ?? 99) -
-          (PROJECT_STATUS_ORDER[b.status ?? ""] ?? 99)
-        );
-      case "papers":
-        return (
-          (moduleCountByProject.get(a.id) ?? 0) -
-          (moduleCountByProject.get(b.id) ?? 0)
-        );
-      case "notes":
-        return (
-          (noteCountByProject.get(a.id) ?? 0) -
-          (noteCountByProject.get(b.id) ?? 0)
-        );
-      case "scheduled":
-        return (a.scheduledFor ?? "").localeCompare(b.scheduledFor ?? "");
-      case "due":
-        return (a.dueDate ?? "").localeCompare(b.dueDate ?? "");
-    }
+  /** Projects from other workspaces are managed by their owners. */
+  function isOwnWorkspace(project: ApiProject) {
+    return project.tenantId === tenantId;
   }
-
-  const visibleProjects = useMemo(() => {
-    const rows = [
-      ...(generalProject ? [generalProject] : []),
-      ...(projectsQuery.data?.data ?? []),
-    ];
-    const query = search.trim().toLowerCase();
-    const filtered = rows.filter((project) => {
-      if (statuses.size > 0 && !statuses.has(project.status ?? "")) return false;
-      if (roles.size > 0 && !roles.has(project.role ?? "")) return false;
-      if (
-        query &&
-        !project.title.toLowerCase().includes(query) &&
-        !(project.researchArea?.toLowerCase().includes(query) ?? false)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    return [...filtered].sort(
-      (a, b) =>
-        compareProjects(a, b, sortColumn) * (sortDirection === "asc" ? 1 : -1),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    projectsQuery.data,
-    generalProject,
-    search,
-    statuses,
-    roles,
-    sortColumn,
-    sortDirection,
-    moduleCountByProject,
-    noteCountByProject,
-  ]);
 
   const hasActiveFilters =
     search !== "" || statuses.size > 0 || roles.size > 0;
 
   function clearFilters() {
-    setSearch("");
+    clearSearch();
     setStatuses(new Set());
     setRoles(new Set());
   }
@@ -289,7 +219,9 @@ export default function ProjectsPage() {
       <ErrorState
         title="Projects could not be loaded"
         description={projectsQuery.error.message}
-        onRetry={() => void projectsQuery.refetch()}
+        onRetry={() =>
+          pageSize === "all" ? setPageSize(20) : void projectsQuery.refetch()
+        }
       />
     );
   }
@@ -374,7 +306,7 @@ export default function ProjectsPage() {
           <SearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            onClear={() => setSearch("")}
+            onClear={clearSearch}
             clearLabel="Clear project search"
             placeholder="Search projects…"
             className="sm:max-w-xs"
@@ -422,6 +354,12 @@ export default function ProjectsPage() {
           totalPages={paginationMeta.totalPages}
           isPending={projectsQuery.isFetching}
           onPageChange={setPage}
+          selectedPageSize={pageSize}
+          onPageSizeChange={(value) => {
+            setPage(1);
+            setPageSize(value);
+          }}
+          showPageSizeWhenEmpty
         />
       ) : null}
 
@@ -460,11 +398,17 @@ export default function ProjectsPage() {
                 >
                   {columns.isColumnVisible("project") ? (
                     <div className="flex flex-col gap-0.5">
-                      {project.displayId ? (
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {project.displayId}
+                      {isOwnWorkspace(project) ? (
+                        project.displayId ? (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {project.displayId}
+                          </span>
+                        ) : null
+                      ) : (
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          Shared with you
                         </span>
-                      ) : null}
+                      )}
                       <div className="flex items-start gap-2">
                         <Link
                           to={`/projects/${project.id}`}
@@ -472,7 +416,7 @@ export default function ProjectsPage() {
                         >
                           {project.title}
                         </Link>
-                        {project.tenantId === tenantId ? (
+                        {isOwnWorkspace(project) ? (
                           <button
                             type="button"
                             onClick={() => setSharingProject(project)}
@@ -492,15 +436,17 @@ export default function ProjectsPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Link>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProject(project)}
-                          aria-label={`Delete ${project.title}`}
-                          title="Delete project"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {isOwnWorkspace(project) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProject(project)}
+                            aria-label={`Delete ${project.title}`}
+                            title="Delete project"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-destructive transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
                       </div>
                       <span className="line-clamp-3 max-w-md break-words text-xs leading-4 text-muted-foreground">
                         {project.description ||
@@ -517,7 +463,11 @@ export default function ProjectsPage() {
                       fieldLabel="role"
                       itemLabel={project.title}
                       valueClassName={rolePillClass}
-                      disabled={!me.data?.id || project.role === null}
+                      disabled={
+                        !me.data?.id ||
+                        project.role === null ||
+                        !isOwnWorkspace(project)
+                      }
                       onChange={async (nextRole) => {
                         setActionError(null);
                         if (!me.data?.id) {
@@ -563,13 +513,13 @@ export default function ProjectsPage() {
 
                   {columns.isColumnVisible("papers") ? (
                     <span className="text-sm text-muted-foreground">
-                      {moduleCountByProject.get(project.id) ?? 0}
+                      {project.paperCount ?? 0}
                     </span>
                   ) : null}
 
                   {columns.isColumnVisible("notes") ? (
                     <span className="text-sm text-muted-foreground">
-                      {noteCountByProject.get(project.id) ?? 0}
+                      {project.noteCount ?? 0}
                     </span>
                   ) : null}
 

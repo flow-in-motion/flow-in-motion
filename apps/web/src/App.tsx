@@ -7,6 +7,7 @@ import { RequireWorkspace } from "@/auth/require-workspace";
 import { AppLayout } from "@/components/layout/app-layout";
 import { CookieNotice } from "@/components/shared/cookie-notice";
 import { LoadingState } from "@/components/shared/loading-state";
+import { trialAnalyticsEnabled } from "@/lib/usage-analytics";
 
 const DashboardPage = lazy(() => import("@/pages/dashboard"));
 const ProjectsPage = lazy(() => import("@/pages/projects"));
@@ -66,12 +67,21 @@ function routePage(page: ReactNode) {
 export default function App() {
   return (
     <>
+    {import.meta.env.MODE === "hosted-staging" && (
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] mx-auto w-fit rounded-t bg-amber-200 px-3 py-0.5 text-xs font-semibold text-amber-950">
+        Staging · Synthetic data only
+      </div>
+    )}
     <CookieNotice />
     <Routes>
       <Route path="sign-in" element={routePage(<SignInPage />)} />
-      <Route path="sign-up" element={routePage(<SignUpPage />)} />
-      <Route path="auth/confirm" element={routePage(<ConfirmSignUpPage />)} />
-      <Route path="auth/callback" element={routePage(<AuthCallbackPage />)} />
+      {import.meta.env.MODE !== "hosted-staging" && (
+        <>
+          <Route path="sign-up" element={routePage(<SignUpPage />)} />
+          <Route path="auth/confirm" element={routePage(<ConfirmSignUpPage />)} />
+          <Route path="auth/callback" element={routePage(<AuthCallbackPage />)} />
+        </>
+      )}
       <Route path="session-expired" element={routePage(<SessionExpiredPage />)} />
       <Route path="access-denied" element={routePage(<AccessDeniedPage />)} />
       <Route path="invitations/:token" element={routePage(<InvitationPage />)} />
@@ -125,7 +135,10 @@ export default function App() {
               <Route path="future/reviews-hdr-examinations" element={routePage(<ReviewsExaminationsPage />)} />
               <Route path="future/:feature" element={routePage(<FutureFeaturePage />)} />
               <Route path="site-map" element={routePage(<SiteMapPage />)} />
-              <Route path="usage" element={routePage(<UsagePage />)} />
+              <Route
+                path="usage"
+                element={trialAnalyticsEnabled ? routePage(<UsagePage />) : <Navigate to="/" replace />}
+              />
               <Route path="*" element={routePage(<NotFoundPage />)} />
             </Route>
           </Route>

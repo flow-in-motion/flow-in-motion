@@ -107,6 +107,7 @@ interface ModuleDialogProps {
   onOpenChange: (open: boolean) => void;
   tenantId: string;
   projects: ApiProject[];
+  projectOptionsFeedback?: ReactNode;
   members: Membership[];
   module?: ApiModule | null;
   generalProject?: ApiProject | null;
@@ -168,6 +169,7 @@ export function ModuleDialog({
   onOpenChange,
   tenantId,
   projects,
+  projectOptionsFeedback,
   generalProject,
   module,
   initialProjectId,
@@ -871,6 +873,7 @@ export function ModuleDialog({
                       onRemove={() => setSelectedProject(null)}
                       emptyMessage="No matching projects."
                     />
+                    {projectOptionsFeedback}
                     <p className="text-xs text-muted-foreground">
                       Optional. Papers don't need a project — leave it as
                       Independent paper, or choose one of your projects.

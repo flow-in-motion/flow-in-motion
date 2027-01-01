@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search users by name or email, across all workspaces */
+        /** Search known collaborators and contacts from previous invitations */
         get: operations["UsersController_search"];
         put?: never;
         post?: never;

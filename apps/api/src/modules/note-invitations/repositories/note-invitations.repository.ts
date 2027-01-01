@@ -1,7 +1,7 @@
 // apps/api/src/modules/note-invitations/repositories/note-invitations.repository.ts
 import { Injectable } from '@nestjs/common';
 import { noteInvitations } from '@research-tracker/migrations';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 @Injectable()
@@ -83,7 +83,9 @@ export class NoteInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(noteInvitations)
       .set({ ...values, status: 'pending', updatedAt: new Date() })
-      .where(eq(noteInvitations.id, id))
+      .where(
+        and(eq(noteInvitations.id, id), eq(noteInvitations.status, 'draft')),
+      )
       .returning();
     return row;
   }
@@ -92,16 +94,22 @@ export class NoteInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(noteInvitations)
       .set({ status: 'accepted', updatedAt: new Date() })
-      .where(eq(noteInvitations.id, id))
+      .where(
+        and(eq(noteInvitations.id, id), eq(noteInvitations.status, 'pending')),
+      )
       .returning();
     return row;
   }
 
-  async delete(noteId: string, id: string) {
+  async deleteUnaccepted(noteId: string, id: string) {
     const [row] = await this.drizzle.db
       .delete(noteInvitations)
       .where(
-        and(eq(noteInvitations.id, id), eq(noteInvitations.noteId, noteId)),
+        and(
+          eq(noteInvitations.id, id),
+          eq(noteInvitations.noteId, noteId),
+          inArray(noteInvitations.status, ['draft', 'pending']),
+        ),
       )
       .returning();
     return row;

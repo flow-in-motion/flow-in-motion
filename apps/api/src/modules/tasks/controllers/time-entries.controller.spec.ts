@@ -26,13 +26,11 @@ describe('TimeEntriesController', () => {
       pause: jest.fn().mockResolvedValue({ id: 'entry-1' }),
       resume: jest.fn().mockResolvedValue({ id: 'entry-1' }),
       stop: jest.fn().mockResolvedValue({ id: 'entry-1' }),
-      projectActivity: jest
-        .fn()
-        .mockResolvedValue({
-          currentStreakDays: 2,
-          lastActiveDate: '2026-11-01',
-          inactiveDays: 0,
-        }),
+      projectActivity: jest.fn().mockResolvedValue({
+        currentStreakDays: 2,
+        lastActiveDate: '2026-11-01',
+        inactiveDays: 0,
+      }),
     };
 
     const users = {
@@ -45,12 +43,10 @@ describe('TimeEntriesController', () => {
       timeEntries as unknown as TaskTimeEntriesService,
       users as unknown as UsersService,
       {
-        findOneForCaller: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'project-1',
-            createdAt: new Date('2026-10-01'),
-          }),
+        findOneForCaller: jest.fn().mockResolvedValue({
+          id: 'project-1',
+          createdAt: new Date('2026-10-01'),
+        }),
       } as unknown as ProjectsService,
     );
   });

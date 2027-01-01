@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   usagePageContext,
@@ -73,5 +73,14 @@ it("enriches an existing event without adding a second event", () => {
     pageKey: "papers",
     featureKey: undefined,
     sessionId: "3d6f0a27-8900-49dc-8d0a-b87ec6b23583",
+  });
+});
+
+describe("while collection is off", () => {
+  it("removes the session identifier an earlier version stored", async () => {
+    window.localStorage.setItem("flow.usage-session.v1", "{}");
+    vi.resetModules();
+    await import("./usage-analytics");
+    expect(window.localStorage.getItem("flow.usage-session.v1")).toBeNull();
   });
 });

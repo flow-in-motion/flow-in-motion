@@ -206,16 +206,19 @@ export class ProjectModulesService {
     currentlyWithUserIds?: string[],
     currentlyWithInvitationIds?: string[],
     searchJournals = false,
+    includeShared = false,
   ) {
     const limit = listPageSize(pageSize);
     const requestedPage = pageSize === 'all' ? 1 : page;
     const offset = paginationOffset(requestedPage, limit);
-    // Only the Unassigned filter needs the workspace's visible stage list.
-    const visibleStageValues = stages?.includes(UNASSIGNED_STAGE_FILTER)
-      ? (await this.enumRepository.findEffectiveModuleStages(tenantId))
-          .filter((stage) => !stage.hidden)
-          .map((stage) => stage.value)
-      : [];
+    // Only the Unassigned filter needs the workspace's visible stage list. With
+    // shared papers, each row is checked against its own workspace instead.
+    const visibleStageValues =
+      !includeShared && stages?.includes(UNASSIGNED_STAGE_FILTER)
+        ? (await this.enumRepository.findEffectiveModuleStages(tenantId))
+            .filter((stage) => !stage.hidden)
+            .map((stage) => stage.value)
+        : [];
 
     const { data, totalItems, summary } =
       await this.repository.findVisibleActiveByTenant(
@@ -234,6 +237,7 @@ export class ProjectModulesService {
         currentlyWithInvitationIds,
         visibleStageValues,
         searchJournals,
+        includeShared,
       );
 
     assertAllFits(pageSize, totalItems);
@@ -243,16 +247,26 @@ export class ProjectModulesService {
       this.repository.findActiveProjectTitles(
         tenantId,
         data.flatMap((paper) => (paper.projectId ? [paper.projectId] : [])),
+        includeShared ? callerUserId : undefined,
       ),
     ]);
 
     return {
-      data: modulesWithDisplayValues.map((paper) => ({
-        ...paper,
-        projectLabel: paper.projectId
-          ? (projectTitles.get(paper.projectId) ?? 'Unknown project')
-          : 'Independent paper',
-      })),
+      data: modulesWithDisplayValues.map((paper) => {
+        const title = paper.projectId
+          ? projectTitles.get(paper.projectId)
+          : undefined;
+        return {
+          ...paper,
+          // Null for a shared paper with no project title the caller may see.
+          projectLabel:
+            includeShared && paper.tenantId !== tenantId
+              ? (title ?? null)
+              : paper.projectId
+                ? (title ?? 'Unknown project')
+                : 'Independent paper',
+        };
+      }),
       summary,
       meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
@@ -306,6 +320,37 @@ export class ProjectModulesService {
       throw new NotFoundException('Module not found');
     }
     return this.findOne(module.tenantId, moduleId, callerUserId);
+  }
+
+  /** Owning the parent project grants paper management, so moving is reserved
+   * for people who already manage the paper. */
+  private async ensureCanMovePaper(
+    tenantId: string,
+    paper: { id: string; projectId: string | null; createdBy?: string | null },
+    callerUserId: string,
+  ) {
+    if (paper.projectId) {
+      const parent = await this.projectsRepository.findById(
+        tenantId,
+        paper.projectId,
+      );
+      if (parent?.userId === callerUserId) return;
+    } else if (paper.createdBy === callerUserId) {
+      return;
+    }
+    const [membership, ownerRole] = await Promise.all([
+      this.collaboratorsRepository.findByModuleAndUser(
+        tenantId,
+        paper.id,
+        callerUserId,
+      ),
+      this.enumRepository.findByCategoryAndValue('project_role', 'Owner'),
+    ]);
+    if (!ownerRole || membership?.roleId !== ownerRole.id) {
+      throw new ForbiddenException(
+        'Only the paper owner or project owner can move this paper to another project',
+      );
+    }
   }
 
   private async ensureProjectOwnedByCaller(
@@ -469,6 +514,9 @@ export class ProjectModulesService {
           input.projectId,
           callerUserId,
         );
+        if (existing && input.projectId !== existing.projectId) {
+          await this.ensureCanMovePaper(tenantId, existing, callerUserId);
+        }
       } else if (existing?.projectId) {
         // Making a paper independent: only someone on the paper itself can,
         // since project access no longer applies once it leaves the project.
@@ -696,14 +744,15 @@ export class ProjectModulesService {
       throw new BadRequestException('Unknown paper archive mode');
     }
 
+    const destinationModuleId = input.destinationModuleId;
     if (input.mode === 'move_contents') {
-      if (!input.destinationModuleId) {
+      if (!destinationModuleId) {
         throw new BadRequestException(
           'Choose a destination paper before moving linked work',
         );
       }
 
-      if (input.destinationModuleId === moduleId) {
+      if (destinationModuleId === moduleId) {
         throw new BadRequestException(
           'The destination paper must be different from the deleted paper',
         );
@@ -711,7 +760,7 @@ export class ProjectModulesService {
 
       const destination = await this.repository.findById(
         tenantId,
-        input.destinationModuleId,
+        destinationModuleId,
       );
 
       const destinationMembership = destination
@@ -734,10 +783,7 @@ export class ProjectModulesService {
 
       if (
         destination.projectId &&
-        !(await this.projectsRepository.findById(
-          tenantId,
-          destination.projectId,
-        ))
+        !(await this.repository.parentActive(destination.id))
       ) {
         throw new BadRequestException(
           'The destination paper must belong to an active project',
@@ -746,8 +792,11 @@ export class ProjectModulesService {
     }
 
     const module = await this.runArchiveOperation(() =>
-      input.mode === 'move_contents'
-        ? this.repository.archive(tenantId, moduleId, input.destinationModuleId)
+      input.mode === 'move_contents' && destinationModuleId
+        ? this.repository.archive(tenantId, moduleId, {
+            destinationModuleId,
+            callerUserId,
+          })
         : this.repository.archive(tenantId, moduleId),
     );
 
@@ -817,10 +866,7 @@ export class ProjectModulesService {
         'Only the paper owner can restore this paper',
       );
     }
-    if (
-      existing.projectId &&
-      !(await this.projectsRepository.findById(tenantId, existing.projectId))
-    ) {
+    if (existing.projectId && !(await this.repository.parentActive(moduleId))) {
       throw new BadRequestException(
         'Restore the parent project before restoring this paper',
       );

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { projectInvitations } from '@research-tracker/migrations';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../../db/drizzle.service';
 
 @Injectable()
@@ -100,7 +100,12 @@ export class ProjectInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(projectInvitations)
       .set({ ...values, status: 'pending', updatedAt: new Date() })
-      .where(eq(projectInvitations.id, id))
+      .where(
+        and(
+          eq(projectInvitations.id, id),
+          eq(projectInvitations.status, 'draft'),
+        ),
+      )
       .returning();
     return row;
   }
@@ -109,18 +114,24 @@ export class ProjectInvitationsRepository {
     const [row] = await this.drizzle.db
       .update(projectInvitations)
       .set({ status: 'accepted', updatedAt: new Date() })
-      .where(eq(projectInvitations.id, id))
+      .where(
+        and(
+          eq(projectInvitations.id, id),
+          eq(projectInvitations.status, 'pending'),
+        ),
+      )
       .returning();
     return row;
   }
 
-  async delete(projectId: string, id: string) {
+  async deleteUnaccepted(projectId: string, id: string) {
     const [row] = await this.drizzle.db
       .delete(projectInvitations)
       .where(
         and(
           eq(projectInvitations.id, id),
           eq(projectInvitations.projectId, projectId),
+          inArray(projectInvitations.status, ['draft', 'pending']),
         ),
       )
       .returning();

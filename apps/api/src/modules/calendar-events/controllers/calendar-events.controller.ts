@@ -15,6 +15,7 @@ import {
   ApiOperation,
   ApiResponse,
   ApiTags,
+  IntersectionType,
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ConfigService } from '@nestjs/config';
@@ -23,6 +24,10 @@ import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { UsersService } from '../../users/users.service';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import {
+  CalendarRangeQueryDto,
+  calendarRange,
+} from '../../../common/dto/calendar-range-query.dto';
 import { CreateCalendarEventDto } from '../dto/create-calendar-event.dto';
 import { UpdateCalendarEventDto } from '../dto/update-calendar-event.dto';
 import { CalendarEventsService } from '../services/calendar-events.service';
@@ -30,6 +35,11 @@ import { CalendarEventsService } from '../services/calendar-events.service';
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
 }
+
+class CalendarEventsQueryDto extends IntersectionType(
+  PaginationQueryDto,
+  CalendarRangeQueryDto,
+) {}
 
 @ApiTags('calendar-events')
 @ApiBearerAuth()
@@ -50,11 +60,33 @@ export class CalendarEventsController {
   @Get()
   async list(
     @Param('tenantId') tenantId: string,
-    @Query() query: PaginationQueryDto,
+    @Query() query: CalendarEventsQueryDto,
   ) {
-    const pageSize = this.configService.get<number>('PAGE_SIZE', 20);
+    const pageSize =
+      query.pageSize ?? this.configService.get<number>('PAGE_SIZE', 20);
 
-    return this.calendarEventsService.list(tenantId, query.page ?? 1, pageSize);
+    return this.calendarEventsService.list(
+      tenantId,
+      query.page ?? 1,
+      pageSize,
+      calendarRange(query),
+    );
+  }
+
+  @ApiOperation({ summary: 'Dated research milestones visible to the caller' })
+  @UseGuards(JwtAuthGuard, TenantMemberGuard)
+  @Get('milestones')
+  async milestones(
+    @Param('tenantId') tenantId: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: CalendarRangeQueryDto = {},
+  ) {
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.calendarEventsService.milestones(
+      tenantId,
+      user.id,
+      calendarRange(query),
+    );
   }
 
   @ApiOperation({ summary: 'Create a calendar event' })

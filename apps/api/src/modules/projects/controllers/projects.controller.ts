@@ -21,13 +21,13 @@ import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { UsersService } from '../../users/users.service';
 import { CreateProjectDto } from '../dto/create-project.dto';
+import { ListProjectsDto } from '../dto/list-projects.dto';
 import { UpdateProjectDto } from '../dto/update-project.dto';
 import { ArchiveProjectDto } from '../dto/archive-project.dto';
 import { ProjectsService } from '../services/projects.service';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { ProjectAccessGuard } from '../policies/project-access.guard';
 import { ConfigService } from '@nestjs/config';
-import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { listPageSize } from '../../../common/pagination';
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -51,11 +51,21 @@ export class ProjectsController {
   async list(
     @Param('tenantId') tenantId: string,
     @Req() req: AuthenticatedRequest,
-    @Query() query: PaginationQueryDto,
+    @Query() query: ListProjectsDto,
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
     const pageSize =
       query.pageSize ?? this.configService.get<number>('PAGE_SIZE', 20);
+    if (query.sortBy) {
+      return this.projectsService.listPage(
+        tenantId,
+        user.id,
+        query.page ?? 1,
+        pageSize,
+        query.search?.trim() || undefined,
+        { ...query, sortBy: query.sortBy },
+      );
+    }
     return this.projectsService.listActive(
       tenantId,
       user.id,

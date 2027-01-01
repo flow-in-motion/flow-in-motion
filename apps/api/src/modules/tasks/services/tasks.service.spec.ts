@@ -576,7 +576,9 @@ describe('TasksService', () => {
         summary: { open: 21 },
       });
       repository.findLinkedLabels.mockResolvedValue({
-        papers: new Map([['paper-24', 'Paper 24']]),
+        papers: new Map([
+          ['paper-24', { label: 'Paper 24', title: 'Full paper title' }],
+        ]),
         projects: new Map([['parent-1', 'Parent project']]),
       });
 
@@ -623,6 +625,8 @@ describe('TasksService', () => {
         pageRows,
       );
       expect(result.data[0]?.linkedToLabel).toBe('Paper 24');
+      expect(result.data[0]?.linkedPaperTitle).toBe('Full paper title');
+      expect(result.data[0]?.linkedProjectTitle).toBe('Parent project');
       expect(result.meta).toEqual({
         page: 2,
         pageSize: 20,
@@ -802,6 +806,50 @@ describe('TasksService', () => {
 
       expect(repository.delete).toHaveBeenCalledWith('tenant-2', 'task-1');
       expect(result).toEqual({ id: 'task-1' });
+    });
+  });
+
+  describe('visibility permissions', () => {
+    const shared = {
+      id: 'task-1',
+      tenantId: 'tenant-1',
+      createdBy: 'owner-1',
+      visibilityId: 'visibility-shared-id',
+    };
+
+    beforeEach(() => {
+      repository.findById.mockResolvedValue(shared);
+      enumRepository.findValuesByIds.mockResolvedValue(
+        new Map([['visibility-shared-id', 'Shared']]),
+      );
+      taskMembers.findByTaskAndUser.mockResolvedValue({
+        userId: 'member-1',
+      });
+    });
+
+    it('denies collaborators from changing visibility and clearing the roster', async () => {
+      await expect(
+        service.update('tenant-1', 'task-1', 'member-1', {
+          visibility: 'Private',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(taskMembers.deleteAllForTask).not.toHaveBeenCalled();
+    });
+
+    it('lets collaborators edit other fields when the form echoes visibility', async () => {
+      repository.update.mockResolvedValue({ ...shared, title: 'Renamed' });
+
+      await service.update('tenant-1', 'task-1', 'member-1', {
+        title: 'Renamed',
+        visibility: 'Shared',
+      });
+
+      expect(repository.update).toHaveBeenCalledWith(
+        'tenant-1',
+        'task-1',
+        expect.objectContaining({ title: 'Renamed', visibilityId: undefined }),
+      );
     });
   });
 

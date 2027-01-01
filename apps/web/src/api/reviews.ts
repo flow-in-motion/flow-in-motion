@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedJson } from "@/api/client";
+import type { CalendarRange } from "@/api/hooks";
 import { useAuth } from "@/auth/auth-provider";
 
 export type ReviewKind = "journal" | "examination";
@@ -72,17 +73,28 @@ export type ReviewDeadline = Pick<
 export function reviewRecordPath(kind: ReviewKind, id: string) {
   return `/future/reviews-hdr-examinations?kind=${kind}&record=${encodeURIComponent(id)}`;
 }
-export function useReviewDeadlines(tenant: string, scope: "active" | "all" = "active") {
+export function useReviewDeadlines(
+  tenant: string,
+  scope: "active" | "all" = "active",
+  enabled = true,
+  range?: CalendarRange,
+) {
   const owner = useAuth().user?.id ?? "";
+  const deadlineRange = scope === "all" ? range : undefined;
+  const params = scope === "all" ? new URLSearchParams({ scope }) : undefined;
+  if (params && deadlineRange) {
+    params.set("calendarFrom", deadlineRange.from);
+    params.set("calendarThrough", deadlineRange.through);
+  }
   return useQuery({
     queryKey: scope === "all"
-      ? ["api", "tenant", tenant, "reviews", owner, "deadlines", "all"]
+      ? ["api", "tenant", tenant, "reviews", owner, "deadlines", "all", ...(deadlineRange ? [deadlineRange.from, deadlineRange.through] : [])]
       : ["api", "tenant", tenant, "reviews", owner, "deadlines"],
-    enabled: Boolean(tenant && owner),
+    enabled: Boolean(tenant && owner) && enabled,
     staleTime: 30_000,
     queryFn: () =>
       authenticatedJson<{ data: ReviewDeadline[] }>(
-        `/api/v1/tenant/${encodeURIComponent(tenant)}/reviews/deadlines${scope === "all" ? "?scope=all" : ""}`,
+        `/api/v1/tenant/${encodeURIComponent(tenant)}/reviews/deadlines${params ? `?${params}` : ""}`,
       ),
   });
 }

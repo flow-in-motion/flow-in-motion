@@ -8,6 +8,7 @@ import { paperReferenceInput } from "@/lib/paper-references";
 // import { ActivityOverviewChart } from "@/components/dashboard/activity-overview-chart";
 import {
   ArrowUpRight,
+  CalendarDays,
   ChevronDown,
   FilePenLine,
   FileStack,
@@ -18,7 +19,7 @@ import {
   NotebookPen,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -59,6 +60,7 @@ import { Button } from "@/components/ui/button";
 import { TaskDialog, type TaskFormInput } from "@/components/tasks/task-dialog";
 import { usePreferences } from "@/preferences/preferences-context";
 import { cn } from "@/lib/utils";
+import { localDateKey } from "@/lib/task-due-filter";
 import {
   Card,
   CardContent,
@@ -80,12 +82,19 @@ import {
 import { DashboardResizeHandle } from "@/components/dashboard/dashboard-resize-handle";
 import kpiStyles from "./dashboard-kpis.module.css";
 
+const Agenda = lazy(() => import("@/pages/calendar"));
+const EMPTY_LINK_OPTIONS: [] = [];
+
+function countLabel(count: number | null | undefined) {
+  return count === null ? "—" : count === undefined ? "…" : String(count);
+}
+
 function buildSummary(counts: {
-  activeProjects: number;
-  openTasks: number;
-  reviewStage: number;
-  rrPapers: number;
-  activeModules: number;
+  activeProjects: number | null | undefined;
+  openTasks: number | null | undefined;
+  reviewStage: number | null | undefined;
+  rrPapers: number | null | undefined;
+  activeModules: number | null | undefined;
   currentStudents: number | null | undefined;
   potentialStudents: number | null | undefined;
 }) {
@@ -94,7 +103,7 @@ function buildSummary(counts: {
       id: "kpi:active-projects" as const,
       label: "Active Projects",
       description: "Projects currently active",
-      value: String(counts.activeProjects),
+      count: counts.activeProjects,
       icon: FolderKanban,
       to: "/projects",
     },
@@ -102,7 +111,7 @@ function buildSummary(counts: {
       id: "kpi:active-papers" as const,
       label: "Active Papers",
       description: "Papers currently active",
-      value: String(counts.activeModules),
+      count: counts.activeModules,
       icon: FileStack,
       to: "/modules",
     },
@@ -110,7 +119,7 @@ function buildSummary(counts: {
       id: "kpi:open-tasks" as const,
       label: "Open Tasks",
       description: "Tasks still to complete",
-      value: String(counts.openTasks),
+      count: counts.openTasks,
       icon: ListTodo,
       to: "/tasks",
     },
@@ -118,7 +127,7 @@ function buildSummary(counts: {
       id: "kpi:review-stage" as const,
       label: "In Review Stage",
       description: "Papers in the Submitted, Under Review stage",
-      value: String(counts.reviewStage),
+      count: counts.reviewStage,
       icon: FilePenLine,
       to: "/pipeline#submitted-under-review",
     },
@@ -126,7 +135,7 @@ function buildSummary(counts: {
       id: "kpi:rr-papers" as const,
       label: "Papers in R&R",
       description: "Papers whose latest journal submission is Revision requested",
-      value: String(counts.rrPapers),
+      count: counts.rrPapers,
       icon: FilePenLine,
       to: "/modules",
     },
@@ -139,13 +148,8 @@ function buildSummary(counts: {
             ? ("kpi:current-students" as const)
             : ("kpi:potential-students" as const),
         label: kind === "current" ? "Current Students" : "Potential Students",
-        description:
-          count === null
-            ? "Student counts could not be loaded"
-            : kind === "current"
-              ? "Current HDR students"
-              : "Potential HDR students",
-        value: count === null ? "—" : count === undefined ? "…" : String(count),
+        description: kind === "current" ? "Current HDR students" : "Potential HDR students",
+        count,
         icon: GraduationCap,
         to: "/future/hdr-students",
       };
@@ -319,17 +323,13 @@ function loadDashboardLayout(
 export default function DashboardPage() {
   const workspace = useCurrentWorkspace();
   const tenantId = workspace.data?.id ?? "";
-  const projectsQuery = useProjects(tenantId);
-  const projects = projectsQuery.data?.data ?? [];
-  const tasksQuery = useTasks(tenantId);
-  const modulesQuery = useModules(tenantId);
-  const modules = modulesQuery.data?.data ?? [];
   const createProject = useCreateProject(tenantId);
   const createTask = useCreateTask(tenantId);
   const createModule = useCreateModule(tenantId);
   const createNote = useCreateNote(tenantId);
   const createConference = useCreateConference(tenantId);
   const trackEvent = useTrackEvent(tenantId);
+  const [showAgenda, setShowAgenda] = useState(false);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
@@ -350,43 +350,56 @@ export default function DashboardPage() {
     width: number;
   } | null>(null);
 
-  const studentKpisVisible = [
-    "kpi:current-students",
-    "kpi:potential-students",
-  ].some((id) => !layout.hidden.includes(id as DashboardKpiId));
-  const studentCounts = useHdrCounts(
-    tenantId,
-    studentKpisVisible &&
-      (!preferences || preferences.workspacePreferences !== undefined),
-  );
-  const summary = useMemo(
-    () =>
-      buildSummary({
-        activeProjects: projects.filter((project) => project.status === "Active")
-          .length,
-        openTasks: tasksQuery.data?.summary?.open ?? 0,
-        reviewStage: modulesQuery.data?.summary?.review ?? 0,
-        rrPapers: modulesQuery.data?.summary?.rr ?? 0,
-        activeModules: modulesQuery.data?.summary?.active ?? 0,
-        currentStudents:
-          studentCounts.data?.currentStudents ??
-          (studentCounts.isError ? null : undefined),
-        potentialStudents:
-          studentCounts.data?.potentialStudents ??
-          (studentCounts.isError ? null : undefined),
-      }).filter((item) => !layout.hidden.includes(item.id)),
-    [
-      projects,
-      tasksQuery.data,
-      modulesQuery.data,
-      studentCounts.data,
-      studentCounts.isError,
-      layout.hidden,
-    ],
-  );
+  const layoutReady = !preferences?.workspaceId || hydratedWorkspace.current === preferences.workspaceId;
+  const visible = (id: DashboardWidgetId | DashboardKpiId) => !layout.hidden.includes(id);
   const visibleWidgets = new Set(
-    layout.order.filter((id) => !layout.hidden.includes(id)),
+    layout.order.filter(visible),
   );
+  const projectKpi = layoutReady && visible("kpi:active-projects");
+  const taskKpi = layoutReady && visible("kpi:open-tasks");
+  const paperKpis = layoutReady && (
+    visible("kpi:active-papers") || visible("kpi:review-stage") || visible("kpi:rr-papers")
+  );
+  const studentKpis = layoutReady && (visible("kpi:current-students") || visible("kpi:potential-students"));
+  const taskInsights = visibleWidgets.has("task-health") || visibleWidgets.has("priority-workload");
+  const needsPaperList = visibleWidgets.has("pipeline") ||
+    visibleWidgets.has("stalled-papers");
+
+  const projectsQuery = useProjects(tenantId, 1, projectKpi, { pageSize: 1 });
+  const needsProjectOptions = isNewTaskOpen || isNewModuleOpen;
+  const projectOptionsQuery = useProjects(tenantId, 1, needsProjectOptions, { pageSize: "all" });
+  const projects = projectOptionsQuery.data?.data ?? EMPTY_LINK_OPTIONS;
+  const projectOptionsFeedback = projectOptionsQuery.isError ? (
+    <p role="alert" className="text-sm text-destructive">
+      Project options could not be loaded.{" "}
+      <button type="button" className="underline" onClick={() => void projectOptionsQuery.refetch()}>
+        Retry
+      </button>
+    </p>
+  ) : projectOptionsQuery.isPending ? (
+    <p role="status" className="text-sm text-muted-foreground">Loading project options</p>
+  ) : null;
+  const tasksQuery = useTasks(tenantId, undefined, 1, taskKpi, {
+    pageSize: visibleWidgets.has("tasks") && !taskInsights ? "all" : 1,
+    today: taskInsights ? localDateKey(new Date()) : undefined,
+  });
+  const modulesQuery = useModules(tenantId, undefined, 1, paperKpis, { pageSize: needsPaperList ? "all" : 1 });
+  const studentCounts = useHdrCounts(tenantId, studentKpis);
+  const summary = buildSummary({
+    activeProjects: projectsQuery.data?.summary?.active ?? (projectsQuery.isError ? null : undefined),
+    openTasks: tasksQuery.data?.summary?.open ?? (tasksQuery.isError ? null : undefined),
+    reviewStage: modulesQuery.data?.summary?.review ?? (modulesQuery.isError ? null : undefined),
+    rrPapers: modulesQuery.data?.summary?.rr ?? (modulesQuery.isError ? null : undefined),
+    activeModules: modulesQuery.data?.summary?.active ?? (modulesQuery.isError ? null : undefined),
+    currentStudents: studentCounts.data?.currentStudents ?? (studentCounts.isError ? null : undefined),
+    potentialStudents: studentCounts.data?.potentialStudents ?? (studentCounts.isError ? null : undefined),
+  }).filter((item) => visible(item.id));
+  const failedCounts = [
+    projectKpi && projectsQuery,
+    taskKpi && tasksQuery,
+    paperKpis && modulesQuery,
+    studentKpis && studentCounts,
+  ].flatMap((query) => query && query.isError ? [query] : []);
   const visibleOrderedWidgets = layout.order
     .filter((id) => visibleWidgets.has(id))
     .map((id) => DASHBOARD_WIDGETS.find((widget) => widget.id === id)!);
@@ -611,28 +624,16 @@ export default function DashboardPage() {
     trackEvent({ name: "conference_created" });
   }
 
-  if (
-    workspace.isPending ||
-    projectsQuery.isPending ||
-    tasksQuery.isPending ||
-    modulesQuery.isPending
-  ) {
+  if (workspace.isPending) {
     return <LoadingState title="Loading dashboard" layout="dashboard" />;
   }
 
-  if (projectsQuery.isError || tasksQuery.isError || modulesQuery.isError) {
-    const error = projectsQuery.error ?? tasksQuery.error ?? modulesQuery.error;
+  if (!tenantId) {
     return (
       <ErrorState
         title="Dashboard could not be loaded"
-        description={error?.message ?? "Please try again."}
-        onRetry={() =>
-          void Promise.all([
-            projectsQuery.refetch(),
-            tasksQuery.refetch(),
-            modulesQuery.refetch(),
-          ])
-        }
+        description={workspace.error?.message ?? "Select a workspace to view its dashboard."}
+        onRetry={workspace.isError ? () => void workspace.refetch() : undefined}
       />
     );
   }
@@ -677,6 +678,15 @@ export default function DashboardPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <Button
+              variant="outline"
+              aria-expanded={showAgenda}
+              aria-controls="dashboard-agenda"
+              onClick={() => setShowAgenda((current) => !current)}
+            >
+              <CalendarDays />
+              Agenda
+            </Button>
             <Button variant="ghost" onClick={() => setIsCustomizeOpen(true)}>
               <SlidersHorizontal />
               Customise dashboard
@@ -686,6 +696,14 @@ export default function DashboardPage() {
       />
 
       <GlobalSearch tenantId={tenantId} />
+
+      <div id="dashboard-agenda" hidden={!showAgenda}>
+        {showAgenda && (
+          <Suspense fallback={<LoadingState title="Loading agenda" layout="canvas" />}>
+            <Agenda agenda />
+          </Suspense>
+        )}
+      </div>
 
       <NewProjectDialog
         open={isNewProjectOpen}
@@ -698,7 +716,8 @@ export default function DashboardPage() {
         onOpenChange={setIsNewTaskOpen}
         tenantId={tenantId}
         projects={projects}
-        modules={modules}
+        projectOptionsFeedback={projectOptionsFeedback}
+        modules={EMPTY_LINK_OPTIONS}
         onSave={handleCreateTask}
       />
       <ModuleDialog
@@ -706,6 +725,7 @@ export default function DashboardPage() {
         onOpenChange={setIsNewModuleOpen}
         tenantId={tenantId}
         projects={projects}
+        projectOptionsFeedback={projectOptionsFeedback}
         members={members}
         onSave={handleCreateModule}
       />
@@ -713,8 +733,8 @@ export default function DashboardPage() {
         open={isNewNoteOpen}
         onOpenChange={setIsNewNoteOpen}
         tenantId={tenantId}
-        projects={projects}
-        modules={modules}
+        projects={EMPTY_LINK_OPTIONS}
+        modules={EMPTY_LINK_OPTIONS}
         onSave={handleCreateNote}
       />
       <ConferenceSubmissionDialog
@@ -724,6 +744,16 @@ export default function DashboardPage() {
         onSave={handleCreateConference}
       />
 
+      {failedCounts.length > 0 ? (
+        <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+          Some dashboard counts could not be loaded.
+          <Button variant="outline" size="sm" onClick={() => {
+            for (const query of failedCounts) void query.refetch();
+          }}>
+            Retry counts
+          </Button>
+        </div>
+      ) : null}
       {summary.length > 0 ? (
         <div className={kpiStyles.row}>
           {summary.map((item) => {
@@ -754,10 +784,14 @@ export default function DashboardPage() {
                       {item.label}
                     </CardDescription>
                     <CardTitle className={cn(kpiStyles.value, "mt-1.5 text-[1.875rem] font-semibold tabular-nums tracking-[-0.04em] text-foreground")}>
-                      {item.value}
+                      {countLabel(item.count)}
                     </CardTitle>
                     <p className={cn(kpiStyles.description, "mt-1 text-xs leading-5 text-muted-foreground")}>
-                      {item.description}
+                      {item.count === null
+                        ? "Count unavailable"
+                        : item.count === undefined
+                          ? "Loading count"
+                          : item.description}
                     </p>
                   </div>
                 </CardHeader>
@@ -799,7 +833,7 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
-      {visibleOrderedWidgets.length > 0 ? (
+      {!layoutReady ? null : visibleOrderedWidgets.length > 0 ? (
         <div
           className={
             dynamicLayout

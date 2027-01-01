@@ -53,15 +53,18 @@ resource "aws_apigatewayv2_stage" "default" {
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_gateway.arn
 
+    # Log only request metadata. Paths, client identifiers and raw errors can contain personal data.
     format = jsonencode({
-      requestId      = "$context.requestId"
-      requestTime    = "$context.requestTime"
-      httpMethod     = "$context.httpMethod"
-      routeKey       = "$context.routeKey"
-      status         = "$context.status"
-      responseLength = "$context.responseLength"
-      integrationErr = "$context.integrationErrorMessage"
-      sourceIp       = "$context.identity.sourceIp"
+      requestId            = "$context.requestId"
+      requestTime          = "$context.requestTime"
+      httpMethod           = "$context.httpMethod"
+      status               = "$context.status"
+      responseLength       = "$context.responseLength"
+      responseLatencyMs    = "$context.responseLatency"
+      integrationLatencyMs = "$context.integration.latency"
+      integrationRequestId = "$context.integration.requestId"
+      lambdaServiceStatus  = "$context.integration.integrationStatus"
+      functionStatus       = "$context.integration.status"
     })
   }
 }

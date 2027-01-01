@@ -39,8 +39,20 @@ function preconnectToBackends(mode: string): Plugin {
   };
 }
 
+// The staging listener supplies only the public Auth configuration at runtime.
+// Keep local environment files and production link previews out of this build.
+const stagingHtml: Plugin = {
+  name: "staging-html",
+  transformIndexHtml(html) {
+    return html
+      .replace(/^\s*<meta (?:property="og:|name="twitter:).*$/gm, "")
+      .replace("<title>", '<script src="/_staging/config.js"></script><title>Staging · ');
+  },
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), preconnectToBackends(mode)],
+  ...(mode === "hosted-staging" && { envDir: false, envPrefix: [] }),
+  plugins: [react(), mode === "hosted-staging" ? stagingHtml : preconnectToBackends(mode)],
   resolve: {
     alias: {
       "@": path.resolve(dirname, "./src"),

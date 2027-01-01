@@ -36,6 +36,17 @@ function renderSelect(
 }
 
 describe("PaperCurrentlyWithSelect", () => {
+  it("names the holder when a shared paper is with its owner", () => {
+    renderSelect({
+      currentlyWithType: "me",
+      assignedToUserId: "owner-1",
+      assignedToDisplayName: "Avery Owner",
+    });
+    expect(
+      screen.getByRole("combobox", { name: "Currently With" }),
+    ).toHaveTextContent("Avery Owner");
+  });
+
   it("offers a general Collaborator/Author option above named collaborators", async () => {
     const onChange = renderSelect();
 
@@ -83,6 +94,19 @@ describe("PaperCurrentlyWithSelect", () => {
 });
 
 describe("paperCurrentlyWithLabel", () => {
+  it.each([
+    ["owner-1", "Me"],
+    ["reader-1", "Avery Owner"],
+  ])("names who holds the paper for %s", (viewer, label) => {
+    const paper = {
+      currentlyWithType: "me" as const,
+      assignedToUserId: "owner-1",
+      assignedToInvitationId: null,
+      assignedToDisplayName: "Avery Owner",
+    };
+    expect(paperCurrentlyWithLabel(paper, viewer)).toBe(label);
+  });
+
   it("uses Collaborator/Author when no specific collaborator is chosen", () => {
     expect(
       paperCurrentlyWithLabel({

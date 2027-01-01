@@ -1,12 +1,14 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { users } from '@research-tracker/migrations';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../db/drizzle.service';
+import { getRequestContext } from '../../db/request-context';
 import type { AuthenticatedPrincipal } from '../auth/jwt.strategy';
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
 import type { UpdateProfileDto } from './dto/update-profile.dto';
@@ -19,8 +21,8 @@ export class UsersService {
     private readonly supabaseAdmin: SupabaseAdminService,
   ) {}
   /**
-   * Search active registered users visible under RLS and contacts this
-   * caller previously invited.
+   * Search active accounts the caller already shares work with, and contacts
+   * the caller previously invited. The scope also applies when RLS is bypassed.
    *
    * Deduplicate by normalized email, preferring registered-user identity.
    * Contacts added with only a name (and maybe an affiliation) are included
@@ -34,10 +36,33 @@ export class UsersService {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    const pattern = `%${trimmed}%`;
-    const prefixPattern = `${trimmed}%`;
+    const literal = trimmed.replace(/[\\%_]/g, '\\$&');
+    const pattern = `%${literal}%`;
+    const prefixPattern = `${literal}%`;
     const result = await this.drizzle.db.execute(sql`
-        WITH candidates AS (
+        WITH known_users AS (
+          SELECT ${invitedByUserId}::uuid AS user_id
+          UNION
+          SELECT peer.user_id
+          FROM project_collaborators AS caller
+          JOIN project_collaborators AS peer USING (tenant_id, project_id)
+          WHERE caller.user_id = ${invitedByUserId}
+          UNION
+          SELECT peer.user_id
+          FROM module_collaborators AS caller
+          JOIN module_collaborators AS peer USING (tenant_id, module_id)
+          WHERE caller.user_id = ${invitedByUserId}
+          UNION
+          SELECT peer.user_id
+          FROM task_members AS caller
+          JOIN task_members AS peer USING (tenant_id, task_id)
+          WHERE caller.user_id = ${invitedByUserId}
+          UNION
+          SELECT peer.user_id
+          FROM note_members AS caller
+          JOIN note_members AS peer USING (tenant_id, note_id)
+          WHERE caller.user_id = ${invitedByUserId}
+        ), candidates AS (
           SELECT
             users.id::text AS id,
             users.display_name,
@@ -46,6 +71,7 @@ export class UsersService {
             0 AS source_priority,
             users.updated_at
           FROM users
+          JOIN known_users ON known_users.user_id = users.id
           WHERE users.status = 'active'
 
           UNION ALL
@@ -275,11 +301,34 @@ export class UsersService {
   }
 
   async findOrProvisionFromPrincipal(principal: AuthenticatedPrincipal) {
+    const user = await this.findOrProvisionUser(principal);
+    if (user && user.status !== 'active') {
+      throw new ForbiddenException('Your account is not active');
+    }
+
+    // A first-time identity has no app user when the request starts. Apply
+    // its verified ID before the request continues to RLS-protected writes.
+    const context = getRequestContext();
+    if (context && !context.userId && user) {
+      await context.tx.execute(
+        sql`select set_config('app.current_user_id', ${user.id}, true)`,
+      );
+      context.userId = user.id;
+    }
+
+    return user;
+  }
+
+  private async findOrProvisionUser(principal: AuthenticatedPrincipal) {
     const externalAuthId = principal.sub;
     const [existing] = await this.drizzle.db
       .select()
       .from(users)
       .where(eq(users.externalAuthId, externalAuthId));
+
+    if (existing && existing.status !== 'active') {
+      throw new ForbiddenException('Your account is not active');
+    }
 
     // Existing correctly provisioned users do not require a network call on every request.
     if (existing && !existing.email.endsWith('@pending.local')) {
@@ -327,16 +376,27 @@ export class UsersService {
     }
 
     if (sameEmail) {
+      if (sameEmail.status !== 'active') {
+        throw new ForbiddenException('Your account is not active');
+      }
       userLookupCache.forget({ id: sameEmail.id });
       const [linked] = await this.drizzle.db
         .update(users)
         .set({
           externalAuthId,
           displayName,
-          status: 'active',
           updatedAt: new Date(),
         })
-        .where(eq(users.id, sameEmail.id))
+        .where(
+          and(
+            eq(users.id, sameEmail.id),
+            eq(users.status, 'active'),
+            or(
+              isNull(users.externalAuthId),
+              eq(users.externalAuthId, externalAuthId),
+            ),
+          ),
+        )
         .returning();
       return linked;
     }

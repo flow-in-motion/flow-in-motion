@@ -15,6 +15,10 @@ import { TaskMembersRepository } from '../../task-members/repositories/task-memb
 import { TasksRepository } from '../../tasks/repositories/tasks.repository';
 import { DrizzleService } from '../../../db/drizzle.service';
 import {
+  completeInvitationAcceptance,
+  mapInvitationWriteError,
+} from '../../../common/invitation-acceptance';
+import {
   DUPLICATE_COLLABORATOR_MESSAGE,
   isEmailAlreadyOnEntity,
 } from '../../../common/collaborator-email-check';
@@ -82,14 +86,16 @@ export class TaskInvitationsService {
       throw new ConflictException(DUPLICATE_COLLABORATOR_MESSAGE);
     }
 
-    const invitation = await this.repository.create({
-      taskId,
-      email,
-      name: input.name,
-      affiliation: input.affiliation,
-      invitedBy,
-      status: 'draft',
-    });
+    const invitation = await this.repository
+      .create({
+        taskId,
+        email,
+        name: input.name,
+        affiliation: input.affiliation,
+        invitedBy,
+        status: 'draft',
+      })
+      .catch(mapInvitationWriteError);
 
     if (!invitation) {
       throw new ConflictException('Failed to create invitation');
@@ -129,10 +135,12 @@ export class TaskInvitationsService {
     const tokenHash = hashInvitationToken(rawToken);
     const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
-    const invitation = await this.repository.markSent(id, {
-      token: tokenHash,
-      expiresAt,
-    });
+    const invitation = await this.repository
+      .markSent(id, {
+        token: tokenHash,
+        expiresAt,
+      })
+      .catch(mapInvitationWriteError);
     if (!invitation) {
       throw new ConflictException('Failed to send invitation');
     }
@@ -145,18 +153,20 @@ export class TaskInvitationsService {
   }
 
   async preview(rawToken: string) {
-    const invitation = await this.repository.findByToken(
-      hashInvitationToken(rawToken),
-    );
+    const tokenHash = hashInvitationToken(rawToken);
+    const invitation = await this.repository.findByToken(tokenHash);
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
     const titleResult = await this.drizzle.db.execute(
-      sql`SELECT find_task_title_for_invitation(${invitation.taskId}) as title`,
+      sql`SELECT title FROM public.resolve_invitation_target('task', ${tokenHash})`,
     );
     const taskTitle =
       (titleResult.rows[0] as { title: string | null } | undefined)?.title ??
       null;
+    if (taskTitle === null) {
+      throw new GoneException('This invitation is no longer available');
+    }
     const { token: _hash, ...safeInvitation } = invitation;
     return { ...safeInvitation, taskTitle };
   }
@@ -185,28 +195,22 @@ export class TaskInvitationsService {
       );
     }
 
-    const tenantResult = await this.drizzle.db.execute(
-      sql`SELECT find_task_tenant_for_invitation(${invitation.taskId}) AS tenant_id`,
+    return completeInvitationAcceptance(
+      this.drizzle.db,
+      'task',
+      tokenHash,
+      (tenantId) =>
+        this.taskMembersRepository.create({
+          tenantId,
+          taskId: invitation.taskId,
+          userId,
+        }),
+      () => this.repository.markAccepted(invitation.id),
     );
-    const tenantId =
-      (tenantResult.rows[0] as { tenant_id: string | null } | undefined)
-        ?.tenant_id ?? null;
-
-    if (!tenantId) {
-      throw new NotFoundException('Task not found');
-    }
-
-    await this.taskMembersRepository.create({
-      tenantId,
-      taskId: invitation.taskId,
-      userId,
-    });
-
-    return this.repository.markAccepted(invitation.id);
   }
 
   async revoke(taskId: string, id: string) {
-    const row = await this.repository.delete(taskId, id);
+    const row = await this.repository.deleteUnaccepted(taskId, id);
     if (!row) {
       throw new NotFoundException('Invitation not found');
     }

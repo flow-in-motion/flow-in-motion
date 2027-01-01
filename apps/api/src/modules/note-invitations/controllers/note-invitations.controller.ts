@@ -1,6 +1,7 @@
 // apps/api/src/modules/note-invitations/controllers/note-invitations.controller.ts
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   ForbiddenException,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../../auth/jwt.strategy';
+import { EnumRepository } from '../../enum/repositories/enum.repository';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { UsersService } from '../../users/users.service';
@@ -38,15 +40,21 @@ export class NoteInvitationsController {
     private readonly service: NoteInvitationsService,
     private readonly usersService: UsersService,
     private readonly notesRepository: NotesRepository,
+    private readonly enumRepository: EnumRepository,
   ) {}
 
   private async assertOwner(
     tenantId: string,
     noteId: string,
     req: AuthenticatedRequest,
+    lockForSharing = false,
   ) {
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
-    const note = await this.notesRepository.findById(tenantId, noteId);
+    const note = await this.notesRepository.findById(
+      tenantId,
+      noteId,
+      lockForSharing,
+    );
     if (!note) {
       throw new NotFoundException('Note not found');
     }
@@ -55,7 +63,7 @@ export class NoteInvitationsController {
         'Only the note creator can manage invitations',
       );
     }
-    return user;
+    return { user, note };
   }
 
   @ApiOperation({
@@ -85,7 +93,7 @@ export class NoteInvitationsController {
     @Req() req: AuthenticatedRequest,
     @Body() dto: InviteCollaboratorDto,
   ) {
-    const user = await this.assertOwner(tenantId, noteId, req);
+    const { user } = await this.assertOwner(tenantId, noteId, req);
     return this.service.createDraft(noteId, user.id, dto);
   }
 
@@ -103,7 +111,16 @@ export class NoteInvitationsController {
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    await this.assertOwner(tenantId, noteId, req);
+    const { note } = await this.assertOwner(tenantId, noteId, req, true);
+    const shared = await this.enumRepository.findByCategoryAndValue(
+      'visibility',
+      'Shared',
+    );
+    if (!shared || note.visibilityId !== shared.id) {
+      throw new ConflictException(
+        'Switch this note to Shared before sending invitations',
+      );
+    }
     return this.service.send(noteId, id);
   }
 

@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
+import { ConflictException } from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
-import { lastValueFrom, of } from 'rxjs';
+import { lastValueFrom, of, throwError } from 'rxjs';
 import type { PoolClient } from 'pg';
 import { DrizzleService } from './drizzle.service';
 import { Client } from 'pg';
@@ -8,14 +9,16 @@ import {
   buildRequestSetupSql,
   RequestContextInterceptor,
 } from './request-context.interceptor';
-import { UsersService } from '../modules/users/users.service';
-
-function executionContext(originalUrl: string): ExecutionContext {
+function executionContext(
+  originalUrl: string,
+  handler = () => undefined,
+): ExecutionContext {
   return {
+    getHandler: () => handler,
     switchToHttp: () => ({
       getRequest: () => ({
         originalUrl,
-        user: { sub: 'supabase-user-1' },
+        user: { sub: 'supabase-user-1', applicationUserId: 'user-1' },
       }),
     }),
   } as unknown as ExecutionContext;
@@ -51,13 +54,10 @@ describe('RequestContextInterceptor', () => {
     const drizzle = {
       getClient,
     } as unknown as DrizzleService;
-    const users = {
-      findByExternalAuthId: jest.fn().mockResolvedValue({ id: 'user-1' }),
-    } as unknown as UsersService;
     const config = {
       get: jest.fn().mockReturnValue(7_500),
     } as unknown as ConfigService;
-    const interceptor = new RequestContextInterceptor(drizzle, users, config);
+    const interceptor = new RequestContextInterceptor(drizzle, config);
     const next = { handle: () => of({ ok: true }) } as CallHandler;
 
     await expect(
@@ -81,6 +81,34 @@ describe('RequestContextInterceptor', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['a deadlock', '40P01', ConflictException],
+    ['any other database error', '23503', Error],
+  ])('rolls back and reports %s', async (_label, code, expected) => {
+    const query = jest.fn().mockResolvedValue({ rows: [] });
+    const release = jest.fn();
+    const interceptor = new RequestContextInterceptor(
+      {
+        getClient: () =>
+          Promise.resolve({ query, release, escapeLiteral: realEscapeLiteral }),
+      } as unknown as DrizzleService,
+      { get: () => 7_500 } as unknown as ConfigService,
+    );
+    const failure = Object.assign(new Error('Failed query'), {
+      cause: { code },
+    });
+    const outcome = await lastValueFrom(
+      interceptor.intercept(executionContext('/api/v1/me/tasks'), {
+        handle: () => throwError(() => failure),
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(outcome).toBeInstanceOf(expected);
+    expect(outcome === failure).toBe(code !== '40P01');
+    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('does not open a request transaction for health checks', async () => {
     const getClient = jest.fn();
     const drizzle = {
@@ -88,7 +116,6 @@ describe('RequestContextInterceptor', () => {
     } as unknown as DrizzleService;
     const interceptor = new RequestContextInterceptor(
       drizzle,
-      {} as UsersService,
       {} as ConfigService,
     );
 
@@ -99,6 +126,26 @@ describe('RequestContextInterceptor', () => {
         }),
       ),
     ).resolves.toEqual({ status: 'ok' });
+
+    expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('lets a handler with its own transaction manage the connection', async () => {
+    const getClient = jest.fn();
+    const interceptor = new RequestContextInterceptor(
+      { getClient } as unknown as DrizzleService,
+      {} as ConfigService,
+    );
+    const handler = () => undefined;
+    Reflect.defineMetadata('ownsRequestTransaction', true, handler);
+
+    await expect(
+      lastValueFrom(
+        interceptor.intercept(executionContext('/api/v1/me', handler), {
+          handle: () => of(undefined),
+        }),
+      ),
+    ).resolves.toBeUndefined();
 
     expect(getClient).not.toHaveBeenCalled();
   });

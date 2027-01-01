@@ -6,8 +6,11 @@ import {
 import { CreateCalendarEventDto } from '../dto/create-calendar-event.dto';
 import { UpdateCalendarEventDto } from '../dto/update-calendar-event.dto';
 import { CalendarEventsRepository } from '../repositories/calendar-events.repository';
+import type { CalendarRange } from '../../../common/dto/calendar-range-query.dto';
 import {
+  assertAllFits,
   buildPaginationMeta,
+  listPageSize,
   paginationOffset,
 } from '../../../common/pagination';
 
@@ -18,19 +21,32 @@ export class CalendarEventsService {
   /**
    * Lists every calendar event in the tenant — visible to any tenant member.
    */
-  async list(tenantId: string, page: number, pageSize: number) {
-    const offset = paginationOffset(page, pageSize);
+  async list(
+    tenantId: string,
+    page: number,
+    pageSize: number | 'all',
+    range?: CalendarRange,
+  ) {
+    const limit = listPageSize(pageSize);
+    const requestedPage = pageSize === 'all' ? 1 : page;
+    const offset = paginationOffset(requestedPage, limit);
 
     const { data, totalItems } = await this.repository.findPageByTenant(
       tenantId,
       offset,
-      pageSize,
+      limit,
+      range,
     );
+    assertAllFits(pageSize, totalItems);
 
     return {
       data,
-      meta: buildPaginationMeta(page, pageSize, totalItems),
+      meta: buildPaginationMeta(requestedPage, limit, totalItems),
     };
+  }
+
+  milestones(tenantId: string, callerUserId: string, range?: CalendarRange) {
+    return this.repository.findMilestones(tenantId, callerUserId, range);
   }
 
   async create(

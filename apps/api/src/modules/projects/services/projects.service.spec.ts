@@ -286,6 +286,7 @@ describe('ProjectsService', () => {
           },
         ],
         totalItems: 1,
+        summary: { active: 1 },
       });
 
       collaboratorsRepository.findByProjectIdsAndUser.mockResolvedValue(
@@ -314,6 +315,7 @@ describe('ProjectsService', () => {
       );
 
       expect(result.data.map((project) => project.id)).toEqual(['project-1']);
+      expect(result.summary).toEqual({ active: 1 });
 
       expect(result.meta).toEqual({
         page: 1,
@@ -580,6 +582,7 @@ describe('ProjectsService', () => {
         'tenant-1',
         'project-1',
         'project-2',
+        'user-1',
       );
       expect(repository.archive).toHaveBeenCalledWith('tenant-1', 'project-1');
     });

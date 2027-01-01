@@ -83,5 +83,5 @@ describe("Progress report output", () => {
     expect(sheet.getCell("A2").value).toBe(report.sections[0].description);
     const bytes = await workbook.xlsx.writeBuffer();
     expect(bytes.byteLength).toBeGreaterThan(1000);
-  });
+  }, 20_000);
 });

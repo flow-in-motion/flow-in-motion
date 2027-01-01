@@ -12,7 +12,8 @@ import {
 
 // data: URL + base64 payload, capped well under the 3mb JSON body limit
 // (see app.useBodyParser in create-app.ts) to leave room for request overhead.
-const SCREENSHOT_DATA_URL_PATTERN = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+const SCREENSHOT_DATA_URL_PATTERN =
+  /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 const MAX_SCREENSHOT_DATA_URL_LENGTH = 2_800_000;
 
 export class CreateFeedbackDto {

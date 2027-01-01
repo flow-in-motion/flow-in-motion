@@ -493,6 +493,17 @@ describe("ModuleDetailPage", () => {
     );
   }
 
+  it("shows the paper's stage when it is missing from the stage options", () => {
+    // A recipient cannot load the owner's stages; an owner may have hidden it.
+    fixtures.module.pipelineStage = "Data Analysis";
+    renderPage();
+    expect(
+      screen.getByRole("combobox", {
+        name: "Change pipeline stage for Literature synthesis",
+      }),
+    ).toHaveTextContent("Data Analysis");
+  });
+
   it("requests only this paper's linked work without restricting it to the first 20 rows", () => {
     renderPage();
     expect(fixtures.taskRequests).toHaveBeenCalledWith(

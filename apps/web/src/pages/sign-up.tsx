@@ -7,6 +7,7 @@ import { AuthScreenBackground } from "@/components/layout/auth-screen-background
 import { Wordmark } from "@/components/layout/wordmark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TrialParticipantMaterialsSection } from "@/components/legal/trial-participant-materials";
 
 export default function SignUpPage() {
   const auth = useAuth();
@@ -178,6 +179,8 @@ export default function SignUpPage() {
             {isSubmitting ? "Creating account…" : "Create account"}
           </Button>
         </form>
+
+        <TrialParticipantMaterialsSection compact />
 
         <p className="text-sm text-muted-foreground">
           Already have an account?{" "}

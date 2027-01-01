@@ -76,6 +76,7 @@ export class ProjectModulesController {
       query.currentlyWithUserIds,
       query.currentlyWithInvitationIds,
       query.searchJournals,
+      query.includeShared,
     );
   }
 

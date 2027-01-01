@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { CalendarRange } from '../../common/dto/calendar-range-query.dto';
 import {
   assertAllFits,
   buildPaginationMeta,
@@ -43,8 +44,15 @@ const journalFields = [
 export class ReviewsService {
   constructor(private readonly repository: ReviewsRepository) {}
 
-  async deadlines(tenantId: string, userId: string, scope?: 'active' | 'all') {
-    return { data: await this.repository.deadlines(tenantId, userId, scope) };
+  async deadlines(
+    tenantId: string,
+    userId: string,
+    scope?: 'active' | 'all',
+    range?: CalendarRange,
+  ) {
+    return {
+      data: await this.repository.deadlines(tenantId, userId, scope, range),
+    };
   }
 
   async list(

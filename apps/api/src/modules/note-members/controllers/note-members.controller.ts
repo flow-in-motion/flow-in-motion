@@ -56,8 +56,10 @@ export class NoteMembersController {
     @Param('tenantId') tenantId: string,
     @Param('noteId') noteId: string,
     @Body() dto: AddMemberDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.add(tenantId, noteId, dto.userId);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.add(tenantId, noteId, dto.userId, user.id);
   }
 
   @ApiOperation({ summary: "Remove a user's access to this shared note" })
@@ -67,7 +69,9 @@ export class NoteMembersController {
     @Param('tenantId') tenantId: string,
     @Param('noteId') noteId: string,
     @Param('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.service.remove(tenantId, noteId, userId);
+    const user = await this.usersService.findByExternalAuthId(req.user.sub);
+    return this.service.remove(tenantId, noteId, userId, user.id);
   }
 }

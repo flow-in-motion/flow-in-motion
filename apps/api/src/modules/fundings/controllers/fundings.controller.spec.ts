@@ -58,6 +58,8 @@ describe('FundingsController', () => {
       search: ' ARC ',
       sortBy: 'amount',
       sortDirection: 'desc',
+      calendarFrom: '2027-01-01',
+      calendarThrough: '2027-01-31',
     });
 
     expect(service.list).toHaveBeenCalledWith(
@@ -68,6 +70,7 @@ describe('FundingsController', () => {
       'ARC',
       'amount',
       'desc',
+      { from: '2027-01-01', through: '2027-01-31' },
     );
   });
 });

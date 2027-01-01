@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,10 @@ export interface MultiSelectFilterProps {
   label: string;
   pluralLabel: string;
   triggerClassName: string;
+  contentClassName?: string;
   getOptionLabel?: (value: string) => string;
+  /** Richer menu row, such as a colour key. The trigger still uses the label. */
+  renderOption?: (value: string) => ReactNode;
   onToggle: (value: string) => void;
   onClear: () => void;
 }
@@ -32,7 +36,9 @@ export function MultiSelectFilter({
   label,
   pluralLabel,
   triggerClassName,
+  contentClassName,
   getOptionLabel = (value) => value,
+  renderOption = getOptionLabel,
   onToggle,
   onClear,
 }: MultiSelectFilterProps) {
@@ -65,7 +71,7 @@ export function MultiSelectFilter({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="max-h-72 min-w-64 overflow-y-auto"
+        className={cn("max-h-72 min-w-64 overflow-y-auto", contentClassName)}
       >
         <DropdownMenuCheckboxItem
           checked={selected.size === 0}
@@ -82,7 +88,7 @@ export function MultiSelectFilter({
             onSelect={(event) => event.preventDefault()}
             onCheckedChange={() => onToggle(option)}
           >
-            {getOptionLabel(option)}
+            {renderOption(option)}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>

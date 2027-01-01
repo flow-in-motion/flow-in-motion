@@ -101,7 +101,9 @@ export class FeedbackEmailService {
       '',
       'Message:',
       input.message,
-      ...(screenshot ? ['', 'A screenshot was attached to this feedback.'] : []),
+      ...(screenshot
+        ? ['', 'A screenshot was attached to this feedback.']
+        : []),
     ].join('\n');
 
     const html = `

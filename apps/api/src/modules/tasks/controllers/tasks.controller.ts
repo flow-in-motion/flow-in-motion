@@ -27,6 +27,7 @@ import { UpdateTaskDto } from '../dto/update-task.dto';
 import { TasksService } from '../services/tasks.service';
 import { TenantMemberGuard } from '../../memberships/policies/tenant-member.guard';
 import { ConfigService } from '@nestjs/config';
+import { calendarRange } from '../../../common/dto/calendar-range-query.dto';
 import { TaskListQueryDto } from '../dto/task-list-query.dto';
 import { CreateTaskDescriptionEntryDto } from '../dto/create-task-description-entry.dto';
 interface AuthenticatedRequest extends Request {
@@ -74,6 +75,8 @@ export class TasksController {
         sortDirection: query.sortDirection,
         due: query.due,
         today: query.today,
+        calendar: calendarRange(query),
+        includeShared: query.includeShared,
       },
     );
   }

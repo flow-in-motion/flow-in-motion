@@ -15,7 +15,7 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkTimerControls } from "./work-timer-controls";
 import { WorkRunningTimers } from "./work-running-timers";
 import {
@@ -154,6 +154,7 @@ beforeEach(() => {
   server.calls = [];
   server.fail = false;
 });
+afterEach(() => vi.restoreAllMocks());
 describe("Project, Note and HDR timers", () => {
   it.each<WorkTimeKind>(["project", "note", "hdr", "review", "examination"])(
     "starts, pauses, resumes and stops a %s without task/paper requests",

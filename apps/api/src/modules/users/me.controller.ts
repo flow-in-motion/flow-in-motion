@@ -2,12 +2,14 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
   NotFoundException,
   Patch,
   Req,
+  SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -20,6 +22,27 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
+}
+
+// Supabase's signed authentication methods record when the password was
+// checked. A freshly refreshed access token alone is insufficient.
+function hasRecentPasswordSignIn(amr: unknown): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  return (
+    Array.isArray(amr) &&
+    amr.some(
+      (entry: unknown) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'method' in entry &&
+        entry.method === 'password' &&
+        'timestamp' in entry &&
+        typeof entry.timestamp === 'number' &&
+        Number.isSafeInteger(entry.timestamp) &&
+        entry.timestamp <= now + 30 &&
+        entry.timestamp >= now - 300,
+    )
+  );
 }
 
 function profileResponse(user: {
@@ -97,14 +120,19 @@ export class MeController {
     summary: 'Permanently delete the authenticated account and its data',
   })
   @UseGuards(JwtAuthGuard)
+  @SetMetadata('ownsRequestTransaction', true)
   @Delete()
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteMe(@Req() req: AuthenticatedRequest): Promise<void> {
+    if (!hasRecentPasswordSignIn(req.user.amr)) {
+      throw new ForbiddenException(
+        'Confirm your current password before deleting your account.',
+      );
+    }
     const user = await this.usersService.findByExternalAuthId(req.user.sub);
 
     await this.accountDeletion.deleteAccount({
       id: user.id,
-      email: user.email,
       externalAuthId: req.user.sub,
     });
   }
