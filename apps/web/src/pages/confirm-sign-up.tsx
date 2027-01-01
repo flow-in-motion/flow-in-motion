@@ -32,6 +32,10 @@ export default function ConfirmSignUpPage() {
     });
   }, [auth, otpType, tokenHash]);
 
+  // Without a token to verify, a finished load with no session means the link
+  // came back from Supabase used, expired, or opened in another browser.
+  const isDeadLink = !tokenHash && !auth.isLoading && !auth.isAuthenticated;
+
   useEffect(() => {
     if (auth.isAuthenticated) {
       const timeout = window.setTimeout(
@@ -45,16 +49,19 @@ export default function ConfirmSignUpPage() {
   return (
     <AuthScreenBackground className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-primary/15 bg-card/95 p-8 text-center shadow-[var(--shadow-md)] sm:p-10">
-        {auth.error && !auth.isLoading ? (
+        {(auth.error && !auth.isLoading) || isDeadLink ? (
           <>
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-1 ring-destructive/20">
               <AlertTriangle className="h-6 w-6" />
             </span>
             <h1 className="font-heading text-2xl font-semibold">
-              Confirmation failed
+              {auth.error ? "Confirmation failed" : "Sign in to continue"}
             </h1>
             <p className="text-sm leading-6 text-muted-foreground">
-              {auth.error.message}
+              {auth.error?.message ?? "This link could not sign you in."}
+            </p>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Your email may already be confirmed, so try signing in first.
             </p>
             <Button asChild variant="outline" className="w-full">
               <Link to="/sign-in" state={{ returnTo }}>

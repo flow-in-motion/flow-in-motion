@@ -55,6 +55,13 @@ function toError(error: AuthError | Error | null): Error | null {
   return error ? new Error(error.message) : null;
 }
 
+// Signing in remounts the app, so the link page asks twice. A one-time token
+// only verifies once, so the second request shares the first one's result.
+const verifications = new Map<
+  string,
+  ReturnType<typeof supabase.auth.verifyOtp>
+>();
+
 export function AppAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -138,16 +145,27 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   const confirmEmail = useCallback(
     async (tokenHash: string, type: EmailOtpType) => {
       setError(null);
-      const { data, error: verifyError } = await supabase.auth.verifyOtp({
-        token_hash: tokenHash,
-        type,
-      });
-      if (verifyError) {
-        const nextError = toError(verifyError)!;
+      const earlier = verifications.get(tokenHash);
+      const request =
+        earlier ?? supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+      verifications.set(tokenHash, request);
+      const { data, error: verifyError } = await request;
+      let nextError = toError(verifyError);
+      if (nextError) {
+        verifications.delete(tokenHash); // A dropped connection can be retried.
+      } else if (earlier) {
+        // The first request already stored this session. Going back to the link
+        // after signing out or switching accounts must not count as success.
+        const current = await supabase.auth.getSession();
+        if (current.data.session?.user.id !== data.user?.id) {
+          nextError = new Error("This link has already been used.");
+        }
+      }
+      if (nextError) {
         setError(nextError);
         throw nextError;
       }
-      setSession(data.session);
+      if (!earlier) setSession(data.session);
     },
     [],
   );
