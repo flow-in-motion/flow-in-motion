@@ -62,8 +62,8 @@ const expectedFunctions = [
   "find_project_tenant_for_invitation", "find_project_titles_for_invitations",
   "find_task_invitation_by_token", "find_task_tenant_for_invitation",
   "get_owner_role_id", "is_conference_module_collaborator", "is_conference_project_collaborator",
-  "is_module_collaborator", "is_note_member", "is_project_collaborator", "is_task_member", "is_tenant_member",
-  "shares_module_with", "shares_note_with", "shares_project_with", "shares_task_with",
+  "is_module_collaborator", "is_note_member", "is_paper_owner", "is_project_collaborator", "is_task_member", "is_tenant_member",
+  "shared_paper_workspaces", "shares_module_with", "shares_note_with", "shares_project_with", "shares_task_with",
   "note_parents_active", "task_parents_active",
   "resolve_invitation_target", "work_time_hdr_target", "work_time_review_target",
 ].map((name) => "public." + name);
