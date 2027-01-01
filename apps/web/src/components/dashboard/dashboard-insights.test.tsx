@@ -8,10 +8,10 @@ import {
   TaskHealthCard,
 } from "@/components/dashboard/dashboard-insights";
 
-function dateOffset(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+// A full timestamp, as the API sends. A local date alone is read as UTC
+// midnight, which is a day out for part of the day away from UTC.
+function daysAgo(days: number) {
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
 const fixtures = vi.hoisted(() => ({
@@ -30,13 +30,13 @@ const fixtures = vi.hoisted(() => ({
       id: "paper-1",
       title: "Long-stalled paper",
       pipelineStage: "Concept, Ideation",
-      pipelineStageChangedAt: dateOffset(-30),
+      pipelineStageChangedAt: daysAgo(30),
     },
     {
       id: "paper-2",
       title: "Recently moved paper",
       pipelineStage: "Drafting & Writing",
-      pipelineStageChangedAt: dateOffset(-1),
+      pipelineStageChangedAt: daysAgo(1),
     },
   ],
 }));
