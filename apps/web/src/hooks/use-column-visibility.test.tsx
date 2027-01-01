@@ -38,6 +38,7 @@ describe("useColumnVisibility", () => {
       updateDashboardLayout: vi.fn(),
       updateTableColumns,
       updatePipelineHiddenStages: vi.fn(),
+      updateCalendarFilter: vi.fn(),
     });
 
     await waitFor(() => expect(screen.getByText("project,status")).toBeInTheDocument());
@@ -59,6 +60,7 @@ describe("useColumnVisibility", () => {
       updateDashboardLayout: vi.fn(),
       updateTableColumns,
       updatePipelineHiddenStages: vi.fn(),
+      updateCalendarFilter: vi.fn(),
     });
 
     await waitFor(() =>
@@ -77,6 +79,7 @@ describe("useColumnVisibility", () => {
       updateDashboardLayout: vi.fn(),
       updateTableColumns: vi.fn(),
       updatePipelineHiddenStages: vi.fn(),
+      updateCalendarFilter: vi.fn(),
     });
 
     expect(screen.getByText("project,due")).toBeInTheDocument();

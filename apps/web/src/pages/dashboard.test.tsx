@@ -185,7 +185,7 @@ describe("DashboardPage", () => {
 
   it("opens and closes the agenda even when the tasks widget is hidden", async () => {
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
-    const toggle = screen.getByRole("button", { name: "Research agenda" });
+    const toggle = screen.getByRole("button", { name: "Agenda" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(await screen.findByText("Monthly activity list")).toBeVisible();
@@ -292,7 +292,7 @@ describe("DashboardPage", () => {
     );
 
     expect(screen.getByRole("link", { name: /Active Projects/ })).toHaveTextContent("Loading count");
-    expect(screen.getByRole("button", { name: "Research agenda" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Agenda" })).toBeVisible();
     expect(screen.getByTestId("dashboard-table-pipeline")).toBeVisible();
   });
 
@@ -415,6 +415,7 @@ describe("DashboardPage", () => {
             updateDashboardLayout: vi.fn(),
             updateTableColumns: vi.fn(),
             updatePipelineHiddenStages: vi.fn(),
+            updateCalendarFilter: vi.fn(),
           }}
         >
           <DashboardPage />
@@ -458,6 +459,7 @@ describe("DashboardPage", () => {
             updateDashboardLayout,
             updateTableColumns: vi.fn(),
             updatePipelineHiddenStages: vi.fn(),
+            updateCalendarFilter: vi.fn(),
           }}
         >
           <DashboardPage />
@@ -495,6 +497,7 @@ describe("DashboardPage", () => {
             updateDashboardLayout,
             updateTableColumns: vi.fn(),
             updatePipelineHiddenStages: vi.fn(),
+            updateCalendarFilter: vi.fn(),
           }}
         >
           <DashboardPage />
@@ -642,6 +645,7 @@ describe("DashboardPage", () => {
             updateDashboardLayout: save,
             updateTableColumns: vi.fn(),
             updatePipelineHiddenStages: vi.fn(),
+            updateCalendarFilter: vi.fn(),
           }}
         >
           <DashboardPage />

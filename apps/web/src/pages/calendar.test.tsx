@@ -3,7 +3,6 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { useCalendarRecords } from "@/api/calendar-records";
-import { sessionListStateKey } from "@/hooks/use-session-list-state";
 import CalendarPage from "@/pages/calendar";
 
 type CalendarEventFixture = {
@@ -231,9 +230,25 @@ vi.mock("@/api/hooks", () => {
   };
 });
 
+const filterButton = () => screen.getByRole("button", { name: /^Filter by categories/ });
+
+/** Ticks or unticks categories in the filter menu, then closes it. */
+function toggleCategories(...names: string[]) {
+  fireEvent.keyDown(filterButton(), { key: "Enter" });
+  for (const name of names) fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+}
+
+function showOnly(name: string) {
+  const clear = screen.queryByRole("button", { name: "Show all" });
+  if (clear) fireEvent.click(clear);
+  toggleCategories(name);
+}
+
 describe("CalendarPage", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    window.localStorage.clear();
     calendarEventsStore.set([]);
     fixtures.recordRequests.mockClear();
     fixtures.recordFailure = null;
@@ -296,7 +311,7 @@ describe("CalendarPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(fixtures.retryRecords).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    toggleCategories("Notes");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Follow up with collaborator/ }).length).toBeGreaterThan(0);
   });
@@ -317,9 +332,9 @@ describe("CalendarPage", () => {
   });
 
   it("keeps the planner filters independent and enables only the saved filter's sources", () => {
-    window.sessionStorage.setItem(
-      sessionListStateKey("user-owner", "workspace-1", "dashboard:agenda-filter"),
-      JSON.stringify({ kind: "value", value: "note" }),
+    window.localStorage.setItem(
+      "flow-calendar-filter:workspace-1:user-owner:agenda",
+      JSON.stringify(["note"]),
     );
     const { rerender } = render(<MemoryRouter><CalendarPage agenda /></MemoryRouter>);
     const enabledRecords = () => fixtures.recordRequests.mock.calls
@@ -328,10 +343,10 @@ describe("CalendarPage", () => {
     expect(enabledRecords()).toEqual(["notes"]);
     expect(fixtures.milestoneRequests).toHaveBeenCalledWith("workspace-1", "user-owner", false, expect.any(Object));
     expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all", false, expect.any(Object));
-    expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute("aria-pressed", "true");
+    expect(filterButton()).toHaveAccessibleName("Filter by categories: Notes");
 
     rerender(<MemoryRouter><CalendarPage key="calendar" /></MemoryRouter>);
-    expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute("aria-pressed", "false");
+    expect(filterButton()).toHaveTextContent("All categories");
     expect(screen.getByRole("columnheader", { name: "Monday" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Research launch" })).not.toHaveLength(0);
   });
@@ -373,7 +388,7 @@ describe("CalendarPage", () => {
       ["Ethics", /Interview study/],
       ["Service", /Editorial board/],
     ] as const) {
-      fireEvent.click(screen.getByRole("button", { name: filter }));
+      showOnly(filter);
       const links = screen.getAllByRole("link");
       expect(links.length).toBeGreaterThan(0);
       for (const link of links) expect(link).toHaveTextContent(visible);
@@ -391,7 +406,7 @@ describe("CalendarPage", () => {
       expect(fixtures.recordRequests).toHaveBeenCalledWith("workspace-1", "user-owner", "modules", true);
       expect(screen.getAllByRole("link", { name: "Twenty-fifth paper" }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole("link", { name: /Work on Twenty-fifth paper \(1h 30m\)/ }).length).toBeGreaterThan(0);
-      fireEvent.click(screen.getByRole("button", { name: /Tasks/ }));
+      showOnly("Tasks");
       expect(screen.queryByRole("link", { name: "Twenty-fifth paper" })).not.toBeInTheDocument();
     } finally { fixtures.modules = original; }
   });
@@ -421,30 +436,37 @@ describe("CalendarPage", () => {
       screen.getAllByRole("link", { name: "Follow up with collaborator" }),
     ).not.toHaveLength(0);
 
-    expect(screen.getByRole("button", { name: /Projects/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+    expect(filterButton()).toHaveTextContent("All categories");
+    expect(screen.queryByRole("button", { name: "Show all" })).not.toBeInTheDocument();
+  });
+
+  it("combines several categories, remembers them and shows everything again on request", () => {
+    const view = render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    toggleCategories("Notes", "Tasks");
+    expect(filterButton()).toHaveAccessibleName("Filter by categories: Tasks, Notes");
+    expect(screen.getAllByRole("link", { name: "Follow up with collaborator" })).not.toHaveLength(0);
+    expect(screen.getAllByRole("link", { name: "Submit ethics application" })).not.toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "Research launch" })).not.toBeInTheDocument();
+
+    view.unmount();
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    expect(filterButton()).toHaveAccessibleName("Filter by categories: Tasks, Notes");
+    expect(screen.queryByRole("link", { name: "Research launch" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(filterButton()).toHaveFocus();
+    expect(filterButton()).toHaveTextContent("All categories");
+    expect(screen.getAllByRole("link", { name: "Research launch" })).not.toHaveLength(0);
+  });
+
+  it("gives every category its own colour in the filter", () => {
+    render(<MemoryRouter><CalendarPage /></MemoryRouter>);
+    fireEvent.keyDown(filterButton(), { key: "Enter" });
+    const swatches = screen.getAllByRole("menuitemcheckbox").slice(1).map((option) =>
+      [...(option.querySelector("span.rounded-full")?.classList ?? [])].find((name) => name.startsWith("bg-")),
     );
-    expect(screen.getByRole("button", { name: /Papers/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: /Tasks/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: /Conferences/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: /Events/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: /Notes/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(swatches).toHaveLength(12);
+    expect(new Set(swatches).size).toBe(12);
   });
 
   it("shows only note follow-ups when Notes is selected", () => {
@@ -454,7 +476,7 @@ describe("CalendarPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Notes/ }));
+    showOnly("Notes");
 
     expect(
       screen.getAllByRole("link", { name: "Follow up with collaborator" }),
@@ -477,7 +499,7 @@ describe("CalendarPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Projects/ }));
+    showOnly("Projects");
 
     expect(
       screen.getAllByRole("link", { name: "Research launch" }),
@@ -500,7 +522,7 @@ describe("CalendarPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Papers/ }));
+    showOnly("Papers");
     expect(
       screen.getAllByRole("link", { name: "Analysis module" }),
     ).not.toHaveLength(0);
@@ -508,7 +530,7 @@ describe("CalendarPage", () => {
       screen.queryByRole("link", { name: "Research launch" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Tasks/ }));
+    showOnly("Tasks");
     expect(
       screen.getAllByRole("link", { name: "Submit ethics application" }),
     ).not.toHaveLength(0);
@@ -516,7 +538,7 @@ describe("CalendarPage", () => {
       screen.queryByRole("link", { name: "Analysis module" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Conferences/ }));
+    showOnly("Conferences");
     expect(
       screen.getAllByRole("link", {
         name: "Research Conference — submission deadline",
@@ -529,7 +551,7 @@ describe("CalendarPage", () => {
       screen.queryByRole("link", { name: "Submit ethics application" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Conferences/ }));
+    toggleCategories("Conferences");
     expect(
       screen.getAllByRole("link", { name: "Research launch" }),
     ).not.toHaveLength(0);
@@ -548,7 +570,7 @@ describe("CalendarPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Conferences/ }));
+    showOnly("Conferences");
 
     expect(
       screen.queryByRole("link", { name: "Conference details pending" }),
@@ -650,10 +672,10 @@ describe("CalendarPage", () => {
     expect(fixtures.reviewRequests).toHaveBeenCalledWith("workspace-1", "all", true, expect.any(Object));
     expect(screen.getAllByRole("link", { name: /Calendar review/ })[0]).toHaveAttribute("href", "/future/reviews-hdr-examinations?kind=journal&record=r1");
     expect(screen.getAllByText("Calendar examination").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "Reviews" }));
+    showOnly("Reviews");
     expect(screen.queryByText("Calendar examination")).not.toBeInTheDocument();
     expect(screen.getAllByText("Calendar review").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "HDR examinations" }));
+    showOnly("HDR examinations");
     expect(screen.queryByText("Calendar review")).not.toBeInTheDocument();
     expect(screen.getAllByText("Calendar examination").length).toBeGreaterThan(0);
     fixtures.reviews = [];

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 
-const DISMISSED_KEY = "research-in-motion.cookie-notice-dismissed.v3";
+const DISMISSED_KEY = "research-in-motion.cookie-notice-dismissed.v4";
 
 function readDismissed() {
   try {
@@ -56,8 +56,8 @@ export function CookieNotice() {
     >
       <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <p className="text-[0.8125rem] leading-5 text-muted-foreground">
-          We use only necessary storage and record how you use the platform to improve it; your
-          workspace owner can see a usage summary. No trackers or ads, nothing sold.{" "}
+          We use only necessary storage, to keep you signed in and remember your choices. Usage
+          analytics is currently switched off.{" "}
           <Link to="/privacy" className="font-medium text-foreground underline underline-offset-2">
             Privacy Policy
           </Link>

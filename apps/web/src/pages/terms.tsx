@@ -7,7 +7,7 @@ import {
 
 export default function TermsPage() {
   return (
-    <LegalPageLayout title="Terms of Service" lastUpdated="19 October 2026">
+    <LegalPageLayout title="Terms of Service" lastUpdated="1 January 2027">
       <LegalSection title="1. About these terms">
         <p>
           These Terms of Service ("Terms") apply to your use of Research in
@@ -59,21 +59,15 @@ export default function TermsPage() {
 
       <LegalSection title="5. Usage data and monitoring">
         <p>
-          To run and improve the Service, we automatically collect information
-          about how you use it, such as the sections you visit, key actions you
-          take, session information and error reports. By using the Service,
-          you agree to this collection.
-        </p>
-        <p>
-          If you are a member of a workspace, the workspace owner can see a
-          usage summary that includes your name, email address and activity in
-          that workspace (such as sessions, page visits, items added and when
-          you were last active). The{" "}
+          Usage analytics and the workspace owner's usage summary are currently
+          switched off. The Service still keeps a history of changes to your
+          work, including who made each change, and our servers keep the
+          technical logs needed to run and secure the Service. The{" "}
           <Link to="/privacy" className="font-medium underline underline-offset-2">
             Privacy Policy
           </Link>{" "}
-          explains exactly what is collected, who can see it and how long it
-          is kept.
+          explains what is collected, what was recorded earlier, who can see it
+          and how long it is kept.
         </p>
       </LegalSection>
 

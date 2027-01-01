@@ -83,8 +83,8 @@ async function checkBrowser(page, { target, owner, invitee, workspaceId, eventTi
     await dashboard.waitFor(wait);
     report(`Warm staging sign-in to dashboard: ${Math.round(performance.now() - start)} ms`);
 
-    phase = 'dashboard research agenda opens';
-    const agenda = page.getByRole('button', { name: 'Research agenda', exact: true });
+    phase = 'dashboard agenda opens';
+    const agenda = page.getByRole('button', { name: 'Agenda', exact: true });
     await agenda.click({ timeout: 8_000 });
     const monthDelta = await page.evaluate((eventDate) => {
       const now = new Date();

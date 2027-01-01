@@ -17,6 +17,8 @@ const TABLE_KEYS = new Set([
   'dashboard-pipeline',
 ]);
 
+const CALENDAR_VIEWS = new Set(['calendar', 'agenda']);
+
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [
@@ -127,6 +129,14 @@ export class PreferencesService {
       }
 
       patch.dashboardLayout = layout;
+    }
+
+    if (input.calendarFilters) {
+      patch.calendarFilters = Object.fromEntries(
+        Object.entries(input.calendarFilters)
+          .filter(([view]) => CALENDAR_VIEWS.has(view))
+          .map(([view, kinds]) => [view, stringList(kinds)]),
+      );
     }
 
     if (input.tableColumns) {

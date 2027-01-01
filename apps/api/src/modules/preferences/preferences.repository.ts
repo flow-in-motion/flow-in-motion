@@ -58,6 +58,7 @@ export class PreferencesRepository {
       ? { dashboardLayout: patch.dashboardLayout }
       : {};
     const topLevelJson = JSON.stringify(topLevelPatch);
+    const calendarFiltersJson = JSON.stringify(patch.calendarFilters ?? {});
     const tableColumnsJson = JSON.stringify(patch.tableColumns ?? {});
     const [row] = await this.drizzle.db
       .insert(userWorkspacePreferences)
@@ -72,6 +73,9 @@ export class PreferencesRepository {
             ${userWorkspacePreferences.preferences}
             || ${topLevelJson}::jsonb
             || jsonb_build_object(
+              'calendarFilters',
+              COALESCE(${userWorkspacePreferences.preferences}->'calendarFilters', '{}'::jsonb)
+              || ${calendarFiltersJson}::jsonb,
               'tableColumns',
               COALESCE(${userWorkspacePreferences.preferences}->'tableColumns', '{}'::jsonb)
               || ${tableColumnsJson}::jsonb

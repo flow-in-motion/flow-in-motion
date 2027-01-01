@@ -41,6 +41,24 @@ describe('PreferencesService', () => {
     );
   });
 
+  it('keeps only known calendar views and string categories', async () => {
+    repository.updateWorkspace.mockResolvedValue({ preferences: {} });
+
+    await service.updateWorkspace('user-1', 'tenant-1', {
+      calendarFilters: {
+        calendar: ['task', 'task', 7, 'note'],
+        agenda: [],
+        other: ['task'],
+      },
+    });
+
+    expect(repository.updateWorkspace).toHaveBeenCalledWith(
+      'user-1',
+      'tenant-1',
+      { calendarFilters: { calendar: ['task', 'note'], agenda: [] } },
+    );
+  });
+
   it('saves break reminder settings alongside display preferences', async () => {
     repository.updateAccount.mockImplementation(
       (_userId: string, preferences: unknown) => ({ preferences }),

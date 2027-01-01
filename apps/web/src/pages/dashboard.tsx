@@ -82,7 +82,7 @@ import {
 import { DashboardResizeHandle } from "@/components/dashboard/dashboard-resize-handle";
 import kpiStyles from "./dashboard-kpis.module.css";
 
-const ResearchAgenda = lazy(() => import("@/pages/calendar"));
+const Agenda = lazy(() => import("@/pages/calendar"));
 const EMPTY_LINK_OPTIONS: [] = [];
 
 function countLabel(count: number | null | undefined) {
@@ -685,7 +685,7 @@ export default function DashboardPage() {
               onClick={() => setShowAgenda((current) => !current)}
             >
               <CalendarDays />
-              Research agenda
+              Agenda
             </Button>
             <Button variant="ghost" onClick={() => setIsCustomizeOpen(true)}>
               <SlidersHorizontal />
@@ -700,7 +700,7 @@ export default function DashboardPage() {
       <div id="dashboard-agenda" hidden={!showAgenda}>
         {showAgenda && (
           <Suspense fallback={<LoadingState title="Loading agenda" layout="canvas" />}>
-            <ResearchAgenda agenda />
+            <Agenda agenda />
           </Suspense>
         )}
       </div>

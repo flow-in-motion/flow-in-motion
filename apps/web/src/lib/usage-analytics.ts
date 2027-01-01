@@ -4,6 +4,15 @@ export const trialAnalyticsEnabled: boolean = false;
 const SESSION_STORAGE_KEY = "flow.usage-session.v1";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
+// While collection is off, drop the identifier an earlier version left behind.
+if (!trialAnalyticsEnabled && typeof window !== "undefined") {
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Storage may be unavailable; nothing reads the identifier while off.
+  }
+}
+
 interface StoredUsageSession {
   id: string;
   lastActivityAt: number;

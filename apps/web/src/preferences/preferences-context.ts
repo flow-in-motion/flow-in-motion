@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 
 import type {
+  CalendarFilterView,
   DashboardLayoutPreference,
   WorkspacePreferences,
 } from "@/api/hooks";
@@ -11,6 +12,7 @@ export interface PreferencesContextValue {
   updateDashboardLayout: (layout: DashboardLayoutPreference) => void;
   updateTableColumns: (table: string, columns: string[]) => void;
   updatePipelineHiddenStages: (pipeline: string, stages: string[]) => void;
+  updateCalendarFilter: (view: CalendarFilterView, kinds: string[]) => void;
 }
 
 export const PreferencesContext = createContext<PreferencesContextValue | null>(null);
